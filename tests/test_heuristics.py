@@ -205,3 +205,34 @@ def test_window_on_another_virtual_desktop_does_not_contribute():
     assert cls.category is Category.MESSAGING
     assert cls.present_categories == [Category.MESSAGING]
     assert "of 1 visible window)" in cls.evidence_text
+
+
+def test_lesson_block_page_is_plain_browsing():
+    """The lesson-block extension names the blocked site in its page title.
+    That capture is a successful block, not a distraction: neither the domain
+    nor the brand in the title may file it under messaging."""
+    c = _classifier(
+        domains_map={"discord.com": Category.MESSAGING, "web.whatsapp.com": Category.MESSAGING},
+        brands=[("discord", Category.MESSAGING), ("whatsapp", Category.MESSAGING)],
+    )
+    for title in (
+        "discord.com — blocked during the lesson - Google Chrome",
+        "web.whatsapp.com — blocked during the lesson - Google Chrome",
+    ):
+        cls = c.classify(1, [_win("google-chrome", title, active=True)])
+        assert cls.category is Category.BROWSING_OTHER, title
+        assert "lesson block page" in cls.evidence_text
+    # A page that merely contains the phrase is classified as usual.
+    cls = c.classify(1, [_win("google-chrome", "Discord | why — blocked during the lesson?")])
+    assert cls.category is Category.MESSAGING
+
+
+def test_lesson_block_title_matches_the_extension():
+    """The rule and the extension's `document.title` must not drift apart."""
+    from pathlib import Path
+
+    from familymon.analyze.heuristics import LESSON_BLOCK_TITLE_RE
+
+    js = (Path(__file__).resolve().parents[1] / "familymon/chrome_extension/blocked.js").read_text()
+    assert "`${host} — blocked during the lesson`" in js
+    assert LESSON_BLOCK_TITLE_RE.match("example.com — blocked during the lesson")

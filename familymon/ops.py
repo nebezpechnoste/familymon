@@ -406,6 +406,19 @@ def validate_policy(text: str) -> dict[str, Any]:
             "forbid_other_browsers": wb.forbid_other_browsers,
             "forbid_apps": list(wb.forbid_apps),
             "block_private": wb.block_private,
+            "lead_minutes": wb.lead_minutes,
+            "min_break_minutes": wb.min_break_minutes,
+            "morning": (
+                {
+                    "free_days_until": (
+                        wb.morning_free_days_until.strftime("%H:%M")
+                        if wb.morning_free_days_until
+                        else None
+                    )
+                }
+                if wb.morning
+                else None
+            ),
         }
     except PolicyError as e:
         errors.append(f"web_block: {e}")

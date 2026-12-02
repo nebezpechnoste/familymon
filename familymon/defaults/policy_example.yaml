@@ -77,6 +77,18 @@ web_block:
   # extension (Chrome cannot force an extension into private windows).
   # lessons = disabled while a lesson is in progress, always, or off.
   block_private: lessons
+  # Raise the block this many minutes before each lesson (0-30). Chrome picks
+  # the file up a few seconds after it changes and the extension moves open
+  # tabs after that; with 0 a chat tab can stay live for the first seconds.
+  lead_minutes: 0
+  # The day starts with school: the same block runs from midnight until the
+  # first lesson of the day has ended, and on days without lessons (weekend,
+  # holidays) until free_days_until. Omit the mapping to turn the rule off.
+  # morning:
+  #   free_days_until: "10:45"
+  # A break between two lessons shorter than this many minutes stays blocked
+  # (0-60; 0 unblocks every break).
+  min_break_minutes: 0
 
 # Personal time: from `from` until the bedtime lock of that day (the end of
 # allowed_hours, widened by an active grant), or until an explicit `until`,

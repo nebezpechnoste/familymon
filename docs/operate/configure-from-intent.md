@@ -76,6 +76,9 @@ Ask about **whole-hour limits** explicitly. `allowed_hours` works in whole hours
 | Always block a site in lessons | `policy.yaml` | `web_block.extra_domains` | `enforce web-block --dry-run` | yes |
 | Close a non-browser app in lessons | `policy.yaml` | `web_block.forbid_apps` | `enforce web-block --dry-run` | yes |
 | Private browsing | `policy.yaml` | `web_block.block_private: lessons\|always\|off` | `enforce web-block --dry-run` | yes |
+| Raise the lesson block before the lesson | `policy.yaml` | `web_block.lead_minutes: 2` | `enforce web-block --dry-run` | yes |
+| Start the day with school (block until the first lesson has ended) | `policy.yaml` | `web_block.morning: {free_days_until: "10:45"}` | `enforce web-block --dry-run` | yes |
+| Keep short breaks between lessons blocked | `policy.yaml` | `web_block.min_break_minutes: 10` | `enforce web-block --dry-run` | yes |
 | Lesson timetable (Kings InterHigh) | `schedule.yaml` | `sudo familymonctl schedule import FILE` | `schedule show` | no |
 | Lesson timetable (PDF, screenshot, typed) | `schedule.yaml` | hand-written `blocks` | `schedule show` | no |
 | Subject the kid does not attend | `schedule_extras.yaml` | `exclude_subjects` then `schedule refresh` | `schedule show` | edit: yes |
@@ -164,9 +167,31 @@ web_block:
   enabled: true
   categories: [messaging, social, games]   # video is not listed, so it is spared
   block_private: lessons
+  lead_minutes: 2                          # the block is up two minutes before each lesson
 ```
 
-These are the defaults for `categories` and `block_private`. Listing them makes the intent explicit.
+These are the defaults for `categories` and `block_private`. Listing them makes the intent explicit. `lead_minutes` defaults to 0; without it a tab opened before the lesson can stay live for the first seconds of class, because Chrome reloads the policy and the extension sweeps the tabs only after the file has changed. Parent decides whether the last minutes of the break are worth it.
+
+Parent: "The day should start with school. No chat or games until the first lesson is over, and until 10:45 at the weekend."
+
+```yaml
+web_block:
+  enabled: true
+  morning:
+    free_days_until: "10:45"   # quoted: YAML reads a bare 10:45 as a number
+```
+
+The same block set, sweep and `forbid_apps` then apply from midnight until the first `school` block of the day has ended (the kid's page says "Morning quiet time"). Days without lessons, including breaks from the schedule, end the rule at `free_days_until`; leave the key out to have no morning block on such days. Native apps are still only closed if they are other browsers or match `forbid_apps`; a native game in the morning is timekpr's budget, not this rule. The morning window is not a lesson, so nothing in it is flagged as a conflict.
+
+Parent: "A five-minute break is not a break. Keep everything blocked unless the gap is at least ten minutes."
+
+```yaml
+web_block:
+  enabled: true
+  min_break_minutes: 10
+```
+
+A gap shorter than that between the end of one `school` block and the start of the next on the same day keeps the block up; the kid's page then says when the next lesson starts. The journal line of the tick reads `short break, lesson starts at HH:MM`.
 
 Prerequisites: a schedule must exist (examples 4 and 5), the `familymon-webblock.timer` system timer must be active (the package enables it; check with `systemctl is-active familymon-webblock.timer`), and Chrome is the governed browser.
 
@@ -180,7 +205,7 @@ Read the output: the block set, the desired JSON, whether a change is needed, an
 
 Apply: the next minute tick writes `/etc/opt/chrome/policies/managed/familymon.json`. To force a tick as root: `sudo familymonctl enforce web-block`.
 
-Safety: during a lesson, the tick closes other browsers and Chrome started with `--disable-extensions` (SIGTERM, then SIGKILL after 3 seconds). Tell the parent and kid beforehand. Tabs that were already open are closed by the force-installed extension, not by the URL policy, but only if the install packages that extension (the dry-run line starting `open-tab closer:` says whether it does).
+Safety: during a lesson, the tick closes other browsers and Chrome started with `--disable-extensions` (SIGTERM, then SIGKILL after 3 seconds). Tell the parent and kid beforehand. Tabs that were already open are closed by the force-installed extension, not by the URL policy, but only if the install packages that extension (the dry-run line starting `open-tab closer:` says whether it does). With `lead_minutes` the sweep, the process closing and the block page all start that many minutes before the lesson; tell the kid, so an unsaved page is not a surprise.
 
 Verify: dry-run shows `change needed: no` after the tick. Whenever the policy file changes (lesson start or end) a `web_block` Event row is written; closing forbidden processes writes a `lesson_close` Event. Check the file exists with `ls -l /etc/opt/chrome/policies/managed/familymon.json`. Do not screenshot the kid's browser. Undo: set `enabled: false`. The next tick deletes the policy file.
 

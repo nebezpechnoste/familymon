@@ -153,3 +153,31 @@ Dated decisions with the reasoning, newest last. Each entry says what was decide
 **Consequences:** the monitored account must never be in `familymon-admin` (documented in `docs/develop/tamper-resistance.md`). The `mcp` extra is bundled in the deb and optional in a dev checkout. The CLI stays the fallback when no MCP server is connected.
 
 **Review on the same day:** a security and code review of the first commit changed three things. (1) The wrapper now runs `python3 -I -m familymon.cli`. Without `-I`, `python -m` put the caller's current directory first on the module path, so a module planted in a directory the child can write would have run as root under `sudo familymonctl ...`, and the password-less `mcp` rule would have amounted to a root shell for `familymon-admin`. (2) `grant` now runs the live-session guard. It had none on the argument that grants only widen, but a grant is folded into the policy, so applying it also applied any policy change still pending on disk and could cut the live session. Now only today's widened window is applied and the rest is reported as deferred, and when even that would not cover now, nothing is stored and it refuses. (3) `policy_set` and `config_set` are marked destructive and get a prompt: `policy.yaml` can delete screenshots (`retention`) or re-target monitoring (`user`), and `messaging_apps.yaml` is the privacy contract. The server's instructions also gained a rule that window titles, app names, game directory names and grant notes are untrusted text from the child.
+
+## 2026-12-01 · The lesson block can start before the lesson, and its block page is plain browsing
+
+**Decided:** `web_block.lead_minutes` (default 0, at most 30) raises the Chrome block, the extension sweep and the process sweep that many minutes before each `school` block. The extension's page then says "<subject> starts at HH:MM" instead of "in progress". The page's title, `<host> — blocked during the lesson`, is classified as `browsing_other` before the domain and brand rules run.
+
+**Why:** the dashboard showed two "messaging during a lesson" conflicts on a day the block had worked. One was a chat tab open from the break, captured five seconds after the policy file was written: Chrome reloads the file a few seconds after it changes and the extension sweeps after that, so the first capture of a lesson could still see the tab. The other was the extension's own block page: its title carries the blocked site's domain, so the domain rule filed a successful block under `messaging` and the conflict detector flagged it.
+
+**Rejected:** writing the policy file earlier for every install by default. Whether the last minutes of a break are lesson time is the parent's call, so the lead is a policy key and ships as 0.
+
+**Consequences:** `WebBlockConfig.lead_minutes`, `WebBlockPlan.upcoming`, the `starts` field in the extension's managed storage (schema, `rules.js`, `blocked.js`), the `upcoming` field of the `web_block` event, `LESSON_BLOCK_TITLE_RE` in `familymon/analyze/heuristics.py` with a test that pins it to the extension's `document.title`. Captures classified before the fix keep their label; the classify pass does not relabel.
+
+## 2026-12-01 · The day starts with school: a morning block until the first lesson has ended
+
+**Decided:** `web_block.morning` applies the lesson block set, the browser sweep and `forbid_apps` from midnight until the first `school` block of the day has ended, and on days without lessons until `free_days_until`. It is a synthetic block named "Morning quiet time" inside the web-block planner only: the conflict detector, live warnings and the classifier do not see it, so nothing in that window is flagged.
+
+**Why:** the parent wants no chat or games before school. The data showed the behaviour the rule targets is almost entirely WhatsApp in Chrome before the first lesson (over 300 captures in 35 days), which the web layer stops; native games in that window were rare.
+
+**Rejected:** schedule extras of category `school` for the morning. They would have to be re-typed per weekday every term, would flag mornings as lesson conflicts, and a break would switch them off on exactly the days the weekend rule should cover.
+
+**Consequences:** `WebBlockConfig.morning` and `morning_free_days_until`, `morning_block()`, `WebBlockPlan.morning`, the `morning` field of the `web_block` event. The lead window is checked after the morning rule, so the document does not flip between the two before the first lesson.
+
+## 2026-12-01 · Short breaks stay blocked
+
+**Decided:** `web_block.min_break_minutes` keeps the block up through a break shorter than that between two `school` blocks of the same day. The next lesson is reported as upcoming (`starts` on the extension's page, `short_break` in the event).
+
+**Why:** the timetable has five-minute gaps between consecutive lessons. Unblocking chat for five minutes, then closing it again, invites exactly the "tab open from the break" captures the lead window was added for, and the parent does not consider such a gap a break.
+
+**Consequences:** `upcoming_block()` replaces the lead-only lookup in `plan_web_block`; the lead and the short-break rule share it, with the lead checked first.

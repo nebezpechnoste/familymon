@@ -412,7 +412,7 @@ familymonctl enforce show kid  # live lockout type, hours, limits
 
 **Symptom.** During a lesson a distraction site is still showing in an already-open tab.
 
-**Cause.** Chrome's `URLBlocklist` policy only applies on navigation. Already-open tabs are handled by the force-installed extension, which redirects matching tabs to its own `blocked.html` page (it navigates the tab and does not close it). The extension sweeps on install, startup, managed-policy change, tab URL change, and once per minute.
+**Cause.** Chrome's `URLBlocklist` policy only applies on navigation. Already-open tabs are handled by the force-installed extension, which redirects matching tabs to its own `blocked.html` page (it navigates the tab and does not close it). The extension sweeps on install, startup, managed-policy change, tab URL change, and once per minute. Chrome reloads the file a few seconds after it changes, so a capture in the first seconds of a lesson that still shows the tab is this delay, not a bypass; `web_block.lead_minutes` moves the block, and that delay, into the break before the lesson.
 
 **Diagnose (read-only).** Run as root, or as the kid for the file checks.
 
@@ -426,7 +426,7 @@ In Chrome, `chrome://policy` shows loaded policies. Do not screenshot the kid's 
 
 Check:
 
-1. A `school` block must be in progress now. Outside lessons the document has no `URLBlocklist` and the extension is `active: false`. Schedule breaks suspend blocks.
+1. A `school` block must be in progress now, start within `web_block.lead_minutes`, the `web_block.morning` rule must hold (before the first lesson of the day has ended, or before `free_days_until` on a day without lessons), or the break since the previous lesson must be shorter than `web_block.min_break_minutes`. Outside that the document has no `URLBlocklist` and the extension is `active: false`. Schedule breaks suspend blocks.
 2. `web_block.enabled: true` in `policy.yaml`. Without it the policy file is removed.
 3. The domain is in a blocked category (default `messaging`, `social`, `games`), or in `extra_domains`, and not in `allow_domains`. `video` is not blocked by default. Streaming is flagged by live warnings, not blocked.
 4. `meet.google.com`, `teams.microsoft.com` and `zoom.us` are never blocked.

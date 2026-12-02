@@ -1175,6 +1175,9 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
             {
                 "user": user,
                 "active": plan.block is not None,
+                "upcoming": plan.upcoming,
+                "morning": plan.morning,
+                "short_break": plan.short_break,
                 "subject": plan.block.subject if plan.block else None,
                 "domains": len(plan.blocked) if plan.block else 0,
             },
@@ -1197,9 +1200,10 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
             },
         )
         b = plan.block
+        phase = f"lesson starts at {b.start:%H:%M}" if plan.upcoming else "lesson in progress"
         send_as(
             user,
-            f"{b.subject} — lesson in progress",
+            f"{b.subject} — {phase}",
             f"{', '.join(n.capitalize() for n in names)} isn't available during "
             f"{b.subject} (until {b.end:%H:%M}). Use Chrome for lessons.",
             icon="dialog-warning",

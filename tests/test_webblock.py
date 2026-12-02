@@ -380,6 +380,7 @@ def test_document_force_installs_and_configures_the_extension():
                 "allowed": ["meet.google.com"],
                 "subject": "Maths",
                 "until": "10:00",
+                "starts": "",
             }
         }
     }
@@ -396,6 +397,7 @@ def test_document_keeps_extension_installed_but_idle_outside_lessons():
         "allowed": [],
         "subject": "",
         "until": "",
+        "starts": "",
     }
     assert "URLBlocklist" not in doc
 
@@ -493,3 +495,177 @@ def test_plan_lifts_block_during_a_school_break():
     after = plan_web_block(cfg, sched, datetime(2026, 11, 2, 9, 30), TABLE)
     assert after.block is not None and after.block.subject == "Assembly"
     assert "URLBlocklist" in after.document
+
+
+# ---- lead window ---------------------------------------------------------------
+
+
+def test_parse_lead_minutes():
+    assert parse_web_block({"web_block": {"enabled": True}}).lead_minutes == 0
+    assert parse_web_block({"web_block": {"enabled": True, "lead_minutes": 2}}).lead_minutes == 2
+    for bad in (-1, 31, "2", True, 1.5):
+        with pytest.raises(PolicyError):
+            parse_web_block({"web_block": {"enabled": True, "lead_minutes": bad}})
+
+
+def test_plan_lead_raises_the_block_before_the_lesson():
+    """Chrome reloads the file seconds after it changes and the extension
+    sweeps after that; the lead has both done by the first second of class."""
+    cfg = WebBlockConfig(enabled=True, lead_minutes=2)
+    before = plan_web_block(cfg, SCHED, _mon(9, 17), TABLE, extension=EXT)
+    assert before.block is None and not before.upcoming
+    assert "URLBlocklist" not in before.document
+
+    lead = plan_web_block(cfg, SCHED, _mon(9, 18), TABLE, extension=EXT)
+    assert lead.block is not None and lead.block.subject == "Maths" and lead.upcoming
+    assert "URLBlocklist" in lead.document
+    ext = lead.document["3rdparty"]["extensions"]["a" * 32]
+    assert ext["active"] is True and ext["starts"] == "09:20" and ext["until"] == "10:00"
+    assert describe(lead).startswith("lesson starts at 09:20: Maths")
+
+    inside = plan_web_block(cfg, SCHED, _mon(9, 20), TABLE, extension=EXT)
+    assert inside.block is not None and not inside.upcoming
+    assert inside.document["3rdparty"]["extensions"]["a" * 32]["starts"] == ""
+    assert describe(inside).startswith("lesson in progress: Maths")
+
+    # The lead never stretches a lesson past its end, and without a lead
+    # nothing changes.
+    assert plan_web_block(cfg, SCHED, _mon(10, 0), TABLE).block is None
+    assert plan_web_block(WebBlockConfig(enabled=True), SCHED, _mon(9, 18), TABLE).block is None
+
+
+def test_plan_lead_skips_a_lesson_suspended_by_a_break():
+    from datetime import date
+
+    from familymon.policy.schedule import SchoolBreak
+
+    sched = Schedule(
+        blocks=[ScheduleBlock("Monday", time(9, 20), time(10, 0), "Assembly")],
+        breaks=[SchoolBreak(date(2026, 10, 19), date(2026, 11, 1), name="Half term")],
+    )
+    cfg = WebBlockConfig(enabled=True, lead_minutes=2)
+    assert plan_web_block(cfg, sched, datetime(2026, 10, 19, 9, 18), TABLE).block is None
+    after = plan_web_block(cfg, sched, datetime(2026, 11, 2, 9, 18), TABLE)
+    assert after.block is not None and after.upcoming
+
+
+# ---- morning rule ---------------------------------------------------------------
+
+
+def test_parse_morning():
+    assert parse_web_block({"web_block": {"enabled": True}}).morning is False
+    cfg = parse_web_block({"web_block": {"enabled": True, "morning": {"free_days_until": "10:45"}}})
+    assert cfg.morning and cfg.morning_free_days_until == time(10, 45)
+    # An unquoted 10:45 arrives from YAML 1.1 as the base-60 integer 645.
+    cfg = parse_web_block({"web_block": {"enabled": True, "morning": {"free_days_until": 645}}})
+    assert cfg.morning_free_days_until == time(10, 45)
+    cfg = parse_web_block({"web_block": {"enabled": True, "morning": {}}})
+    assert cfg.morning and cfg.morning_free_days_until is None
+    off = parse_web_block({"web_block": {"enabled": True, "morning": {"enabled": False}}})
+    assert off.morning is False
+    for bad in (
+        "x",
+        ["10:45"],
+        {"enabled": "yes"},
+        {"free_days_until": "25:00"},
+        {"free_days_until": "10h45"},
+        {"free_days_until": True},
+    ):
+        with pytest.raises(PolicyError):
+            parse_web_block({"web_block": {"enabled": True, "morning": bad}})
+
+
+def test_plan_morning_runs_until_the_first_lesson_has_ended():
+    cfg = WebBlockConfig(enabled=True, morning=True, morning_free_days_until=time(10, 45))
+    early = plan_web_block(cfg, SCHED, _mon(7, 30), TABLE, extension=EXT)
+    assert early.morning and early.block is not None
+    assert early.block.subject == "Morning quiet time" and early.block.end == time(10, 0)
+    assert "URLBlocklist" in early.document
+    ext = early.document["3rdparty"]["extensions"]["a" * 32]
+    assert ext["active"] is True and ext["until"] == "10:00" and ext["starts"] == ""
+    assert describe(early).startswith("morning quiet time until 10:00")
+    # The lesson itself is still reported as the lesson.
+    lesson = plan_web_block(cfg, SCHED, _mon(9, 30), TABLE)
+    assert lesson.block.subject == "Maths" and not lesson.morning
+    # Over at the first lesson's end; the study extra later is not a lesson.
+    assert plan_web_block(cfg, SCHED, _mon(10, 0), TABLE).block is None
+    assert plan_web_block(cfg, SCHED, _mon(10, 30), TABLE).block is None
+
+
+def test_plan_morning_on_free_days_and_breaks():
+    from datetime import date
+
+    from familymon.policy.schedule import SchoolBreak
+
+    cfg = WebBlockConfig(enabled=True, morning=True, morning_free_days_until=time(10, 45))
+    sun = datetime(2026, 10, 18, 9, 0)  # Sunday: no lessons
+    plan = plan_web_block(cfg, SCHED, sun, TABLE)
+    assert (
+        plan.morning
+        and plan.block.end == time(10, 45)
+        and plan.block.subject == "Morning quiet time"
+    )
+    assert plan_web_block(cfg, SCHED, sun.replace(hour=10, minute=45), TABLE).block is None
+    # A break suspends the Monday lesson, so that Monday is a free day.
+    sched = Schedule(
+        blocks=list(SCHED.blocks),
+        breaks=[SchoolBreak(date(2026, 10, 19), date(2026, 11, 1), name="Half term")],
+    )
+    plan = plan_web_block(cfg, sched, datetime(2026, 10, 19, 9, 30), TABLE)
+    assert plan.morning and plan.block.end == time(10, 45)
+    # Without free_days_until the rule only covers days with lessons.
+    cfg_none = WebBlockConfig(enabled=True, morning=True)
+    assert plan_web_block(cfg_none, SCHED, sun, TABLE).block is None
+    assert plan_web_block(cfg_none, SCHED, _mon(7, 30), TABLE).morning
+
+
+def test_plan_morning_holds_through_the_lead_window():
+    cfg = WebBlockConfig(enabled=True, morning=True, lead_minutes=2)
+    plan = plan_web_block(cfg, SCHED, _mon(9, 18), TABLE)
+    assert plan.morning and not plan.upcoming and plan.block.subject == "Morning quiet time"
+
+
+# ---- short breaks ----------------------------------------------------------------
+
+# Maths 09:20-10:00, Science 10:05-10:45 (5 min gap), Art 11:00-11:40 (15 min gap).
+SCHED3 = Schedule(
+    blocks=[
+        ScheduleBlock("Monday", time(9, 20), time(10, 0), "Maths"),
+        ScheduleBlock("Monday", time(10, 5), time(10, 45), "Science"),
+        ScheduleBlock("Monday", time(11, 0), time(11, 40), "Art"),
+    ]
+)
+
+
+def test_parse_min_break_minutes():
+    assert parse_web_block({"web_block": {"enabled": True}}).min_break_minutes == 0
+    cfg = parse_web_block({"web_block": {"enabled": True, "min_break_minutes": 10}})
+    assert cfg.min_break_minutes == 10
+    for bad in (-1, 61, "10", True):
+        with pytest.raises(PolicyError):
+            parse_web_block({"web_block": {"enabled": True, "min_break_minutes": bad}})
+
+
+def test_plan_keeps_a_short_break_blocked():
+    cfg = WebBlockConfig(enabled=True, min_break_minutes=10)
+    gap = plan_web_block(cfg, SCHED3, _mon(10, 2), TABLE, extension=EXT)
+    assert gap.block is not None and gap.block.subject == "Science"
+    assert gap.upcoming and gap.short_break and not gap.morning
+    assert gap.document["3rdparty"]["extensions"]["a" * 32]["starts"] == "10:05"
+    assert describe(gap).startswith("short break, lesson starts at 10:05: Science")
+    # The 15-minute break before Art is a real break.
+    free = plan_web_block(cfg, SCHED3, _mon(10, 50), TABLE)
+    assert free.block is None and not free.short_break
+    # Before the first lesson there is no previous one to bridge from.
+    assert plan_web_block(cfg, SCHED3, _mon(9, 15), TABLE).block is None
+    # Off by default.
+    assert plan_web_block(WebBlockConfig(enabled=True), SCHED3, _mon(10, 2), TABLE).block is None
+
+
+def test_plan_lead_and_short_break_compose():
+    cfg = WebBlockConfig(enabled=True, lead_minutes=2, min_break_minutes=10)
+    lead = plan_web_block(cfg, SCHED3, _mon(10, 58), TABLE)
+    assert lead.block.subject == "Art" and lead.upcoming and not lead.short_break
+    assert plan_web_block(cfg, SCHED3, _mon(10, 50), TABLE).block is None
+    bridged = plan_web_block(cfg, SCHED3, _mon(10, 0), TABLE)
+    assert bridged.block.subject == "Science" and bridged.short_break

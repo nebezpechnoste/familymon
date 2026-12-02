@@ -12,11 +12,17 @@ and streaming video during a lesson is still *flagged*, just not blocked.
 Conferencing endpoints a school may use (Meet, Zoom, Teams) are never
 blocked, even though the domain table files them under messaging.
 
-Known gaps, by design for now: a tab already open when the block starts
-keeps its live connection until it navigates (Chrome applies the list to
-navigations); native apps (Telegram Desktop, Steam, Sober) are timekpr's
-domain; the file only governs Chrome (the only browser on the target — the
-Firefox snap was removed).
+Chrome applies the list to navigations only; a tab already open when the
+block starts is moved to a block page by the force-installed extension
+(familymon/chrome_extension), which needs a few seconds after the file
+changes. `lead_minutes` raises the block that many minutes before the lesson
+so both have landed by the time it starts. `morning` applies the same block
+from the start of the day until the first lesson has ended (on a day without
+lessons, until `free_days_until`), so the day starts with school. Known
+gaps, by design for now:
+native apps (Telegram Desktop, Steam, Sober) are timekpr's domain; the file
+only governs Chrome (the only browser on the target — the Firefox snap was
+removed).
 
 The reconciler is stateless: desired content is a pure function of
 (policy.yaml, schedule, now), compared against what's on disk, written only
@@ -31,7 +37,8 @@ import signal
 import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
 
 import yaml
@@ -84,9 +91,30 @@ class WebBlockConfig:
     # otherwise invisible to it: "lessons" disables them while a lesson is in
     # progress, "always" at all times, "off" never.
     block_private: str = "lessons"
+    # Raise the block this many minutes before each lesson: Chrome reloads the
+    # policy file a few seconds after it changes and the extension sweeps open
+    # tabs after that, so a block written at the first second of the lesson
+    # leaves a chat tab live for a moment. 0 = exactly at the lesson start.
+    lead_minutes: int = 0
+    # Morning rule: the block set applies from the start of the day until the
+    # first lesson of the day has ended. On a day without lessons (weekend,
+    # holiday, or a break suspending them) it ends at `morning_free_days_until`
+    # (None: no morning block on such days).
+    morning: bool = False
+    morning_free_days_until: clock_time | None = None
+    # A break shorter than this between two lessons stays blocked (0 = off).
+    min_break_minutes: int = 0
 
+
+# The synthetic block's subject (what the extension's page and notices say).
+MORNING_SUBJECT = "Morning quiet time"
 
 PRIVATE_MODES: tuple[str, ...] = ("lessons", "always", "off")
+
+# A longer lead would swallow the break before a lesson.
+MAX_LEAD_MINUTES = 30
+# Breaks this long or longer are always unblocked.
+MAX_BREAK_MINUTES = 60
 
 
 _MASK_RE = re.compile(r"^([^\[\]]+?)\s*(?:\[([^\[\]]*)\])?$")
@@ -131,6 +159,40 @@ def _str_list(node: object, what: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _parse_hhmm(value: object, what: str) -> clock_time:
+    """'HH:MM' -> time. YAML 1.1 reads an unquoted 10:45 as the base-60
+    integer 645, so that form is accepted too."""
+    if isinstance(value, bool):
+        raise PolicyError(f"{what} must be a time 'HH:MM': {value!r}")
+    if isinstance(value, int):
+        hours, minutes = divmod(value, 60)
+    elif isinstance(value, str) and ":" in value:
+        h, _, m = value.strip().partition(":")
+        if not (h.isdigit() and m.isdigit()):
+            raise PolicyError(f"{what} must be a time 'HH:MM': {value!r}")
+        hours, minutes = int(h), int(m)
+    else:
+        raise PolicyError(f"{what} must be a time 'HH:MM': {value!r}")
+    if not (0 <= hours <= 23 and 0 <= minutes <= 59):
+        raise PolicyError(f"{what} must be a time 'HH:MM': {value!r}")
+    return clock_time(hours, minutes)
+
+
+def _parse_morning(node: object) -> tuple[bool, clock_time | None]:
+    if node is None:
+        return False, None
+    if not isinstance(node, dict):
+        raise PolicyError(f"web_block.morning must be a mapping: {node!r}")
+    enabled = node.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise PolicyError(f"web_block.morning.enabled must be true/false: {enabled!r}")
+    until = node.get("free_days_until")
+    free_until = (
+        _parse_hhmm(until, "web_block.morning.free_days_until") if until is not None else None
+    )
+    return enabled, free_until
+
+
 def parse_web_block(policy: dict) -> WebBlockConfig:
     """policy.yaml dict -> WebBlockConfig (disabled when the section is absent)."""
     node = policy.get("web_block")
@@ -156,6 +218,23 @@ def parse_web_block(policy: dict) -> WebBlockConfig:
         raise PolicyError(
             f"web_block.block_private must be one of {list(PRIVATE_MODES)}: {private!r}"
         )
+    lead = node.get("lead_minutes", 0)
+    if isinstance(lead, bool) or not isinstance(lead, int) or not 0 <= lead <= MAX_LEAD_MINUTES:
+        raise PolicyError(
+            f"web_block.lead_minutes must be a whole number of minutes, "
+            f"0-{MAX_LEAD_MINUTES}: {lead!r}"
+        )
+    min_break = node.get("min_break_minutes", 0)
+    if (
+        isinstance(min_break, bool)
+        or not isinstance(min_break, int)
+        or not 0 <= min_break <= MAX_BREAK_MINUTES
+    ):
+        raise PolicyError(
+            f"web_block.min_break_minutes must be a whole number of minutes, "
+            f"0-{MAX_BREAK_MINUTES}: {min_break!r}"
+        )
+    morning, free_until = _parse_morning(node.get("morning"))
     return WebBlockConfig(
         enabled=enabled,
         categories=categories,
@@ -164,6 +243,10 @@ def parse_web_block(policy: dict) -> WebBlockConfig:
         forbid_other_browsers=forbid,
         forbid_apps=_parse_masks(node.get("forbid_apps"), "web_block.forbid_apps"),
         block_private=private,
+        lead_minutes=lead,
+        morning=morning,
+        morning_free_days_until=free_until,
+        min_break_minutes=min_break,
     )
 
 
@@ -205,6 +288,7 @@ def chrome_policy_document(
     extension: ExtensionRef | None = None,
     block: ScheduleBlock | None = None,
     private_windows: bool = False,
+    upcoming: bool = False,
 ) -> dict:
     """The JSON Chrome loads. Without `blocked` only the base policy remains —
     dropping the key is how a policy is unset.
@@ -212,7 +296,9 @@ def chrome_policy_document(
     With a packaged extension the document also force-installs it and hands
     it the same block set through `3rdparty` (its managed storage), so tabs
     that were already open when the lesson started get closed too.
-    URLBlocklist alone only stops *new* navigations.
+    URLBlocklist alone only stops *new* navigations. `upcoming` means the
+    block is up ahead of the lesson (`lead_minutes`); the extension's page
+    then says when the lesson starts instead of calling it in progress.
     """
     doc = dict(BASE_POLICY)
     if private_windows:
@@ -231,6 +317,7 @@ def chrome_policy_document(
                     "allowed": list(allowed) if blocked else [],
                     "subject": block.subject if block is not None else "",
                     "until": f"{block.end:%H:%M}" if block is not None else "",
+                    "starts": f"{block.start:%H:%M}" if upcoming and block is not None else "",
                 }
             }
         }
@@ -239,13 +326,74 @@ def chrome_policy_document(
 
 @dataclass(frozen=True)
 class WebBlockPlan:
-    # The lesson in progress (None outside school blocks).
+    # The lesson in progress, or the one about to start (None outside both).
     block: ScheduleBlock | None
     # Desired file content; None means "our file must not exist" (disabled).
     document: dict | None
     blocked: tuple[str, ...] = ()
     # The packaged tab-closing extension, when the install shipped one.
     extension: ExtensionRef | None = None
+    # True while the block is up ahead of the lesson (`lead_minutes`).
+    upcoming: bool = False
+    # True while the morning rule holds the block (`block` is then synthetic).
+    morning: bool = False
+    # True while a break too short to unblock (`min_break_minutes`) holds it;
+    # `block` is then the next lesson and `upcoming` is also true.
+    short_break: bool = False
+
+
+def lessons_today(schedule: Schedule, now: datetime) -> list[ScheduleBlock]:
+    """Today's `school` blocks in start order, minus any a break suspends."""
+    return sorted(
+        (
+            b
+            for b in schedule.blocks
+            if b.category == "school"
+            and b.day_index == now.weekday()
+            and schedule.suspended(b, now) is None
+        ),
+        key=lambda b: b.start,
+    )
+
+
+def morning_block(
+    schedule: Schedule, now: datetime, free_days_until: clock_time | None
+) -> ScheduleBlock | None:
+    """The synthetic block of the morning rule, or None once it has ended.
+
+    On a day with lessons it runs from midnight to the end of the first one;
+    lessons suspended by a break do not count, so a holiday is a free day. On
+    a free day it runs until `free_days_until` (None: no morning block).
+    """
+    lessons = lessons_today(schedule, now)
+    end = lessons[0].end if lessons else free_days_until
+    if end is None or now.time() >= end:
+        return None
+    return ScheduleBlock(
+        now.strftime("%A"), clock_time(0, 0), end, MORNING_SUBJECT, category="school"
+    )
+
+
+def upcoming_block(
+    schedule: Schedule, now: datetime, lead_minutes: int, min_break_minutes: int
+) -> tuple[ScheduleBlock | None, bool]:
+    """The next lesson of today when the block should already be up for it:
+    within `lead_minutes` of its start, or when the break since the previous
+    lesson is shorter than `min_break_minutes`. Returns (block, short_break)."""
+    lessons = lessons_today(schedule, now)
+    t = now.time()
+    nxt = next((b for b in lessons if b.start > t), None)
+    if nxt is None:
+        return None, False
+    start = datetime.combine(now.date(), nxt.start)
+    if lead_minutes and start - now <= timedelta(minutes=lead_minutes):
+        return nxt, False
+    prev = max((b for b in lessons if b.end <= t), key=lambda b: b.end, default=None)
+    if prev is not None and min_break_minutes:
+        gap = start - datetime.combine(now.date(), prev.end)
+        if gap < timedelta(minutes=min_break_minutes):
+            return nxt, True
+    return None, False
 
 
 def plan_web_block(
@@ -259,6 +407,13 @@ def plan_web_block(
     if not cfg.enabled:
         return WebBlockPlan(block=None, document=None)
     block = schedule.block_at(now, category="school") if schedule is not None else None
+    upcoming = morning = short_break = False
+    if block is None and schedule is not None and cfg.morning:
+        block = morning_block(schedule, now, cfg.morning_free_days_until)
+        morning = block is not None
+    if block is None and schedule is not None and (cfg.lead_minutes or cfg.min_break_minutes):
+        block, short_break = upcoming_block(schedule, now, cfg.lead_minutes, cfg.min_break_minutes)
+        upcoming = block is not None
     blocked, allowed = build_blocklist(cfg, table)
     private = cfg.block_private == "always" or (
         cfg.block_private == "lessons" and block is not None
@@ -272,8 +427,16 @@ def plan_web_block(
         )
     return WebBlockPlan(
         block=block,
+        upcoming=upcoming,
+        morning=morning,
+        short_break=short_break,
         document=chrome_policy_document(
-            blocked, allowed, extension=extension, block=block, private_windows=private
+            blocked,
+            allowed,
+            extension=extension,
+            block=block,
+            private_windows=private,
+            upcoming=upcoming,
         ),
         blocked=blocked,
         extension=extension,
@@ -327,8 +490,19 @@ def describe(plan: WebBlockPlan) -> str:
     if plan.block is None:
         return f"no lesson in progress — {len(plan.blocked)} domain(s) unblocked"
     b = plan.block
+    if plan.morning:
+        return (
+            f"morning quiet time until {b.end:%H:%M} \u2014 "
+            f"{len(plan.blocked)} domain(s) blocked in Chrome"
+        )
+    if plan.short_break:
+        phase = f"short break, lesson starts at {b.start:%H:%M}"
+    elif plan.upcoming:
+        phase = f"lesson starts at {b.start:%H:%M}"
+    else:
+        phase = "lesson in progress"
     return (
-        f"lesson in progress: {b.subject} {b.start:%H:%M}\u2013{b.end:%H:%M} \u2014 "
+        f"{phase}: {b.subject} {b.start:%H:%M}\u2013{b.end:%H:%M} \u2014 "
         f"{len(plan.blocked)} domain(s) blocked in Chrome"
     )
 

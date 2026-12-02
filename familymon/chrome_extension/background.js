@@ -6,7 +6,7 @@
 // progress, moves every matching tab to the blocked page.
 import { blockedHost, normaliseConfig, tabHost } from "./rules.js";
 
-const KEYS = ["active", "blocked", "allowed", "subject", "until"];
+const KEYS = ["active", "blocked", "allowed", "subject", "until", "starts"];
 
 async function loadConfig() {
   try {
@@ -17,7 +17,7 @@ async function loadConfig() {
 }
 
 function blockedPage(host, cfg) {
-  const q = new URLSearchParams({ host, subject: cfg.subject, until: cfg.until });
+  const q = new URLSearchParams({ host, subject: cfg.subject, until: cfg.until, starts: cfg.starts });
   return chrome.runtime.getURL("blocked.html") + "?" + q.toString();
 }
 

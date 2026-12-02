@@ -161,7 +161,7 @@ sudo familymonctl enforce web-block --dry-run     # prints desired Chrome policy
 ```
 
 The dry run writes nothing and kills nothing, but it scans processes read-only. After the timer or a real run:
-- `cat /etc/opt/chrome/policies/managed/familymon.json` shows the base keys. `URLBlocklist` appears only while a school block is in progress. It is the file Chrome reads. Chrome's `chrome://policy` page shows what Chrome actually loaded.
+- `cat /etc/opt/chrome/policies/managed/familymon.json` shows the base keys. `URLBlocklist` appears only while a school block is in progress, within `web_block.lead_minutes` before one, or while the `web_block.morning` rule holds. It is the file Chrome reads. Chrome's `chrome://policy` page shows what Chrome actually loaded.
 - A `web_block` event is written when the file changes. A `lesson_close` event is written when processes are closed.
 - Incognito and guest follow `web_block.block_private`.
 - URLBlocklist only bites on navigation. Open tabs depend on the extension. If the extension seems inactive, check `familymon.crx`, `update.xml`, `id` and `version` exist under `/usr/share/familymon/chrome-extension/`.

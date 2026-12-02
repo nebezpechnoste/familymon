@@ -19,8 +19,9 @@ capture, no schema change.
 
 Per-window signal sources:
   1. App lookup (.desktop scan) — native app identity, highest confidence.
-  2. Browser windows: domain-in-title (most specific) -> brand-in-title
-     (stopgap until real URL extraction) -> generic BROWSING_OTHER.
+  2. Browser windows: the lesson-block page (a successful block, plain
+     browsing) -> domain-in-title (most specific) -> brand-in-title (stopgap
+     until real URL extraction) -> generic BROWSING_OTHER.
 
 Captures suppressed for session reasons (locked / backgrounded) classify as
 IDLE rather than polluting UNKNOWN.
@@ -74,6 +75,14 @@ _PRIORITY: tuple[Category, ...] = (
 _PRIORITY_INDEX = {c: i for i, c in enumerate(_PRIORITY)}
 
 _SESSION_IDLE_REASONS = frozenset({"session_locked", "session_inactive"})
+
+# The title the lesson-block extension gives its page
+# (familymon/chrome_extension/blocked.js): "<host> — blocked during the lesson".
+# The kid was stopped, so the capture is plain browsing, not the messaging or
+# game site the title names; before this rule every successful block showed up
+# as a lesson-time conflict. Anchored on the host so a page merely mentioning
+# the phrase does not match.
+LESSON_BLOCK_TITLE_RE = re.compile(r"^\S+ \u2014 blocked during the lesson\b")
 
 _DOMAIN_IN_TITLE_RE = re.compile(
     r"\b([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)\b",
@@ -140,6 +149,10 @@ class HeuristicClassifier:
             return None
 
         if _looks_like_browser(w.wm_class):
+            if w.title and LESSON_BLOCK_TITLE_RE.match(w.title):
+                return _WindowVerdict(
+                    Category.BROWSING_OTHER, 0.9, "lesson block page", "heuristic"
+                )
             for candidate in _domain_candidates_from_title(w.title):
                 cat = self._domains.lookup(candidate)
                 if cat is not None:

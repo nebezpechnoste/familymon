@@ -5,6 +5,7 @@
     "blocked": { "type": "array", "items": { "type": "string" } },
     "allowed": { "type": "array", "items": { "type": "string" } },
     "subject": { "type": "string" },
-    "until": { "type": "string" }
+    "until": { "type": "string" },
+    "starts": { "type": "string" }
   }
 }

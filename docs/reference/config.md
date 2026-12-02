@@ -186,7 +186,7 @@ Notes:
 
 ### 3.6 `web_block`
 
-Applies during a lesson, which is a `school` block in `schedule.yaml` (breaks suspend blocks). Outside lessons there is no `URLBlocklist`; the base policy, the extension entries and (with `block_private: always`) the private-window policies remain.
+Applies during a lesson, which is a `school` block in `schedule.yaml` (breaks suspend blocks), in the `lead_minutes` before one, and under the `morning` rule from the start of the day until the first lesson has ended. Outside that there is no `URLBlocklist`; the base policy, the extension entries and (with `block_private: always`) the private-window policies remain.
 
 | Key | Type | Default | Validation and effect |
 |---|---|---|---|
@@ -197,13 +197,16 @@ Applies during a lesson, which is a `school` block in `schedule.yaml` (breaks su
 | `forbid_other_browsers` | bool | `true` | Closes other browsers (hard-coded lists of executables and Flatpak ids) during a lesson. |
 | `forbid_apps` | list of mask str | `[]` | Extra apps to close during a lesson. Masks are wrapped as `.*mask.*`, must compile as a Python regex, and are fully matched (case-insensitive) against `"<exe> <cmdline>"`. `;` and nested `[]` are rejected. |
 | `block_private` | str | `lessons` | `lessons`: block incognito and guest during lessons. `always`: always. `off`: never. Anything else raises. |
+| `lead_minutes` | int | `0` | Raise the block this many minutes (0 to 30) before each lesson. Chrome reloads the policy file a few seconds after it changes and the extension moves open tabs after that, so with `0` a chat tab can stay live for the first seconds of class. Bools, floats and strings are rejected. The sweep of other browsers and `forbid_apps` starts early too; the extension's page then says when the lesson starts. |
+| `morning` | mapping | absent | The day starts with school: the block set, the sweep and `forbid_apps` apply from midnight until the first `school` block of the day has ended. Keys: `enabled` (bool, default `true` when the mapping is present) and `free_days_until` (`"HH:MM"`, quoted; an unquoted `10:45` is read by YAML as the number 645 and accepted too). On a day without lessons (weekend, or a break suspending them) the rule ends at `free_days_until`; without that key such days have no morning block. The extension's page and the sweep notice call it "Morning quiet time". The morning window is not a lesson: nothing in it is flagged as a conflict or warned about. |
+| `min_break_minutes` | int | `0` | A break between two lessons shorter than this (0 to 60) stays blocked: the block, the sweep and `forbid_apps` carry over to the next lesson and the extension's page says when it starts. Measured from the end of the previous `school` block to the start of the next on the same day. `0` unblocks every break. |
 
 Fixed behaviour, not configurable:
 
 - Never blocked: `meet.google.com`, `teams.microsoft.com`, `zoom.us`.
 - Chrome started with `--disable-extensions` is closed during a lesson whenever `web_block.enabled` is true, because it would run without the tab-redirect extension.
 - Safety: the sweep closes processes of `kid` (SIGTERM, then SIGKILL after 3 s) and requires root. It refuses uid 0. Preview with `familymonctl enforce web-block --dry-run`, which lists what would be closed and writes nothing.
-- Chrome URLBlocklist bites on navigation only. Already-open tabs are handled by the force-installed extension (section 9).
+- Chrome URLBlocklist bites on navigation only. Already-open tabs are handled by the force-installed extension (section 9). Its page is titled `<host> — blocked during the lesson`; the classifier files that title as `browsing_other`, so a successful block is never a lesson conflict.
 
 ### 3.7 Minimal valid example
 

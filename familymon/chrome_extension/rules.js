@@ -42,5 +42,7 @@ export function normaliseConfig(raw) {
     allowed: list(raw?.allowed),
     subject: typeof raw?.subject === "string" ? raw.subject : "",
     until: typeof raw?.until === "string" ? raw.until : "",
+    // Set while the block is up ahead of the lesson (policy lead_minutes).
+    starts: typeof raw?.starts === "string" ? raw.starts : "",
   };
 }
