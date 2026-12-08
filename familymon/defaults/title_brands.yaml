@@ -17,6 +17,9 @@ video:
   - hbo max
   - prime video
   - crunchyroll
+  # atlantic.bz (anime streaming) titles its pages "Watching <show> — Atlantic";
+  # the dash keeps "<article> - The Atlantic" (the magazine) out.
+  - "— atlantic"
 
 social:
   - reddit

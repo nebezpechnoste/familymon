@@ -47,3 +47,15 @@ def test_bundled_browser_game_brands_without_domain_in_title():
     # precedence: earlier sections win on a shared title
     assert b.lookup("Online game - Wikipedia")[0] is Category.SCHOOL
     assert b.lookup("Top 10 online games of 2026 - YouTube")[0] is Category.VIDEO
+
+
+def test_anime_streaming_title_without_domain_is_video():
+    """atlantic.bz titles its pages "Watching <show> — Atlantic"; the magazine's
+    "<article> - The Atlantic" must not be mistaken for it."""
+    b = BrandTitleLookup.from_yaml()
+    assert (
+        b.lookup("Watching My Hero Academia S2E12 — Atlantic - Google Chrome")[0] is Category.VIDEO
+    )
+    assert b.lookup("Watch My Hero Academia (2016) — Atlantic - Google Chrome")[0] is Category.VIDEO
+    hit = b.lookup("The Case for Reading - The Atlantic - Google Chrome")
+    assert hit is None or hit[0] is not Category.VIDEO

@@ -72,3 +72,4 @@ def test_entertainment_domains_are_school_time_violations():
     assert lookup.lookup("tiktok.com") is Category.SOCIAL
     assert lookup.lookup("max.com") is Category.VIDEO
     assert lookup.lookup("hbomax.com") is Category.VIDEO
+    assert lookup.lookup("atlantic.bz") is Category.VIDEO
