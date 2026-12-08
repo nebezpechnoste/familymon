@@ -128,6 +128,22 @@ def test_entertainment_domain_video_during_lesson_is_a_conflict():
     )
 
 
+def test_anime_streaming_site_during_lesson_is_a_conflict():
+    # atlantic.bz titles carry no hostname, only "— Atlantic"; the magazine's
+    # "- The Atlantic" is reading, not streaming.
+    assert (
+        conflicting_block(
+            _SCHED, _dt(9, 30), "video", title="Watching My Hero Academia S2E12 — Atlantic"
+        )
+        is not None
+    )
+    assert conflicting_block(_SCHED, _dt(9, 30), "video", title="Episode — atlantic.bz") is not None
+    assert (
+        conflicting_block(_SCHED, _dt(9, 30), "video", title="The Case for Reading - The Atlantic")
+        is None
+    )
+
+
 def test_streaming_brands_are_configurable():
     only_vimeo = frozenset({"vimeo"})
     assert (

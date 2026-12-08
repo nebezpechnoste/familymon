@@ -60,12 +60,16 @@ DEFAULT_STREAMING_BRANDS = frozenset(
         "paramount+",
         "dailymotion",
         "hotstar",
+        # atlantic.bz (anime streaming) titles its pages "Watching <show> — Atlantic";
+        # the dash keeps the magazine's "<article> - The Atlantic" out.
+        "— atlantic",
         # entertainment domain forms (title carried the domain, not the brand)
         "youtu.be",
         "max.com",
         "hbomax.com",
         "disneyplus.com",
         "primevideo.com",
+        "atlantic.bz",
     }
 )
 
