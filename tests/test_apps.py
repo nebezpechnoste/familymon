@@ -104,3 +104,39 @@ def test_lookup_via_desktop_file_id_as_wayland_app_id(tmp_path: Path):
     assert lookup.lookup("org.vinegarhq.Sober") is Category.GAMES
     assert lookup.lookup("ORG.VINEGARHQ.SOBER") is Category.GAMES  # case-insensitive
     assert lookup.lookup("sober") is Category.GAMES  # exec basename still works
+
+
+def test_parent_categories_win_over_the_desktop_file(tmp_path: Path):
+    import pytest
+
+    apps = tmp_path / "apps"
+    apps.mkdir()
+    _write_desktop(
+        apps,
+        "com.example.Chatbot",
+        Name="Chatbot",
+        Exec="/usr/bin/chatbot",
+        Categories="Utility;Development;",
+        StartupWMClass="com.example.Chatbot",
+    )
+    lookup = AppCategoryLookup.from_dirs([apps])
+    assert lookup.lookup("com.example.Chatbot") is Category.CODE
+    overrides = tmp_path / "app_categories.yaml"
+    overrides.write_text("homework:\n  - COM.example.chatbot\nvideo:\n")
+    lookup.load_overrides(overrides)
+    assert lookup.lookup("com.example.Chatbot") is Category.HOMEWORK
+    for bad in ("nonsense:\n  - x\n", "homework: x\n", "- x\n"):
+        overrides.write_text(bad)
+        with pytest.raises(ValueError):
+            AppCategoryLookup().load_overrides(overrides)
+
+
+def test_from_system_reads_the_override_and_survives_a_broken_one(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("FAMILYMON_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(AppCategoryLookup, "from_dirs", classmethod(lambda cls, dirs=None: cls()))
+    # The bundled default sets nothing.
+    assert AppCategoryLookup.from_system().lookup("com.example.Chatbot") is None
+    (tmp_path / "app_categories.yaml").write_text("homework: [com.example.Chatbot]\n")
+    assert AppCategoryLookup.from_system().lookup("com.example.Chatbot") is Category.HOMEWORK
+    (tmp_path / "app_categories.yaml").write_text("homewrk: [com.example.Chatbot]\n")
+    assert AppCategoryLookup.from_system().lookup("com.example.Chatbot") is None

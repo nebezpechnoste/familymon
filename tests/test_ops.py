@@ -571,3 +571,12 @@ def test_messaging_contract_cannot_be_emptied_or_misspelled(state: Path):
     with pytest.raises(ops.OpsError, match="unknown category"):
         ops.config_write("title_brands.yaml", "vidoe: [youtube]\n")
     assert ops.config_write("title_brands.yaml", "video: [youtube]\n")["path"]
+
+
+def test_config_write_app_categories(state: Path):
+    with pytest.raises(ops.OpsError, match="unknown category 'homewrk'"):
+        ops.config_write("app_categories.yaml", "homewrk:\n  - com.example.Chatbot\n")
+    out = ops.config_write("app_categories.yaml", "homework:\n  - com.example.Chatbot\n")
+    assert "classify" in out["takes_effect"]
+    read = ops.config_read("app_categories.yaml")
+    assert read["overridden"] and "com.example.Chatbot" in read["text"]

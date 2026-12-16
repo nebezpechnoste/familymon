@@ -31,6 +31,10 @@ class WindowSnapshot(BaseModel):
     y: float = 0.0
     width: float = 0.0
     height: float = 0.0
+    # Position in KWin's stacking order, 0 = bottom; None when unknown (older
+    # captures, an older KWin). The classifier uses it to skip windows another
+    # window covers completely; redaction ignores it (over-redacting is safe).
+    stack: int | None = None
 
     @property
     def hidden(self) -> bool:

@@ -685,7 +685,7 @@ def _warn_live_conflicts(schedule, now, cooldown: int | None, send) -> int:
     brands = BrandTitleLookup.from_yaml()
     _add_schedule_brands(brands)
     classifier = HeuristicClassifier(
-        AppCategoryLookup.from_dirs(), DomainCategoryLookup.from_yaml(), brands
+        AppCategoryLookup.from_system(), DomainCategoryLookup.from_yaml(), brands
     )
     rows = recent_rows(
         make_session_factory(make_engine(db_path())),
@@ -1271,7 +1271,7 @@ def classify_cmd(limit: int | None, redo: bool) -> None:
     from familymon.config import db_path
     from familymon.storage.session import make_engine, make_session_factory
 
-    apps = AppCategoryLookup.from_dirs()
+    apps = AppCategoryLookup.from_system()
     domains = DomainCategoryLookup.from_yaml()
     brands = BrandTitleLookup.from_yaml()
     # The imported timetable's group codes ("10L CYCLE TEST AC-26/27") are how

@@ -132,3 +132,31 @@ def test_window_views_carry_desktop_membership_and_keep_old_rows_visible():
         ],
     )
     assert [v.hidden for v in _window_views(row)] == [False, True, False]
+
+
+def test_window_views_carry_frames_and_stacking(sessions):
+    from familymon.analyze.classifier_runner import _window_views
+
+    with sessions() as s:
+        c = Capture(
+            captured_at=datetime.now(),
+            active_wm_class="google-chrome",
+            active_title="t",
+            active_frame={"x": 0, "y": 0, "width": 2560, "height": 1440, "stack": 7},
+            windows=[
+                {"wm_class": "a", "x": 0, "y": 0, "width": 2560, "height": 1440, "stack": 3},
+                {"wm_class": "b", "width": "wide", "stack": True},
+            ],
+        )
+        s.add(c)
+        s.commit()
+        views = _window_views(c)
+    assert views[0].active and views[0].stack == 7 and views[0].width == 2560
+    assert views[1].stack == 3 and views[1].placed
+    assert views[2].stack is None and views[2].width == 0 and not views[2].placed
+    # Rows from before active_frame existed: the active window is unplaced.
+    with sessions() as s:
+        old = Capture(captured_at=datetime.now(), active_wm_class="x", windows=[])
+        s.add(old)
+        s.commit()
+        assert not _window_views(old)[0].placed

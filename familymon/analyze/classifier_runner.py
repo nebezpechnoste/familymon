@@ -98,13 +98,35 @@ def reclassify_heuristic(classifier: HeuristicClassifier, session_factory: sessi
     return classify_unclassified(classifier, session_factory)
 
 
+def _frame(d: dict) -> dict:
+    """Geometry and stacking position from a stored window or active_frame;
+    anything missing or malformed reads as unknown (never covered, covers
+    nothing)."""
+
+    def num(key: str) -> float:
+        v = d.get(key)
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+    stack = d.get("stack")
+    ok = isinstance(stack, int) and not isinstance(stack, bool) and stack >= 0
+    return {
+        "x": num("x"),
+        "y": num("y"),
+        "width": num("width"),
+        "height": num("height"),
+        "stack": stack if ok else None,
+    }
+
+
 def _window_views(capture: CaptureRow) -> list[WindowView]:
+    active_frame = capture.active_frame if isinstance(capture.active_frame, dict) else {}
     windows = [
         WindowView(
             wm_class=capture.active_wm_class,
             title=capture.active_title,
             active=True,
             minimized=False,
+            **_frame(active_frame),
         )
     ]
     for w in capture.windows or []:
@@ -118,6 +140,7 @@ def _window_views(capture: CaptureRow) -> list[WindowView]:
                 minimized=bool(w.get("minimized")),
                 # Rows from before this field existed count as on screen.
                 on_current_desktop=bool(w.get("on_current_desktop", True)),
+                **_frame(w),
             )
         )
     return windows

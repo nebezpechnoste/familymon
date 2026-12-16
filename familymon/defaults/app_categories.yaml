@@ -1,0 +1,16 @@
+# Parent-set categories for native (non-browser) apps, by window class.
+#
+# An app's own .desktop file decides its category otherwise (Categories=...),
+# and that is sometimes wrong for this family: a chatbot app that declares
+# itself a developer tool, an editor used for homework. Entries here win over
+# the .desktop file. Window classes match case-insensitively; find one in
+# `familymonctl timeline` or the dashboard (the grey app name on each row).
+#
+# Shape: category -> list of window classes. Categories: school, homework,
+# games, social, messaging, video, code, productivity, browsing_other.
+# Browser windows are classified by their title, never by this file.
+#
+# Install an override with `sudo familymonctl config set app_categories.yaml FILE`.
+#
+# homework:
+#   - org.example.StudyApp

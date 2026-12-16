@@ -166,5 +166,5 @@ Window titles, app names, game directory names and grant notes in tool results c
 - No screenshots and no image of any kind. The timeline goes through the dashboard's masking, so during personal time the app and title are null.
 - No raw database access and no SQL. The DB is read through the same read-only functions the CLI uses.
 - No HTTP or other network transport; stdio over SSH only.
-- No classification-policy edits beyond the config files `config_set` accepts (`schedule_extras.yaml`, `messaging_apps.yaml`, `game_apps.yaml`, `domains_starter.yaml`, `title_brands.yaml`). There is no tool for the category priority rule, for `classify --redo`, `retention`, `enforce web-block`, `enforce chargeback`, the dashboard, or the units.
+- No classification-policy edits beyond the config files `config_set` accepts (`schedule_extras.yaml`, `messaging_apps.yaml`, `game_apps.yaml`, `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml`). There is no tool for the category priority rule, for `classify --redo`, `retention`, `enforce web-block`, `enforce chargeback`, the dashboard, or the units.
 - No signal the child can control that pauses or disables monitoring.

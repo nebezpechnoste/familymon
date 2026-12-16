@@ -71,3 +71,29 @@ def test_deduped_tick_writes_no_file_and_no_dirs(sessions, tmp_path):
     root = tmp_path / "screenshots"
     CapturePersistence(sessions, root).write(_result(), same_as_prev=True, phash="abc")
     assert not root.exists()
+
+
+def test_active_window_frame_and_stacking_are_stored(sessions, tmp_path):
+    from familymon.storage.models import Capture
+
+    result = CaptureResult(
+        captured_at=datetime(2026, 10, 1, 18, 52),
+        active_window=WindowSnapshot(
+            wm_class="google-chrome", active=True, x=0, y=0, width=2560, height=1440, stack=6
+        ),
+        other_windows=(WindowSnapshot(wm_class="ide", width=2560, height=1440, stack=2),),
+        screenshot_bytes=None,
+    )
+    cap_id = CapturePersistence(sessions, tmp_path / "shots").write(
+        result, same_as_prev=False, phash=None
+    )
+    with sessions() as s:
+        row = s.get(Capture, cap_id)
+        assert row.active_frame == {
+            "x": 0.0,
+            "y": 0.0,
+            "width": 2560.0,
+            "height": 1440.0,
+            "stack": 6,
+        }
+        assert row.windows[0]["stack"] == 2

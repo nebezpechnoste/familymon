@@ -27,6 +27,11 @@ class Capture(Base):
     active_title: Mapped[str | None] = mapped_column(String(512))
     active_pid: Mapped[int | None] = mapped_column(Integer)
     active_exe: Mapped[str | None] = mapped_column(String(512))
+    # The active window's frame and stacking position, {x, y, width, height,
+    # stack}; NULL on rows from before it was recorded. `windows` holds only
+    # the other windows, so without this the classifier could not tell what
+    # the window in front covers.
+    active_frame: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     windows: Mapped[list[dict]] = mapped_column(JSON, default=list)
 

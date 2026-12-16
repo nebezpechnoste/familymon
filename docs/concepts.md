@@ -80,11 +80,11 @@ Eleven values: `school`, `homework`, `games`, `social`, `messaging`, `video`, `c
 
 - `idle` is assigned when the session is locked or inactive (confidence 0.9).
 - `unknown` means no visible window gave any signal (confidence 0.1), or the classifier raised an error on that row (confidence 0.0).
-- `homework` is a valid category and has a priority slot, but no default app mapping, brand or domain assigns it.
+- `homework` is a valid category and has a priority slot, but no default app mapping, brand or domain assigns it. A parent can assign it to an app in `app_categories.yaml`.
 
 ### 4.2 One category per capture
 
-Exactly one category is chosen per capture across all non-minimized visible windows, not only the focused one. Each window yields at most one verdict; the winner is the verdict with the lowest priority index, ties broken by higher confidence.
+Exactly one category is chosen per capture across all visible windows, not only the focused one. A window is not visible when it is minimized, on another virtual desktop or activity, or completely covered by a window above it in KWin's stacking order (for example a maximized app behind a maximized browser). The focused window always counts. Captures from before 2026-12-16 have no stacking order, so on those rows a covered window still counts. Each window yields at most one verdict; the winner is the verdict with the lowest priority index, ties broken by higher confidence.
 
 Priority, highest first:
 
@@ -125,7 +125,7 @@ Rules of thumb:
 - The schedule's lesson group codes are appended as `school` brands at classify time. Subject names are not used.
 - Domain matching is apex-suffix: `m.youtube.com` matches `youtube.com`.
 - Only heuristics are built. `ocr_kw`, `local_vlm` and `claude_code_bootstrap` exist as reserved source names and are not implemented.
-- The defaults live in `messaging_apps.yaml`, `game_apps.yaml`, `domains_starter.yaml`, `title_brands.yaml`. Resolution order for an override is `$FAMILYMON_CONFIG_DIR/<name>`, then `/etc/familymon/<name>`, then the bundled copy. See [reference/config.md](reference/config.md).
+- The defaults live in `messaging_apps.yaml`, `game_apps.yaml`, `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml` (the parent's categories for native apps, empty by default). Resolution order for an override is `$FAMILYMON_CONFIG_DIR/<name>`, then `/etc/familymon/<name>`, then the bundled copy. See [reference/config.md](reference/config.md).
 
 ## 5. Schedule: blocks, categories, breaks
 
@@ -258,7 +258,7 @@ Other incident-derived behaviours: Plasma may only show popups for apps with a d
 | Chargeback watermark | `<root state>/playtime_charges.json` | |
 | Known games | `<root state>/known_games.json` | Game dirs seen installed; `enforce games` |
 | Chrome policy | `/etc/opt/chrome/policies/managed/familymon.json` | Written only by `enforce web-block`, deleted when `web_block.enabled` is false |
-| Bundled configs | `/etc/familymon/{messaging_apps,game_apps,schedule_extras}.yaml` (dpkg conffiles) | `domains_starter.yaml` and `title_brands.yaml` are overridden by creating the file in `/etc/familymon/` |
+| Bundled configs | `/etc/familymon/{messaging_apps,game_apps,schedule_extras}.yaml` (dpkg conffiles) | `domains_starter.yaml`, `title_brands.yaml` and `app_categories.yaml` are overridden by creating the file in `/etc/familymon/` |
 
 Full tables: [reference/files-and-units.md](reference/files-and-units.md), [reference/config.md](reference/config.md).
 

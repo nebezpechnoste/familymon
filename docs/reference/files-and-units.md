@@ -68,7 +68,7 @@ A screenshot is saved only when image bytes exist and the capture is not `same_a
 2. `/etc/familymon/<name>`
 3. The bundled default in the package (`familymon/defaults/`)
 
-Bundled defaults: `messaging_apps.yaml`, `game_apps.yaml`, `schedule_extras.yaml`, `domains_starter.yaml`, `title_brands.yaml`, `policy_example.yaml`. Only the first three are installed to `/etc/familymon/` by the deb; the others are used from the bundle unless you place an override in `/etc/familymon/` or `$FAMILYMON_CONFIG_DIR`.
+Bundled defaults: `messaging_apps.yaml`, `game_apps.yaml`, `schedule_extras.yaml`, `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml`, `policy_example.yaml`. Only the first three are installed to `/etc/familymon/` by the deb; the others are used from the bundle unless you place an override in `/etc/familymon/` or `$FAMILYMON_CONFIG_DIR`.
 
 `familymonctl config set <name>` (or the `config_set` MCP tool) writes the override for the first five names: to `$FAMILYMON_CONFIG_DIR/<name>` when that variable is set, else `/etc/familymon/<name>`, mode 0644 (the capture probe runs as the kid and reads `messaging_apps.yaml`). Before writing it copies the previous override to `<name>.prev` in the same directory (one level of undo) and, during validation only, creates and deletes a temporary `.<name>.validate` there. `config list` shows which file is in effect for each name; `config get <name>` prints it.
 

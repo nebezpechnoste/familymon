@@ -411,3 +411,20 @@ async def test_messaging_window_on_another_virtual_desktop_is_not_redacted():
     assert result.screenshot_bytes == png
     assert result.messaging_present is False
     assert result.screenshot_redacted is False
+
+
+def test_parse_reads_the_stacking_position():
+    from familymon.capture.kwin_wayland import _parse_window_list, render_window_list_script
+
+    assert "workspace.stackingOrder" in render_window_list_script("abc123")
+    raw = {
+        "windows": [
+            {"resourceClass": "a", "stack": 4},
+            {"resourceClass": "b", "stack": None},
+            {"resourceClass": "c", "stack": -1},
+            {"resourceClass": "d", "stack": True},
+            {"resourceClass": "e"},
+        ]
+    }
+    stacks = [w.stack for w in _parse_window_list(raw).windows]
+    assert stacks == [4, None, None, None, None]

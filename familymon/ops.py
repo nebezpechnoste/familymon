@@ -555,7 +555,8 @@ def _validate_string_lists(name: str, keys: tuple[str, ...]):
 
 
 def _validate_category_table(name: str):
-    """domains_starter.yaml / title_brands.yaml: category -> list of strings.
+    """domains_starter.yaml / title_brands.yaml / app_categories.yaml:
+    category -> list of strings.
 
     Stricter than the loaders on purpose: they skip a category they do not
     know, so a typo would silently drop that whole section; here it is an
@@ -574,12 +575,19 @@ def _validate_category_table(name: str):
                 not isinstance(items, list) or not all(isinstance(v, str) for v in items)
             ):
                 raise OpsError(f"{name}: {cat} must be a list of strings")
-        if name == "domains_starter.yaml":
-            from familymon.categorize.domains import DomainCategoryLookup as loader
-        else:
-            from familymon.categorize.brands import BrandTitleLookup as loader
         try:
-            loader.from_yaml(path)
+            if name == "domains_starter.yaml":
+                from familymon.categorize.domains import DomainCategoryLookup
+
+                DomainCategoryLookup.from_yaml(path)
+            elif name == "app_categories.yaml":
+                from familymon.categorize.apps import AppCategoryLookup
+
+                AppCategoryLookup().load_overrides(path)
+            else:
+                from familymon.categorize.brands import BrandTitleLookup
+
+                BrandTitleLookup.from_yaml(path)
         except (TypeError, ValueError) as e:
             raise OpsError(f"{name} rejected: {e}") from None
 
@@ -607,6 +615,11 @@ CONFIG_FILES: dict[str, tuple[str, Any]] = {
     "title_brands.yaml": (
         "next process start of each consumer (per tick for the timers)",
         _validate_category_table("title_brands.yaml"),
+    ),
+    "app_categories.yaml": (
+        "new captures at the next classify run (every few minutes) and the next "
+        "live-warning tick; already classified captures keep their label",
+        _validate_category_table("app_categories.yaml"),
     ),
 }
 

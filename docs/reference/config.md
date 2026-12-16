@@ -28,6 +28,7 @@ Files that use this order:
 | `game_apps.yaml` | capture (`game_running` flag). `enforce` loads it too but uses only the Steam scan from `GameLibrary` (section 7) |
 | `domains_starter.yaml` | classifier, live warnings, `enforce web-block`, `focused` chargeback |
 | `title_brands.yaml` | classifier, live warnings, `focused` chargeback |
+| `app_categories.yaml` | classifier, live warnings |
 | `schedule_extras.yaml` | `schedule import`, `schedule refresh` |
 
 ### 1.2 Files that do NOT use this order
@@ -82,7 +83,7 @@ dpkg preserves local edits on upgrade (stated in the README and build script com
 Not conffiles:
 
 - `/usr/share/familymon/policy_example.yaml` is a template. Copy it to `state_dir()/policy.yaml` yourself.
-- `domains_starter.yaml` and `title_brands.yaml` are not installed to `/etc`. To override, write `/etc/familymon/<name>` with `familymonctl config set <name>` (or by hand).
+- `domains_starter.yaml`, `title_brands.yaml` and `app_categories.yaml` are not installed to `/etc`. To override, write `/etc/familymon/<name>` with `familymonctl config set <name>` (or by hand).
 - `dashboard.env` is not shipped. Create it.
 - `policy.yaml` and `schedule.yaml` live in the state dir.
 
@@ -101,6 +102,7 @@ Not conffiles:
 | `game_apps.yaml` | Capture: picked up at the supervisor's next game-library scan (at start and every 30 minutes); `sudo systemctl restart familymon-capture.service` applies it at once. `enforce apply` re-scans the Steam library on each run, but the curated lists never become PlayTime masks (use `games.extra_masks`). |
 | `domains_starter.yaml` | Next web-block tick, next notify-tick and next `classify` run. The capture loop and the dashboard do not read it (no `config_file` use in either). |
 | `title_brands.yaml` | Next process start of each consumer (per tick for the timers). |
+| `app_categories.yaml` | Next `classify` run and next notify-tick. Captures already classified keep their label. |
 | `dashboard.env` | `sudo systemctl restart familymon-dashboard.service` (the app reads the variables once in `create_app`). |
 
 Policy files are re-read by every command on every run. No process caches `policy.yaml`.
@@ -385,21 +387,23 @@ window_classes: [example-launcher]
 binaries: [example-game-bin]
 ```
 
-## 8. `domains_starter.yaml` and `title_brands.yaml`
+## 8. `domains_starter.yaml`, `title_brands.yaml` and `app_categories.yaml`
 
-Both are mappings of `category -> list`. Overrides go in `/etc/familymon/<name>` or `$FAMILYMON_CONFIG_DIR`. Start from the file in effect (`familymonctl config get <name>`), then edit, because an override replaces the bundled file entirely. Write it with `sudo familymonctl config set <name> FILE` (or `-`): it rejects a key that is not a known category and a value that is not a list of strings, and keeps the previous override as `<name>.prev`.
+All three are mappings of `category -> list`. Overrides go in `/etc/familymon/<name>` or `$FAMILYMON_CONFIG_DIR`. Start from the file in effect (`familymonctl config get <name>`), then edit, because an override replaces the bundled file entirely. Write it with `sudo familymonctl config set <name> FILE` (or `-`): it rejects a key that is not a known category and a value that is not a list of strings, and keeps the previous override as `<name>.prev`.
 
 | File | Value list | Matching | Consumers |
 |---|---|---|---|
 | `domains_starter.yaml` | domains | Apex suffix (`m.youtube.com` matches `youtube.com`). Lowercased, trailing `.` stripped. First occurrence of a domain wins. | classifier, `enforce web-block` (block set) |
 | `title_brands.yaml` | brand substrings | Lowercase substring on the window title. First match in file order wins. The schedule's `group_name` values are appended as `school` brands. | `classify`, live warnings, `focused` chargeback |
+| `app_categories.yaml` | window classes of native apps | Case-insensitive, same candidates as the `.desktop` scan (the class, and its parts split on `_`). Wins over the category from the app's `.desktop` file; a later entry for the same class wins. Browser windows are never matched (they are classified by title). The bundled file sets nothing. An unreadable override is logged and ignored, and the `.desktop` categories apply. | `classify`, live warnings |
 
 Rules:
 
+- `app_categories.yaml` is for a parent's choice about one app, for example a chatbot app whose `.desktop` file says `Development` but which the child uses for homework.
 - Bundled categories: `domains_starter.yaml` has `video, messaging, social, games, code, school, productivity`. `title_brands.yaml` has `video, social, messaging, code, school, productivity, games`.
 - The classifier skips unknown category names silently (a hand-written override can contain them; `config set` refuses them). `web-block` keeps all keys but only blocks the categories named in `web_block.categories`.
 - Empty files are tolerated. A non-mapping raises (`PolicyError` in `web-block`).
-- Apply: next tick or process start (see section 2). To relabel history after a change, use `familymonctl classify --redo`, which discards heuristic-sourced classifications and re-runs the heuristics over the whole history (VLM and bootstrap labels are kept).
+- Apply: next tick or process start (see section 2). To relabel history after a change, use `familymonctl classify --redo`. Check first what it would do to old rows: captures from before the stacking order was recorded (2026-12-16) count every window that is not minimized, even one covered by another, so a category raised for a background app can outrank what was really on screen. `classify --redo` which discards heuristic-sourced classifications and re-runs the heuristics over the whole history (VLM and bootstrap labels are kept).
 
 ```yaml
 games:

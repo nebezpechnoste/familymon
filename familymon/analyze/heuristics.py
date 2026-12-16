@@ -4,7 +4,8 @@ Pre-LLM signal layer: cheap, fast, fully local. The cost story depends on this
 resolving the majority of captures so the VLM only sees the ambiguous ones.
 
 Per capture we look at ALL visible windows (not just the focused one) and pick
-the highest-priority category among them. That closes the messaging-skip
+the highest-priority category among them. A window that another window above
+it covers completely is not visible (see `covered`). That closes the messaging-skip
 loophole at the classification level: a focused chat window can't mask a
 visible game or video, because games/video outrank a messaging overlay in the
 priority order. This is the "priority" model — exactly one category per
@@ -100,11 +101,49 @@ class WindowView:
     active: bool = False
     minimized: bool = False
     on_current_desktop: bool = True
+    # Frame geometry (logical pixels) and KWin stacking position (0 = bottom).
+    # Unknown (0 size or stack None, as on rows from before they were
+    # recorded): the window is never treated as covered and covers nothing.
+    x: float = 0.0
+    y: float = 0.0
+    width: float = 0.0
+    height: float = 0.0
+    stack: int | None = None
 
     @property
     def hidden(self) -> bool:
         """Not on screen: minimized, or on another virtual desktop/activity."""
         return self.minimized or not self.on_current_desktop
+
+    @property
+    def placed(self) -> bool:
+        """Geometry and stacking position are both known."""
+        return self.stack is not None and self.width > 0 and self.height > 0
+
+    def contains(self, other: WindowView) -> bool:
+        """This frame covers all of `other`'s (a pixel of slack for rounding)."""
+        slack = 1.0
+        return (
+            self.x <= other.x + slack
+            and self.y <= other.y + slack
+            and self.x + self.width >= other.x + other.width - slack
+            and self.y + self.height >= other.y + other.height - slack
+        )
+
+
+def covered(windows: list[WindowView]) -> set[int]:
+    """Indexes of windows another on-screen window above them covers entirely,
+    so none of their pixels are on screen. The active window never counts as
+    covered: it is what the user is looking at."""
+    shown = [w for w in windows if not w.hidden and w.placed]
+    out: set[int] = set()
+    for i, w in enumerate(windows):
+        below = w.stack
+        if w.active or w.hidden or not w.placed or below is None:
+            continue
+        if any(v.stack is not None and v.stack > below and v.contains(w) for v in shown):
+            out.add(i)
+    return out
 
 
 @dataclass(frozen=True)
@@ -189,7 +228,12 @@ class HeuristicClassifier:
                 present_categories=[Category.IDLE],
             )
 
-        verdicts = [v for v in (self._classify_window(w) for w in windows) if v is not None]
+        # A window fully behind another (a maximized app behind a maximized
+        # browser) has no pixel on screen, so it says nothing about what is
+        # being looked at. An installed game is still caught by `game_running`.
+        hidden_behind = covered(windows)
+        on_screen = [w for i, w in enumerate(windows) if i not in hidden_behind]
+        verdicts = [v for v in (self._classify_window(w) for w in on_screen) if v is not None]
         # Trusted game detection (an installed game's process owns a window) is
         # authoritative — inject a GAMES verdict so it wins on priority, even if
         # the game's window isn't in our .desktop scan.
@@ -211,7 +255,7 @@ class HeuristicClassifier:
         best = min(verdicts, key=lambda v: (_PRIORITY_INDEX[v.category], -v.confidence))
         # All distinct categories present, priority-ordered (present[0] == best).
         present = sorted({v.category for v in verdicts}, key=lambda c: _PRIORITY_INDEX[c])
-        n_visible = sum(1 for w in windows if not w.hidden)
+        n_visible = sum(1 for w in on_screen if not w.hidden)
         plural = "s" if n_visible != 1 else ""
         return Classification(
             capture_id=capture_id,

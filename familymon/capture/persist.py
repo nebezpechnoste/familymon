@@ -46,6 +46,17 @@ class CapturePersistence:
             active_title=active.title if active else None,
             active_pid=active.pid if active else None,
             active_exe=active.exe if active else None,
+            active_frame=(
+                {
+                    "x": active.x,
+                    "y": active.y,
+                    "width": active.width,
+                    "height": active.height,
+                    "stack": active.stack,
+                }
+                if active
+                else None
+            ),
             windows=[w.model_dump() for w in result.other_windows],
             screenshot_path=None,
             screenshot_phash=phash,

@@ -184,7 +184,8 @@ def build_server(*, transport: Any = None) -> MCPServer:
     async def config_get(name: str) -> dict[str, Any]:
         """A parent-editable config file by name: schedule_extras.yaml
         (exclusions, custom blocks, breaks), messaging_apps.yaml (the privacy
-        contract), game_apps.yaml, domains_starter.yaml, title_brands.yaml.
+        contract), game_apps.yaml, domains_starter.yaml, title_brands.yaml,
+        app_categories.yaml (the parent's categories for native apps).
         Returns the override in /etc/familymon if there is one, else the
         bundled default, and what makes a change take effect."""
         return await _call(ops.config_read, name)

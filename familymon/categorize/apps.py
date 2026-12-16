@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
 
+import yaml
+
 from familymon.analyze.categories import Category
 
 from .freedesktop import freedesktop_to_familymon
@@ -37,8 +39,9 @@ logger = logging.getLogger(__name__)
 # distraction/conflict flagging — see the trust-resistant-signals rule. Apps
 # that exist only in user space fall through to UNKNOWN (still shown on the
 # timeline, just not auto-categorised); games are detected separately from the
-# installed Steam library, not from these Categories. A parent-curated override
-# can be added later via the explicit `dirs=` argument if needed.
+# installed Steam library, not from these Categories. The parent's own
+# categories come from app_categories.yaml (see `from_system`) and win over
+# whatever an app's .desktop file says.
 DEFAULT_APPLICATION_DIRS: tuple[Path, ...] = (
     Path("/usr/share/applications"),
     Path("/usr/local/share/applications"),
@@ -129,6 +132,8 @@ class AppCategoryLookup:
 
     def __init__(self) -> None:
         self._table: dict[str, Category] = {}
+        # Parent-set categories (app_categories.yaml); checked before _table.
+        self._overrides: dict[str, Category] = {}
 
     def __len__(self) -> int:
         return len(self._table)
@@ -152,16 +157,54 @@ class AppCategoryLookup:
         for key in _keys_for_entry(entry):
             self.add(key, category)
 
+    def set_category(self, wm_class: str, category: Category) -> None:
+        """A parent's choice for one window class. Wins over the .desktop scan;
+        a later call for the same class replaces an earlier one."""
+        normalized = wm_class.strip().lower()
+        if normalized:
+            self._overrides[normalized] = category
+
+    def load_overrides(self, path: Path) -> None:
+        """app_categories.yaml: category -> list of window classes. An unknown
+        category is an error here (`config set` refuses it before it lands)."""
+        raw = yaml.safe_load(path.read_text()) or {}
+        if not isinstance(raw, dict):
+            raise ValueError(f"{path.name} must be a mapping of category -> window classes")
+        for cat_name, classes in raw.items():
+            category = Category(cat_name)
+            if classes is None:
+                continue
+            if not isinstance(classes, list):
+                raise ValueError(f"{path.name}: {cat_name} must be a list of window classes")
+            for wm_class in classes:
+                self.set_category(str(wm_class), category)
+
     def lookup(self, wm_class: str | None) -> Category | None:
         if not wm_class:
             return None
         normalized = wm_class.strip().lower()
         candidates: list[str] = [normalized, *normalized.split("_")]
-        for c in candidates:
-            cat = self._table.get(c)
-            if cat is not None:
-                return cat
+        for table in (self._overrides, self._table):
+            for c in candidates:
+                cat = table.get(c)
+                if cat is not None:
+                    return cat
         return None
+
+    @classmethod
+    def from_system(cls) -> Self:
+        """The .desktop scan plus the parent's app_categories.yaml (the
+        /etc/familymon override, else the bundled empty default). A broken
+        override is logged and skipped: the scan's categories still apply."""
+        from familymon.config import config_file
+
+        lookup = cls.from_dirs()
+        path = config_file("app_categories.yaml")
+        try:
+            lookup.load_overrides(path)
+        except (OSError, ValueError, yaml.YAMLError) as e:
+            logger.warning("ignoring %s: %s", path, e)
+        return lookup
 
     @classmethod
     def from_dirs(cls, dirs: list[Path] | None = None) -> Self:

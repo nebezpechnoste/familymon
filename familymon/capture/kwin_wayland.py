@@ -47,6 +47,11 @@ class _WindowList:
 
 
 _KWIN_WINDOW_LIST_SCRIPT = r"""
+function stackIndex(order, w) {
+    if (!order) return null;
+    for (var k = 0; k < order.length; k++) if (order[k] === w) return k;
+    return null;
+}
 function desktopIds(w) {
     var ids = [];
     try { for (var j = 0; j < w.desktops.length; j++) ids.push(w.desktops[j].id); } catch (e) {}
@@ -59,6 +64,8 @@ try {
     out.currentDesktop = cur ? cur.id : null;
     out.currentActivity = workspace.currentActivity || null;
     var wins = workspace.windowList();
+    var order = null;
+    try { order = workspace.stackingOrder; } catch (e) {}
     for (var i = 0; i < wins.length; i++) {
         var w = wins[i];
         var g = w.frameGeometry;
@@ -76,6 +83,7 @@ try {
             skipPager: w.skipPager,
             skipTaskbar: w.skipTaskbar,
             windowType: w.windowType,
+            stack: stackIndex(order, w),
             x: g.x, y: g.y, width: g.width, height: g.height
         });
     }
@@ -211,6 +219,13 @@ def _on_current_desktop(w: dict, desktop: str | None, activity: str | None) -> b
     return True
 
 
+def _stack_index(value: object) -> int | None:
+    """KWin's stacking position (0 = bottom), or None when it did not say."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        return None
+    return int(value)
+
+
 def _parse_window_list(raw: dict) -> _WindowList:
     desktop = raw.get("currentDesktop") or None
     activity = raw.get("currentActivity") or None
@@ -233,6 +248,7 @@ def _parse_window_list(raw: dict) -> _WindowList:
                 y=float(w.get("y") or 0.0),
                 width=float(w.get("width") or 0.0),
                 height=float(w.get("height") or 0.0),
+                stack=_stack_index(w.get("stack")),
             )
         )
     return _WindowList(

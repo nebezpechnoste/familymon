@@ -236,3 +236,82 @@ def test_lesson_block_title_matches_the_extension():
     js = (Path(__file__).resolve().parents[1] / "familymon/chrome_extension/blocked.js").read_text()
     assert "`${host} — blocked during the lesson`" in js
     assert LESSON_BLOCK_TITLE_RE.match("example.com — blocked during the lesson")
+
+
+# ---- windows covered by another window ------------------------------------------
+
+
+def _placed(wm_class, title=None, *, stack, x=0, y=0, w=2560, h=1440, active=False):
+    return WindowView(
+        wm_class=wm_class, title=title, active=active, x=x, y=y, width=w, height=h, stack=stack
+    )
+
+
+def _chat_over_maximized_ide():
+    return _classifier(
+        apps_map={"com.example.ide": Category.CODE},
+        domains_map={"web.whatsapp.com": Category.MESSAGING},
+        brands=[("whatsapp", Category.MESSAGING)],
+    )
+
+
+def test_maximized_app_fully_behind_the_active_browser_is_not_on_screen():
+    c = _chat_over_maximized_ide()
+    cls = c.classify(
+        1,
+        [
+            _placed("google-chrome", "WhatsApp - Google Chrome", stack=5, active=True),
+            _placed("com.example.ide", "editor", stack=2),
+        ],
+    )
+    assert cls.category is Category.MESSAGING
+    assert cls.present_categories == [Category.MESSAGING]
+    assert "(of 1 visible window)" in cls.evidence_text
+
+
+def test_partly_visible_or_unplaced_windows_still_count():
+    c = _chat_over_maximized_ide()
+    front = _placed("google-chrome", "WhatsApp - Google Chrome", stack=5, w=1280, active=True)
+    # Half the IDE shows beside a half-width browser.
+    beside = c.classify(1, [front, _placed("com.example.ide", "editor", stack=2)])
+    assert beside.category is Category.CODE
+    # The IDE is above the browser: not covered.
+    above = _placed("google-chrome", "WhatsApp - Google Chrome", stack=1, active=True)
+    assert c.classify(1, [above, _placed("com.example.ide", stack=2)]).category is Category.CODE
+    # Rows from before stacking was recorded keep the old meaning.
+    old = [_win("google-chrome", "WhatsApp - Google Chrome", active=True), _win("com.example.ide")]
+    assert c.classify(1, old).category is Category.CODE
+    # A minimized window covers nothing.
+    hidden_front = WindowView(
+        wm_class="google-chrome", minimized=True, x=0, y=0, width=2560, height=1440, stack=9
+    )
+    under = [
+        _win("com.example.ide", active=True),
+        hidden_front,
+        _placed("com.example.ide", stack=1),
+    ]
+    assert c.classify(1, under).category is Category.CODE
+
+
+def test_active_window_is_never_covered_and_games_still_win():
+    c = _chat_over_maximized_ide()
+    # An always-on-top window over the active one does not hide what the
+    # user is working in.
+    cls = c.classify(
+        1,
+        [
+            _placed("com.example.ide", stack=1, active=True),
+            _placed("google-chrome", "WhatsApp - Google Chrome", stack=4),
+        ],
+    )
+    assert cls.category is Category.CODE
+    # A game process behind the browser is still a game.
+    behind = c.classify(
+        1,
+        [
+            _placed("google-chrome", "WhatsApp - Google Chrome", stack=5, active=True),
+            _placed("steam_app_1", "game", stack=1),
+        ],
+        game_running=True,
+    )
+    assert behind.category is Category.GAMES
