@@ -619,6 +619,42 @@ def test_plan_morning_on_free_days_and_breaks():
     assert plan_web_block(cfg_none, SCHED, _mon(7, 30), TABLE).morning
 
 
+def test_plan_morning_runs_longer_on_break_days():
+    from datetime import date
+
+    from familymon.policy.schedule import SchoolBreak
+
+    cfg = parse_web_block(
+        {
+            "web_block": {
+                "enabled": True,
+                "morning": {"free_days_until": "10:45", "break_days_until": "11:00"},
+            }
+        }
+    )
+    assert cfg.morning_break_days_until == time(11, 0)
+    sched = Schedule(
+        blocks=list(SCHED.blocks),
+        breaks=[SchoolBreak(date(2026, 10, 19), date(2026, 11, 1), name="Half term")],
+    )
+    # A break weekday (its lesson suspended) and a break Sunday: until 11:00.
+    for day in (datetime(2026, 10, 19, 10, 50), datetime(2026, 10, 25, 10, 50)):
+        plan = plan_web_block(cfg, sched, day, TABLE)
+        assert plan.morning and plan.block.end == time(11, 0)
+        assert plan_web_block(cfg, sched, day.replace(hour=11, minute=0), TABLE).block is None
+    # A term Sunday keeps free_days_until; a term Monday ends with its lesson.
+    term_sun = plan_web_block(cfg, sched, datetime(2026, 10, 18, 10, 0), TABLE)
+    assert term_sun.block.end == time(10, 45)
+    term_mon = plan_web_block(cfg, sched, datetime(2026, 11, 2, 7, 30), TABLE)
+    assert term_mon.block.end == time(10, 0)
+    # break_days_until alone: a morning block on break days only.
+    only = WebBlockConfig(enabled=True, morning=True, morning_break_days_until=time(11, 0))
+    assert plan_web_block(only, sched, datetime(2026, 10, 18, 9, 0), TABLE).block is None
+    assert plan_web_block(only, sched, datetime(2026, 10, 25, 9, 0), TABLE).morning
+    with pytest.raises(PolicyError, match="break_days_until"):
+        parse_web_block({"web_block": {"enabled": True, "morning": {"break_days_until": "1130"}}})
+
+
 def test_plan_morning_holds_through_the_lead_window():
     cfg = WebBlockConfig(enabled=True, morning=True, lead_minutes=2)
     plan = plan_web_block(cfg, SCHED, _mon(9, 18), TABLE)

@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+import yaml
 from click.testing import CliRunner
 from sqlalchemy import select
 
@@ -108,6 +109,37 @@ def test_validate_policy_summary_speaks_the_parents_language():
     assert s["personal_time"]["monday"] == {"from": "20:00", "until": "bedtime lock"}
     assert s["web_block"]["categories"] == ["messaging", "social", "games"]
     assert s["retention_screenshot_days"] == 90
+
+
+def test_validate_policy_summarises_school_break_settings():
+    text = EXAMPLE.replace("  # break_daily_limits: 3h", "  break_daily_limits: 3h")
+    assert text != EXAMPLE
+    s = ops.validate_policy(text)["summary"]
+    assert s["games"]["break_daily_limits"]["monday"] == "10800s"
+    assert "break_daily_limits" not in ops.validate_policy(EXAMPLE)["summary"]["games"]
+    bad = ops.validate_policy(text.replace("break_daily_limits: 3h", "break_daily_limits: 2x"))
+    assert bad["ok"] is False and bad["errors"][0].startswith("enforcement")
+
+
+def test_desired_settings_uses_the_break_budget_on_break_days(state: Path, monkeypatch):
+    from familymon.policy.schedule import Schedule, SchoolBreak
+
+    _no_steam(monkeypatch)
+    policy = yaml.safe_load(EXAMPLE)
+    policy["games"]["break_daily_limits"] = "3h"
+    (state / "policy.yaml").write_text(yaml.safe_dump(policy))
+    wednesday = datetime(2027, 1, 6, 12, 0)
+    term = ops.desired_settings(wednesday).playtime_daily_limits
+    # No schedule: no break days, the term budgets stand.
+    assert term == build_settings(policy).playtime_daily_limits
+    Schedule(
+        breaks=[SchoolBreak(datetime(2026, 12, 19).date(), datetime(2027, 1, 10).date())]
+    ).save(state / "schedule.yaml")
+    limits = ops.desired_settings(wednesday).playtime_daily_limits
+    assert limits[2:] == (10800,) * 5 and limits[:2] == term[:2]
+    # An unreadable schedule falls back to the term budgets.
+    (state / "schedule.yaml").write_text("breaks: [{start: nope}]")
+    assert ops.desired_settings(wednesday).playtime_daily_limits == term
 
 
 def test_policy_write_keeps_previous_logs_event_and_names_effects(state: Path):

@@ -18,7 +18,8 @@ block starts is moved to a block page by the force-installed extension
 changes. `lead_minutes` raises the block that many minutes before the lesson
 so both have landed by the time it starts. `morning` applies the same block
 from the start of the day until the first lesson has ended (on a day without
-lessons, until `free_days_until`), so the day starts with school. Known
+lessons, until `free_days_until`, or `break_days_until` inside a school
+break), so the day starts with school. Known
 gaps, by design for now:
 native apps (Telegram Desktop, Steam, Sober) are timekpr's domain; the file
 only governs Chrome (the only browser on the target — the Firefox snap was
@@ -102,6 +103,10 @@ class WebBlockConfig:
     # (None: no morning block on such days).
     morning: bool = False
     morning_free_days_until: clock_time | None = None
+    # On a day without lessons inside a school break (any break in the
+    # schedule) the rule ends here instead of `morning_free_days_until`, so a
+    # holiday morning can be longer than a term weekend's (None: same value).
+    morning_break_days_until: clock_time | None = None
     # A break shorter than this between two lessons stays blocked (0 = off).
     min_break_minutes: int = 0
 
@@ -178,9 +183,9 @@ def _parse_hhmm(value: object, what: str) -> clock_time:
     return clock_time(hours, minutes)
 
 
-def _parse_morning(node: object) -> tuple[bool, clock_time | None]:
+def _parse_morning(node: object) -> tuple[bool, clock_time | None, clock_time | None]:
     if node is None:
-        return False, None
+        return False, None, None
     if not isinstance(node, dict):
         raise PolicyError(f"web_block.morning must be a mapping: {node!r}")
     enabled = node.get("enabled", True)
@@ -190,7 +195,13 @@ def _parse_morning(node: object) -> tuple[bool, clock_time | None]:
     free_until = (
         _parse_hhmm(until, "web_block.morning.free_days_until") if until is not None else None
     )
-    return enabled, free_until
+    on_breaks = node.get("break_days_until")
+    break_until = (
+        _parse_hhmm(on_breaks, "web_block.morning.break_days_until")
+        if on_breaks is not None
+        else None
+    )
+    return enabled, free_until, break_until
 
 
 def parse_web_block(policy: dict) -> WebBlockConfig:
@@ -234,7 +245,7 @@ def parse_web_block(policy: dict) -> WebBlockConfig:
             f"web_block.min_break_minutes must be a whole number of minutes, "
             f"0-{MAX_BREAK_MINUTES}: {min_break!r}"
         )
-    morning, free_until = _parse_morning(node.get("morning"))
+    morning, free_until, break_until = _parse_morning(node.get("morning"))
     return WebBlockConfig(
         enabled=enabled,
         categories=categories,
@@ -246,6 +257,7 @@ def parse_web_block(policy: dict) -> WebBlockConfig:
         lead_minutes=lead,
         morning=morning,
         morning_free_days_until=free_until,
+        morning_break_days_until=break_until,
         min_break_minutes=min_break,
     )
 
@@ -357,16 +369,25 @@ def lessons_today(schedule: Schedule, now: datetime) -> list[ScheduleBlock]:
 
 
 def morning_block(
-    schedule: Schedule, now: datetime, free_days_until: clock_time | None
+    schedule: Schedule,
+    now: datetime,
+    free_days_until: clock_time | None,
+    break_days_until: clock_time | None = None,
 ) -> ScheduleBlock | None:
     """The synthetic block of the morning rule, or None once it has ended.
 
     On a day with lessons it runs from midnight to the end of the first one;
     lessons suspended by a break do not count, so a holiday is a free day. On
-    a free day it runs until `free_days_until` (None: no morning block).
+    a free day it runs until `free_days_until` (None: no morning block), or
+    until `break_days_until` when one is set and a break covers the day.
     """
     lessons = lessons_today(schedule, now)
-    end = lessons[0].end if lessons else free_days_until
+    if lessons:
+        end: clock_time | None = lessons[0].end
+    elif break_days_until is not None and schedule.break_on(now) is not None:
+        end = break_days_until
+    else:
+        end = free_days_until
     if end is None or now.time() >= end:
         return None
     return ScheduleBlock(
@@ -409,7 +430,9 @@ def plan_web_block(
     block = schedule.block_at(now, category="school") if schedule is not None else None
     upcoming = morning = short_break = False
     if block is None and schedule is not None and cfg.morning:
-        block = morning_block(schedule, now, cfg.morning_free_days_until)
+        block = morning_block(
+            schedule, now, cfg.morning_free_days_until, cfg.morning_break_days_until
+        )
         morning = block is not None
     if block is None and schedule is not None and (cfg.lead_minutes or cfg.min_break_minutes):
         block, short_break = upcoming_block(schedule, now, cfg.lead_minutes, cfg.min_break_minutes)

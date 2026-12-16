@@ -41,7 +41,9 @@ from familymon.policy.enforcement import (
     _UNLIMITED_SECONDS,
     PolicyError,
     TimekprUserSettings,
+    apply_break_limits,
     apply_grants,
+    break_playtime_limits,
     build_settings,
     load_policy,
     parse_duration,
@@ -369,6 +371,11 @@ def validate_policy(text: str) -> dict[str, Any]:
     summary: dict[str, Any] = {}
     try:
         summary.update(_settings_summary(build_settings(policy)))
+        on_breaks = break_playtime_limits(policy)
+        if on_breaks is not None:
+            summary["games"]["break_daily_limits"] = {
+                day: _limit_label(on_breaks[i]) for i, day in enumerate(DAY_NAMES)
+            }
     except PolicyError as e:
         errors.append(f"enforcement: {e}")
     games = policy.get("games") or {}
@@ -414,7 +421,12 @@ def validate_policy(text: str) -> dict[str, Any]:
                         wb.morning_free_days_until.strftime("%H:%M")
                         if wb.morning_free_days_until
                         else None
-                    )
+                    ),
+                    "break_days_until": (
+                        wb.morning_break_days_until.strftime("%H:%M")
+                        if wb.morning_break_days_until
+                        else None
+                    ),
                 }
                 if wb.morning
                 else None
@@ -773,8 +785,25 @@ def game_library(user: str):
     return GameLibrary.from_system(home=home, known_path=state_dir() / "known_games.json")
 
 
+def _break_day_test(path: Path):
+    """date -> "is it inside a school break?" from schedule.yaml. No schedule,
+    or one that does not parse, means no break days: the term budgets apply,
+    the stricter side, and the reason is logged."""
+    from familymon.policy.schedule import Schedule
+
+    if not path.exists():
+        return lambda _day: False
+    try:
+        schedule = Schedule.load(path)
+    except (OSError, ValueError, TypeError, yaml.YAMLError) as e:
+        log.warning("schedule %s unreadable, no school-break budgets: %s", path, e)
+        return lambda _day: False
+    return lambda day: schedule.break_on(day) is not None
+
+
 def desired_settings(now: datetime | None = None) -> TimekprUserSettings:
-    """policy.yaml + the Steam scan + today's active grants -> desired timekpr state."""
+    """policy.yaml + the Steam scan + school breaks + today's active grants
+    -> desired timekpr state."""
     from familymon.capture.games import GameLibrary
     from familymon.policy.grants import GrantStore, active_windows
 
@@ -791,11 +820,16 @@ def desired_settings(now: datetime | None = None) -> TimekprUserSettings:
         user = policy.get("user")
         gamelib = game_library(user) if isinstance(user, str) else GameLibrary.from_system()
         settings = build_settings(policy, gamelib.game_dirs)
+        on_breaks = break_playtime_limits(policy)
     except PolicyError as e:
         raise OpsError(f"policy.yaml is unusable: {e}") from None
+    now = now or datetime.now()
+    if on_breaks is not None:
+        settings = apply_break_limits(
+            settings, on_breaks, _break_day_test(schedule_path()), now.date()
+        )
     # One-off grants widen today's window; folding them in here is what stops
     # the hourly reconciler from reverting them.
-    now = now or datetime.now()
     windows = active_windows(GrantStore(state_dir() / "grants.json"), settings.user, now)
     return apply_grants(settings, windows, now.date())
 

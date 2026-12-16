@@ -78,6 +78,7 @@ Ask about **whole-hour limits** explicitly. `allowed_hours` works in whole hours
 | Private browsing | `policy.yaml` | `web_block.block_private: lessons\|always\|off` | `enforce web-block --dry-run` | yes |
 | Raise the lesson block before the lesson | `policy.yaml` | `web_block.lead_minutes: 2` | `enforce web-block --dry-run` | yes |
 | Start the day with school (block until the first lesson has ended) | `policy.yaml` | `web_block.morning: {free_days_until: "10:45"}` | `enforce web-block --dry-run` | yes |
+| A different morning or game budget during school breaks | `policy.yaml` | `web_block.morning.break_days_until`, `games.break_daily_limits` (example 8) | `policy validate`, `enforce plan` | yes |
 | Keep short breaks between lessons blocked | `policy.yaml` | `web_block.min_break_minutes: 10` | `enforce web-block --dry-run` | yes |
 | Lesson timetable (Kings InterHigh) | `schedule.yaml` | `sudo familymonctl schedule import FILE` | `schedule show` | no |
 | Lesson timetable (PDF, screenshot, typed) | `schedule.yaml` | hand-written `blocks` | `schedule show` | no |
@@ -325,6 +326,21 @@ sudo familymonctl schedule show
 The output prints a `break:` line for each break. If the break covers today it adds "in progress — no lessons today". During a break, web blocking, live warnings, reminders and conflicts for those categories are suspended, and the dashboard shows a school-break banner.
 
 Plain words: "On 26 to 30 October lessons are not enforced and not monitored for conflicts. Time limits and bedtime still apply." Bedtime is policy, not schedule. If the parent wants a later bedtime in the holiday, that is an `allowed_hours` change (example 1) and a separate decision. Undo: remove the break and run `schedule refresh`.
+
+Parent: "During school breaks, school time until 11:00 every day, and no more than 3 hours of games a day."
+
+```yaml
+# policy.yaml
+games:
+  daily_limits: {default: 1h, saturday: 2h, sunday: 2h}   # term, unchanged
+  break_daily_limits: 3h                                  # every break day
+web_block:
+  morning:
+    free_days_until: "10:45"    # term weekends, unchanged
+    break_days_until: "11:00"   # days without lessons inside a break
+```
+
+Break days are the dates of the `breaks` in `schedule.yaml`, so every break already listed (half terms, Christmas, Easter) gets these values without another edit, and term days keep theirs. Preview with `policy validate` (the summary shows `games.break_daily_limits` and `web_block.morning.break_days_until`), then `enforce plan`: during the week before a break you see weekday slots switch to the break budget one by one, because timekpr keeps one game budget per weekday and each slot is set for that weekday's next date. The morning rule acts at the next web-block tick. Only the game budget and the morning end are break-aware; bedtime and total limits are not. Undo: remove the two keys, then `enforce apply`.
 
 ### Example 9: One-off later bedtime tonight
 

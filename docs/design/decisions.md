@@ -181,3 +181,13 @@ Dated decisions with the reasoning, newest last. Each entry says what was decide
 **Why:** the timetable has five-minute gaps between consecutive lessons. Unblocking chat for five minutes, then closing it again, invites exactly the "tab open from the break" captures the lead window was added for, and the parent does not consider such a gap a break.
 
 **Consequences:** `upcoming_block()` replaces the lead-only lookup in `plan_web_block`; the lead and the short-break rule share it, with the lead checked first.
+
+## 2026-12-16 · School breaks can have their own game budget and morning end
+
+**Decided:** `games.break_daily_limits` replaces `games.daily_limits` and `web_block.morning.break_days_until` replaces `free_days_until` on dates covered by a break in `schedule.yaml`. Both are optional; without them a break day is treated like any day without lessons. Because timekpr holds one PlayTime budget per weekday, the planner sets each weekday's slot for that weekday's next date (today through today+6), so the hourly reconciler has every slot right before its day starts and today's slot never changes at midnight.
+
+**Why:** a parent wanted a longer school morning and a different daily game budget during holidays, while term weekends keep theirs. Before this, both could only be set per weekday, so a break meant editing the policy at the start and reverting it at the end of every break.
+
+**Rejected:** date-bound overrides typed into the policy for each break. The break dates already live in the schedule (imported or from `schedule_extras.yaml`); a second list would drift. Also rejected: making bedtime and total limits break-aware in the same change; nobody asked for it, and `allowed_hours` interacts with the live-session guard.
+
+**Consequences:** `break_playtime_limits()` and `apply_break_limits()` in `familymon/policy/enforcement.py`, applied in `ops.desired_settings()` before grants; `WebBlockConfig.morning_break_days_until` and the extra argument of `morning_block()`. A missing or unreadable schedule means no break days, so the term budgets (the stricter side) apply.

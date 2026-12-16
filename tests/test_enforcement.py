@@ -335,3 +335,55 @@ def test_change_is_frozen_dataclass():
     c = Change("x", "a", "b", ("--x",))
     with pytest.raises(AttributeError):
         c.setting = "y"  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------------------
+# School-break game budget
+# ---------------------------------------------------------------------------
+
+
+def _with_break_limits(node):
+    p = _policy()
+    p["games"]["break_daily_limits"] = node
+    return p
+
+
+def test_break_playtime_limits_parse_like_daily_limits():
+    from familymon.policy.enforcement import break_playtime_limits
+
+    assert break_playtime_limits(_policy()) is None
+    assert break_playtime_limits(_with_break_limits("3h")) == (10800,) * 7
+    per_day = break_playtime_limits(_with_break_limits({"default": "2h", "sunday": "3h"}))
+    assert per_day == (7200,) * 6 + (10800,)
+    off = _with_break_limits("3h")
+    off["games"]["enabled"] = False
+    assert break_playtime_limits(off) is None
+    # A bad value fails build_settings too, so `policy validate` and
+    # `enforce plan` refuse it alike.
+    for bad in ("2x", {"funday": "1h"}, {"monday": "1h"}):
+        with pytest.raises(PolicyError, match=r"break_daily_limits|duration"):
+            build_settings(_with_break_limits(bad))
+
+
+def test_apply_break_limits_sets_each_weekday_for_its_next_date():
+    from datetime import date
+
+    from familymon.policy.enforcement import apply_break_limits
+
+    s = build_settings(_policy())
+    assert s.playtime_daily_limits == (3600,) * 5 + (7200, 7200)
+    on_breaks = (10800,) * 7
+    # A break ending on Sunday 2027-01-10, seen from Wednesday 2027-01-06:
+    # Wed..Sun are break days, the next Monday and Tuesday are term days.
+    in_break = lambda d: date(2026, 12, 19) <= d <= date(2027, 1, 10)  # noqa: E731
+    out = apply_break_limits(s, on_breaks, in_break, date(2027, 1, 6))
+    assert out.playtime_daily_limits == (3600, 3600) + (10800,) * 5
+    # On the last break day only Sunday (today) keeps the break budget, so
+    # Monday is already back to term when the day changes at midnight.
+    last = apply_break_limits(s, on_breaks, in_break, date(2027, 1, 10))
+    assert last.playtime_daily_limits == (3600,) * 5 + (7200, 10800)
+    # No break days, no break limits, or games off: untouched.
+    assert apply_break_limits(s, on_breaks, lambda d: False, date(2027, 1, 6)) == s
+    assert apply_break_limits(s, None, in_break, date(2027, 1, 6)) == s
+    off = replace(s, playtime_enabled=False)
+    assert apply_break_limits(off, on_breaks, in_break, date(2027, 1, 6)) == off

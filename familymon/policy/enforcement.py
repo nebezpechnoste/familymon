@@ -28,13 +28,18 @@ policy.yaml shape (see config/policy_example.yaml):
         default: 1h
         saturday: 2h
         sunday: 2h
+      break_daily_limits: 3h       # optional: replaces daily_limits on school-break days
       extra_masks:                 # curated non-Steam additions, "mask[Description]"
         - minecraft-launcher[Minecraft]
+
+School-break days are the dates covered by a break in schedule.yaml (see
+`apply_break_limits`); the policy only says what changes on them.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import yaml
@@ -282,6 +287,10 @@ def build_settings(
     if pt_enabled:
         activities = steam_masks(game_dirs) + _parse_extra_masks(games.get("extra_masks"))
 
+    # Validated here so a bad value fails `policy validate` and `enforce plan`
+    # alike; applied per date by apply_break_limits.
+    break_playtime_limits(policy)
+
     return TimekprUserSettings(
         user=user,
         allowed_hours=tuple(tuple(h) for h in hours),  # HourWindows per day
@@ -481,6 +490,43 @@ def plan_is_safe_now(
             "may lock out immediately if already spent"
         )
     return SafetyVerdict(not reasons, tuple(reasons))
+
+
+def break_playtime_limits(policy: dict) -> tuple[int, ...] | None:
+    """`games.break_daily_limits` as 7 per-weekday budgets (seconds), or None
+    when the policy sets none or games are off. Same syntax as
+    `games.daily_limits`: a scalar for every day or {default, <dayname>}."""
+    games = policy.get("games") or {}
+    if not isinstance(games, dict) or not games.get("enabled", False):
+        return None
+    node = games.get("break_daily_limits")
+    if node is None:
+        return None
+    return tuple(_per_day(node, parse_duration, "games.break_daily_limits"))
+
+
+def apply_break_limits(
+    settings: TimekprUserSettings,
+    break_limits: tuple[int, ...] | None,
+    is_break_day: Callable[[date], bool],
+    today: date,
+) -> TimekprUserSettings:
+    """Swap in the school-break game budget for the break days of the coming week.
+
+    timekpr keeps one PlayTime budget per weekday, so each weekday's slot is
+    set for its next occurrence, today included (today .. today+6): a break
+    date gets the break budget, any other date keeps the policy's. The hourly
+    reconciler re-plans every day, so a slot is already right when its day
+    starts and today's slot never changes at midnight. Only PlayTime limits
+    change; hours and total limits are not break-aware."""
+    if break_limits is None or not settings.playtime_enabled:
+        return settings
+    limits = list(settings.playtime_daily_limits)
+    for offset in range(7):
+        day = today + timedelta(days=offset)
+        if is_break_day(day):
+            limits[day.weekday()] = break_limits[day.weekday()]
+    return replace(settings, playtime_daily_limits=tuple(limits))
 
 
 def apply_grants(
