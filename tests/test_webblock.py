@@ -356,6 +356,25 @@ def test_close_forbidden_dry_run_reports_without_killing():
     assert len(closed) == 1 and closed[0].name == "firefox" and not closed[0].forced
 
 
+@pytest.mark.parametrize(
+    ("mask", "exe", "cmdline", "name"),
+    [
+        ("discord", "/usr/share/discord/Discord", "", "discord"),
+        ("org.vinegarhq.Sober", "/usr/bin/bwrap", "org.vinegarhq.Sober", "Sober"),
+        ("game.exe", "/usr/bin/wine", "C:/game.exe", "game.exe"),
+        (".*--kiosk.*", "/usr/bin/thing", "thing --kiosk", "thing"),
+        ("(foo|bar)", "/opt/bar", "", "bar"),
+        (r"\bdiscord\b", "/usr/share/discord/Discord", "", "Discord"),
+        ("minecraft-1.20.4", "/usr/bin/java", "minecraft-1.20.4", "minecraft-1.20.4"),
+        (r"game\.exe", "/usr/bin/wine", "C:/game.exe", "game.exe"),
+    ],
+)
+def test_a_closed_app_is_named_not_quoted_as_a_pattern(mask, exe, cmdline, name):
+    cfg = parse_web_block({"web_block": {"enabled": True, "forbid_apps": [mask]}})
+    closed = close_forbidden([_proc(exe, cmdline)], cfg, compile_masks(cfg), kill=False)
+    assert [c.name for c in closed] == [name]
+
+
 # ---- open-tab closer extension + private windows ----------------------------
 
 EXT = ExtensionRef(
@@ -441,6 +460,11 @@ def test_block_private_parses_and_rejects():
     assert parse_web_block({"web_block": {"enabled": True}}).block_private == "lessons"
     cfg = parse_web_block({"web_block": {"enabled": True, "block_private": "always"}})
     assert cfg.block_private == "always"
+    # YAML reads a bare `off` as false.
+    cfg = parse_web_block({"web_block": {"enabled": True, "block_private": False}})
+    assert cfg.block_private == "off"
+    with pytest.raises(PolicyError, match="block_private"):
+        parse_web_block({"web_block": {"enabled": True, "block_private": True}})
     with pytest.raises(PolicyError, match="block_private"):
         parse_web_block({"web_block": {"enabled": True, "block_private": "sometimes"}})
 

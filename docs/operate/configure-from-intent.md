@@ -198,7 +198,7 @@ While the block is up:
 
 - Blocked sites do not open in Chrome, and tabs already open on them are replaced by a notice.
 - Other browsers are closed, and so is a Chrome started without extensions. **Unsaved work in them is lost, so tell the kid before you switch this on.** With `forbid_other_browsers: false` they stay open, and nothing is blocked in them.
-- Incognito and guest windows are off. `block_private: always` turns them off all day, `block_private: "off"` never (write the quotes; without them the rules are refused).
+- Incognito and guest windows are off. `block_private: always` turns them off all day, `block_private: off` never.
 - Installed games are not closed; they have their [budget](#game-time-budgets), or you can [close them during lessons](#close-an-app-during-lessons).
 - Google Meet, Zoom and Microsoft Teams are never blocked. This cannot be changed.
 
@@ -253,7 +253,7 @@ web_block:
 
 The text is searched for in the path and the command line of every program the kid runs, in capitals or not. It may be a regular expression, without `;` and `[ ]`. The app is closed within a minute whenever the school block is up, and the kid gets a message. Outside that time it cannot be closed, but any app can count as game time: add it to [`games.extra_masks`](#game-time-budgets).
 
-**Check:** outside lessons, start the app and run `sudo familymonctl enforce web-block --dry-run`. The line "forbidden apps running now" shows browsers by name, but an app from your list only as `* (pid 1234)`. See which program each number is:
+**Check:** outside lessons, start the app and run `sudo familymonctl enforce web-block --dry-run`. The line "forbidden apps running now" names your entry and the number of each program it hits, for example `discord (pid 1234)`. For a regular expression or a path it shows the program's file name, for a Flatpak id the last part. See which program a number is:
 
 ```bash
 ps -o args= -p 1234
@@ -501,7 +501,7 @@ All keys: [configuration reference](../reference/config.md). All commands with `
 | Open or block one site during lessons | `web_block.allow_domains`, `web_block.extra_domains` | `enforce web-block --dry-run` |
 | Close an app during lessons | `web_block.forbid_apps` | `enforce web-block --dry-run` |
 | Other browsers stay open during lessons (nothing is blocked in them) | `web_block.forbid_other_browsers: false` | `enforce web-block --dry-run` |
-| Private windows | `web_block.block_private: lessons\|always\|"off"` (`off` in quotes) | `enforce web-block --dry-run` |
+| Private windows | `web_block.block_private: lessons\|always\|off` | `enforce web-block --dry-run` |
 | Block before the lesson, in short breaks, in the morning | `web_block.lead_minutes`, `web_block.min_break_minutes`, `web_block.morning` | `enforce web-block --dry-run` |
 | Other rules in the holidays | `games.break_daily_limits`, `web_block.morning.break_days_until`, `web_block.morning.break_allow_domains` | `policy validate --json`, `enforce plan` |
 | Evening privacy | `personal_time.<default\|monday..sunday>.{from,until}` | `personal-time` |

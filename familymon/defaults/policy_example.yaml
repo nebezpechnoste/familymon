@@ -1,7 +1,8 @@
 # familymon enforcement policy — drives timekpr-next via `familymonctl enforce`.
 # Copy to the state dir as policy.yaml (see `familymonctl status` for the path)
-# and edit. Nothing is applied until you run `familymonctl enforce apply`;
-# `familymonctl enforce plan` shows the diff first.
+# and edit. `sudo familymonctl enforce plan` shows what would change, `enforce
+# apply` applies it now. Without that it still takes effect by itself: hours
+# and budgets within the hour, web_block and personal_time within minutes.
 
 # The Linux account the limits apply to.
 user: kid

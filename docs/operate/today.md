@@ -8,6 +8,7 @@ Run the commands on the kid's laptop. From your own computer, log in there first
 |---|---|
 | The laptop to stay open longer | [One more hour tonight](#one-more-hour-tonight) |
 | More minutes for games | [More game time today](#more-game-time-today) |
+| More time although the daily limit is used up | [More total time today](#more-total-time-today) |
 | To block or unblock now, or lock the laptop now | [School time, free time or bedtime now](#school-time-free-time-or-bedtime-now) |
 | The laptop to close earlier | [An earlier bedtime tonight](#an-earlier-bedtime-tonight) |
 | Something else, only for today | [What cannot be changed for one day](#what-cannot-be-changed-for-one-day) |
@@ -22,14 +23,14 @@ sudo familymonctl enforce grant kid --until 21:59 --note "movie night"
 
 It starts now and applies at once. If the laptop has already locked for the night, give the time first and let the kid unlock the screen after that. The [dashboard](../dashboard/README.md) has no button for this.
 
-- It moves the bedtime only. It adds no game time, and nothing to a limit on the total time per day ([what to do then](#what-cannot-be-changed-for-one-day)).
+- It moves the bedtime only. It adds no game time, and nothing to a limit on the total time per day ([add that too](#more-total-time-today) if it is used up).
 - If you switched bedtime on by hand, end that first with `sudo familymonctl routine stop`. Until then the command is refused.
 - If your evening [personal time](configure-from-intent.md#private-evening-time) runs until bedtime, it gets longer too.
 - "pending policy changes NOT applied" in the answer means that your extra time holds, but an older change to the rules is still waiting. See [`enforce grant`](../reference/cli.md#enforce-grant).
 
 **Check:** `sudo familymonctl enforce grants` lists it. `sudo familymonctl enforce show kid` shows the longer evening on today's line, for example `07:00-21:59`, or `…;20;21[30-60]` when it was given at 21:30.
 
-**Undo:** `sudo familymonctl enforce revoke kid`. This takes back all extra hours of today. If the normal bedtime has passed and the kid is logged in, familymon does not cut them off: the answer says "timekpr NOT narrowed now", and the laptop stays open until the extra time would have ended. If they log out before that, the hourly check closes it at its next run, not at once. To lock it now, do not take the time back; [switch bedtime on](#school-time-free-time-or-bedtime-now) instead, which goes before the extra time.
+**Undo:** `sudo familymonctl enforce revoke kid`. This takes back all extra hours of today. If the normal bedtime has passed and the kid is logged in, familymon does not cut them off: the answer says "timekpr NOT narrowed now", and the laptop stays open until the extra time would have ended. If they log out before that, the hourly check closes it at its next run, not at once. To lock it now, do not take the time back; [switch bedtime on](#school-time-free-time-or-bedtime-now) instead, which goes before the extra time. After taking it back, bedtime is refused until the laptop has closed.
 
 ## More game time today
 
@@ -42,6 +43,20 @@ Write the time as `20m`, `1h` or `1h30m`. It counts for games on the laptop and 
 **Check:** the answer is `kid: +1200s game time today` (seconds). After a few seconds, look at the [game time left](../dashboard/README.md#game-time-left).
 
 **Undo:** not possible. Game minutes can be added, not taken back, and `enforce revoke` does not touch them.
+
+## More total time today
+
+Only needed if you set a limit on the total time per day (`daily_limits`) and it is used up, or will be:
+
+```bash
+sudo familymonctl enforce grant kid --total-time 1h --note "rainy day"
+```
+
+It adds to today's total and nothing else: the bedtime and the game budget stay. You can combine it with `--until` and `--playtime`.
+
+**Check:** the answer is `kid: +3600s total time today`.
+
+**Undo:** `enforce revoke` does not take it back. The rest of the day can be ended with [bedtime](#school-time-free-time-or-bedtime-now).
 
 ## School time, free time or bedtime now
 
@@ -86,7 +101,7 @@ Familymon has no one-day version of these. What you can do instead:
 
 | You want | Instead |
 |---|---|
-| More **total** time today, when the daily limit is used up | Raise today's weekday under `daily_limits` ([how](configure-from-intent.md#game-time-budgets)) and put it back tomorrow. Lowering it today while the kid is logged in is refused. Extra hours and extra game minutes do not raise this limit. |
+| Less **total** time today | Switch [bedtime](#school-time-free-time-or-bedtime-now) on when it is enough. |
 | Less game time today | Lower today's weekday under `games.daily_limits`, and put it back tomorrow. In a school break, if you set `games.break_daily_limits`, lower that instead: it replaces the daily one. |
 | An evening past midnight | Extra hours end at 23:59 at the latest. After midnight, give new ones, for example `--until 00:30`. The laptop locks in between. |
 | Something for tomorrow or another day | Extra time and the three routines work only today. For a day without lessons, enter it as a [one-day break](configure-from-intent.md#school-holidays-and-breaks). |

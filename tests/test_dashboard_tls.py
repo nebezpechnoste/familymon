@@ -58,3 +58,16 @@ def test_no_certificate_is_made_when_tls_is_off(tmp_path):
     env = {"FAMILYMON_CONFIG_DIR": str(tmp_path), "FAMILYMON_DASH_TLS": "off"}
     assert CliRunner().invoke(main, ["dashboard-cert", "--if-enabled"], env=env).exit_code == 0
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_new_certificate_is_announced(tmp_path):
+    env = {"FAMILYMON_CONFIG_DIR": str(tmp_path)}
+    first = CliRunner().invoke(main, ["dashboard-cert"], env=env)
+    assert first.exit_code == 0 and "new certificate" not in first.output
+    assert "new certificate" not in CliRunner().invoke(main, ["dashboard-cert"], env=env).output
+    renewed = CliRunner().invoke(main, ["dashboard-cert", "--renew"], env=env)
+    assert "new certificate" in renewed.output and "restart" in renewed.output
+    # A damaged one must not stand in the way of its replacement.
+    (tmp_path / tls.CERT_NAME).write_text("")
+    r = CliRunner().invoke(main, ["dashboard-cert", "--renew"], env=env)
+    assert r.exit_code == 0 and "SHA-256" in r.output, r.output

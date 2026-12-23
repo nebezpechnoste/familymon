@@ -283,12 +283,14 @@ def build_server(*, transport: Any = None) -> MCPServer:
         until: str | None = None,
         from_time: str | None = None,
         playtime: str | None = None,
+        total_time: str | None = None,
         note: str = "",
     ) -> dict[str, Any]:
         """A one-off extension for today, applied at once and kept by the
         hourly reconciler: `until` HH:MM widens the allowed hours (from
-        `from_time`, default now); `playtime` adds game time ("30m", "1h").
-        Give at least one. Runs the live-session guard: when a pending
+        `from_time`, default now); `playtime` adds game time ("30m", "1h");
+        `total_time` adds to today's total when `daily_limits` is used up
+        (inside the allowed hours). Give at least one. Runs the live-session guard: when a pending
         policy change would cut the session, only today's widened window is
         applied and `hours.deferred` lists what was left for enforce_apply;
         it refuses (nothing stored) if even that window would not cover the
@@ -299,6 +301,7 @@ def build_server(*, transport: Any = None) -> MCPServer:
             until=until,
             from_=from_time,
             playtime=playtime,
+            total_time=total_time,
             note=note,
             **enforce_kw,
         )

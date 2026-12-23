@@ -281,6 +281,12 @@ def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) ->
     doc = read_document(CHROME_POLICY_DIR / POLICY_FILE_NAME) or {}
     block = next(iter((doc.get("3rdparty") or {}).get("extensions", {}).values()), {})
     last = store.last_request()
+    takes_requests = routine_requests_dir().is_dir()
+    if not takes_requests and not why_not:
+        why_not = (
+            "Routines cannot be switched here: the laptop's folder for requests is missing. "
+            "See 'There are no buttons' in docs/dashboard/troubleshoot.md."
+        )
     error = None
     if notice == "timeout":
         error = "The laptop did not pick the request up. Nothing was switched."
@@ -299,7 +305,7 @@ def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) ->
         "error": error,
         "notice": _NOTICES.get(notice or ""),
         "why_not": why_not,
-        "enabled": routine_requests_dir().is_dir() and not why_not,
+        "enabled": takes_requests and not why_not,
     }
 
 

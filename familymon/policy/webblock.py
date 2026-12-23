@@ -239,6 +239,8 @@ def parse_web_block(policy: dict) -> WebBlockConfig:
     if not isinstance(forbid, bool):
         raise PolicyError(f"web_block.forbid_other_browsers must be true/false: {forbid!r}")
     private = node.get("block_private", "lessons")
+    if private is False:  # YAML reads a bare `off` as false
+        private = "off"
     if private not in PRIVATE_MODES:
         raise PolicyError(
             f"web_block.block_private must be one of {list(PRIVATE_MODES)}: {private!r}"
@@ -783,6 +785,14 @@ class Closed:
 
     @property
     def name(self) -> str:
+        """What the child and the parent read: "discord", never the pattern."""
+        if self.rule.startswith(".*"):  # a mask from forbid_apps (_parse_masks)
+            plain = self.rule.removeprefix(".*").removesuffix(".*")
+            plain = re.sub(r"\\([^\w\s])", r"\1", plain)
+            if not re.fullmatch(r"\w[\w .-]*", plain):  # a real pattern
+                return Path(self.exe).name or plain
+            flatpak = re.fullmatch(r"(?:org|com|net|io|app|dev|de)(?:\.[A-Za-z_][\w-]*)+", plain)
+            return plain.split(".")[-1] if flatpak and plain.count(".") >= 2 else plain
         return self.rule.split(".")[-1] if "." in self.rule and " " not in self.rule else self.rule
 
 

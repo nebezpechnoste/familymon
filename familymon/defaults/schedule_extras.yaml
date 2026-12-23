@@ -10,7 +10,7 @@
 #   imported lessons stay; web blocking, warnings and conflicts pause for the
 #   listed categories (default: school only) and resume by themselves.
 #   Changed the file without a fresh timetable export? Run
-#   `familymonctl schedule refresh` as the monitored user.
+#   `sudo familymonctl schedule refresh`.
 #
 # exclude_subjects:
 #   - Discovery UK

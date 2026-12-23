@@ -9,9 +9,8 @@ of `allowed_hours`, widened by any active grant), or an explicit `until`:
     recorded, and the row is flagged `personal_time`;
   * the classifier and the browser-game chargeback run as usual on those
     rows, so game minutes keep counting against the PlayTime budget;
-  * the dashboard and its API show the period as one grey block with its
-    length and the game minutes in it, and nothing else: no titles, no
-    categories, no apps.
+  * the dashboard and its API show the categories and their length, game
+    minutes included, and nothing else: no titles and no apps.
 
 The window ends at the bedtime lock rather than "when the session goes away"
 so that, if the lock does not happen for any reason, normal monitoring

@@ -347,6 +347,21 @@ def test_a_stop_counts_once_the_hours_are_back(state: Path):
     assert [c.setting for c in broken.applied] == ["allowed_hours[monday]"]
 
 
+@pytest.mark.parametrize("now", [_mon(21, 58, 59), _mon(21, 59, 59), _mon(22, 30, 5)])
+def test_bedtime_is_refused_when_the_notice_would_be_cut(state: Path, now):
+    """The laptop is open past the policy's hours (an extension taken back, a
+    stricter policy pending). Converging would lock at once, not after the
+    notice the child is promised."""
+    ops.policy_write(EXAMPLE)
+    fake = FakeTimekpr(_open_live(sessions=1))
+    with pytest.raises(ops.UnsafeNow, match="start bedtime"):
+        ops.routine_start("bedtime", transport=fake, now=now)
+    assert _store(state).periods() == []
+    # At the normal end of the day nothing is taken away: no refusal.
+    fake = FakeTimekpr(_live(ops.desired_settings(now)))
+    ops.routine_start("bedtime", transport=fake, now=now)
+
+
 def test_the_reconciler_recovers_during_the_night_after(state: Path):
     ops.policy_write(EXAMPLE.replace("lockout: lock", "lockout: suspend"))
     cut = _live(ops.desired_settings(_mon(19)))

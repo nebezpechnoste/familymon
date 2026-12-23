@@ -152,6 +152,12 @@ def test_not_from_the_laptop_itself(state, sessions):  # noqa: F811
     assert page.status_code == 200 and "<button" not in page.text and "another device" in page.text
 
 
+def test_missing_request_folder_is_explained(state, sessions):  # noqa: F811
+    (state / "requests").rmdir()
+    page = _client(sessions).get("/", auth=AUTH).text
+    assert "<button" not in page and "folder for requests is missing" in page
+
+
 def test_dropping_the_address_after_sending_does_not_help(state, sessions):  # noqa: F811
     answers = iter([True, False, False])
     app = app_module.create_app(

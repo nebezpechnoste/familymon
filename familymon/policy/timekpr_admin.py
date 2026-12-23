@@ -153,16 +153,24 @@ class LiveTimekpr:
     def adjust_playtime_left(self, user: str, delta_seconds: int) -> None:
         """`timekpra --setplaytimeleft USER +/- N` — the realtime lever used by
         the browser-game charge-back. Negative delta deducts."""
+        self._adjust("--setplaytimeleft", "PlayTime", user, delta_seconds)
+
+    def adjust_time_left(self, user: str, delta_seconds: int) -> None:
+        """`timekpra --settimeleft USER +/- N`: today's total time, the counter
+        that `daily_limits` fills. The allowed hours still apply."""
+        self._adjust("--settimeleft", "time", user, delta_seconds)
+
+    def _adjust(self, option: str, what: str, user: str, delta_seconds: int) -> None:
         if delta_seconds == 0:
             return
         sign = "-" if delta_seconds < 0 else "+"
-        argv = ["timekpra", "--setplaytimeleft", user, sign, str(abs(int(delta_seconds)))]
-        logger.info("adjusting PlayTime left: %s", " ".join(argv))
+        argv = ["timekpra", option, user, sign, str(abs(int(delta_seconds)))]
+        logger.info("adjusting %s left: %s", what, " ".join(argv))
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=30)
         output = (proc.stdout + proc.stderr).lower()
         if proc.returncode != 0 or "unexpected error" in output:
             raise TimekprError(
-                f"timekpra failed adjusting PlayTime (rc={proc.returncode}): "
+                f"timekpra failed adjusting {what} (rc={proc.returncode}): "
                 f"{proc.stdout} {proc.stderr}"
             )
 

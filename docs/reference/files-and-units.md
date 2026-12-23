@@ -292,6 +292,7 @@ The only code paths that insert `event` rows are the ones below. The operator fu
 | `screenshots_pruned` | `retention` | `keep_days`, `cutoff`, `files`, `bytes`, `dirs`, `rows`, `first_day`, `last_day` | Screenshot files older than the retention age were deleted and the affected rows' `screenshot_path` cleared. Written only when something was deleted. |
 | `grant_hours` | `enforce grant` (`--until`), MCP `grant` (`until`) | `user`, `day`, `start`, `end`, `note` | A date-bound extension of allowed hours was granted. |
 | `grant_playtime` | `enforce grant` (`--playtime`), MCP `grant` (`playtime`) | `user`, `seconds`, `note` | Extra PlayTime was granted. |
+| `grant_total_time` | `enforce grant` (`--total-time`), MCP `grant` (`total_time`) | `user`, `seconds`, `note` | Extra total time for today |
 | `routine_start` | `routine start`, MCP `routine_start`, a dashboard request | `user`, `routine`, `label`, `start`, `end`, `until`, `source`, `note` | A routine was switched on by hand. `source` is `cli`, `mcp` or `dashboard`; `until` is null for the rest of the day. |
 | `routine_stop` | `routine stop`, MCP `routine_stop`, a dashboard request | `user`, `source`, `routine` | The routine that was on was ended by hand. Not written when nothing was on, or when a routine simply ran out or was replaced. |
 | `policy_changed` | `policy set`, MCP `policy_set` | `changed`, `previous` | `policy.yaml` was replaced. `changed` lists the top-level keys that differ from the old file; `previous` is the path of the kept copy (`policy.yaml.prev`), or null when there was no policy before. Nothing was applied. |
@@ -321,7 +322,7 @@ The only code paths that insert `event` rows are the ones below. The operator fu
 | Who changed the policy, and when it went live | `policy_changed` and `policy_applied` events; the previous file is `/var/lib/familymon/policy.yaml.prev` |
 | Which config override is in effect | `familymonctl config list`; `/etc/familymon/<name>` and `<name>.prev`; `config_changed` events |
 | Who may start the MCP server | `/etc/sudoers.d/familymon-mcp`; `getent group familymon-admin` |
-| One-off extensions | `/var/lib/familymon/grants.json`; audit in the `grant_hours` / `grant_playtime` events |
+| One-off extensions | `/var/lib/familymon/grants.json`; audit in the `grant_hours` / `grant_playtime` / `grant_total_time` events |
 | Manual routines | `/var/lib/familymon/routines.json`; `sudo familymonctl routine show`; `routine_start` / `routine_stop` events |
 | PlayTime charged today | `/var/lib/familymon/playtime_charges.json` |
 | Did a notification fire today? | `notified.json`, `warned.json` (and the desktop's notification history; never a raw screenshot) |

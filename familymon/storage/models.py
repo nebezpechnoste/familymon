@@ -45,8 +45,8 @@ class Capture(Base):
     # A visible window belongs to an installed game (trusted detection).
     game_running: Mapped[bool] = mapped_column(Boolean, default=False)
     # Captured inside the parent's personal-time window (policy
-    # `personal_time`): no screenshot was taken, and the dashboard shows the
-    # period as one block without titles or categories. Classification and
+    # `personal_time`): no screenshot was taken, and the dashboard shows
+    # its categories without app names or titles. Classification and
     # game-time charging still run on the row.
     personal_time: Mapped[bool] = mapped_column(Boolean, default=False)
 

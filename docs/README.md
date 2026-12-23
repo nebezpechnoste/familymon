@@ -29,6 +29,7 @@ You can do everything here yourself, or say it to your AI agent in your own word
 - [Let the child play, there are no lessons today](dashboard/README.md#switch-a-routine) - the "Free time" button; it adds no game time
 - [Give one more hour tonight](operate/today.md#one-more-hour-tonight) - a later bedtime, for today only
 - [Give 20 more minutes of games](operate/today.md#more-game-time-today) - for today only
+- [Give more time when the daily limit is used up](operate/today.md#more-total-time-today) - for today only
 - [Send the child to bed earlier tonight](operate/today.md#an-earlier-bedtime-tonight) - what to do at bedtime, and what to do when you decide in the afternoon
 - [See how much game time is left](dashboard/README.md#game-time-left) - it is not on the dashboard
 - [Know what cannot be changed for one day](operate/today.md#what-cannot-be-changed-for-one-day)

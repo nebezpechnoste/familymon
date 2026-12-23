@@ -209,12 +209,22 @@ def dashboard_cert_cmd(renew: bool, if_enabled: bool) -> None:
     if if_enabled and not _dash_tls():
         return
     try:
+        try:
+            before = tls.read(tls.config_dir())
+        except tls.TlsError:  # damaged: --renew must still replace it
+            before = None
         c = tls.ensure(tls.config_dir(), renew=renew)
     except (tls.TlsError, OSError) as e:
         raise click.ClickException(str(e)) from None
     click.echo(f"certificate:         {c.cert}")
     click.echo(f"SHA-256 fingerprint: {c.fingerprint}")
     click.echo(f"valid until:         {c.expires}")
+    if before is not None and before.fingerprint != c.fingerprint:
+        click.echo(
+            "This is a new certificate. A dashboard that is already running shows the old one "
+            "until 'systemctl restart familymon-dashboard.service', and browsers that trusted "
+            "the old one warn again."
+        )
 
 
 @main.command("heartbeat-once")
@@ -780,7 +790,10 @@ def conflicts_cmd(day: str | None) -> None:
         return
     schedule = load_effective_schedule(schedule_path(), RoutineStore(routines_path()))
 
-    target = date.fromisoformat(day) if day else date.today()
+    try:
+        target = date.fromisoformat(day) if day else date.today()
+    except ValueError:
+        raise click.BadParameter(f"not a date (YYYY-MM-DD): {day!r}", param_hint="--day") from None
     start = datetime.combine(target, time.min)
     end = start + timedelta(days=1)
 
@@ -855,7 +868,7 @@ def enforce_show(user: str | None, as_json: bool) -> None:
 @enforce_grp.command("plan")
 @_JSON_FLAG
 def enforce_plan(as_json: bool) -> None:
-    """Dry run: show what `apply` would change (no writes)."""
+    """Dry run: show what `apply` would change. Applies nothing."""
     from familymon.ops import plan_summary, to_json
 
     r = _ops(plan_summary)
@@ -1014,19 +1027,38 @@ def _focused_title_is_game():
 @click.option(
     "--playtime", default=None, help="Extra game minutes today, e.g. 20m or 1h (counter adjust)."
 )
+@click.option(
+    "--total-time",
+    default=None,
+    help="Extra time today on top of daily_limits, e.g. 1h (counter adjust).",
+)
 @click.option("--note", default="", help="Why (kept with the grant).")
 def enforce_grant(
-    user: str, until_: str | None, from_: str | None, playtime: str | None, note: str
+    user: str,
+    until_: str | None,
+    from_: str | None,
+    playtime: str | None,
+    total_time: str | None,
+    note: str,
 ) -> None:
     """One-off grant for today, applied immediately and honored by the reconciler.
 
     --until widens today's allowed-hours window (expires on its own, never
-    reverted by familymon-enforce.timer); --playtime adds game minutes.
+    reverted by familymon-enforce.timer); --playtime adds game minutes;
+    --total-time adds to today's total, inside the allowed hours.
     """
     from familymon.ops import UnsafeNow, grant
 
     try:
-        r = _ops(grant, user, until=until_, from_=from_, playtime=playtime, note=note)
+        r = _ops(
+            grant,
+            user,
+            until=until_,
+            from_=from_,
+            playtime=playtime,
+            total_time=total_time,
+            note=note,
+        )
     except UnsafeNow as e:
         _refuse(
             e,
@@ -1047,6 +1079,8 @@ def enforce_grant(
             )
     if "playtime_seconds" in r:
         click.echo(f"{user}: +{r['playtime_seconds']}s game time today")
+    if "total_time_seconds" in r:
+        click.echo(f"{user}: +{r['total_time_seconds']}s total time today")
 
 
 @enforce_grp.command("grants")

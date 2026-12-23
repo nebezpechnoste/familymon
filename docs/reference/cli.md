@@ -358,7 +358,7 @@ familymonctl conflicts [--day TEXT]
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `--day` | text `YYYY-MM-DD` | today | Day to evaluate. An invalid value raises a ValueError traceback. |
+| `--day` | text `YYYY-MM-DD` | today | Day to evaluate. An invalid value is a usage error, exit 2. |
 
 - Root: yes in practice. READ-ONLY (same DB-open caveat as `health`). Reads `schedule.yaml` and the DB in `/var/lib/familymon`.
 - No schedule: prints `no schedule imported — run 'familymonctl schedule import' first` and exits 0.
@@ -543,7 +543,7 @@ sudo familymonctl enforce show --json kid
 
 ### enforce plan
 
-Dry run: show what `apply` would change (no writes).
+Dry run: show what `apply` would change. Applies nothing.
 
 ```
 familymonctl enforce plan [--json]
@@ -619,10 +619,10 @@ sudo familymonctl enforce chargeback --dry-run
 
 ### enforce grant
 
-One-off grant for today, applied immediately and honored by the reconciler. `--until` widens today's allowed-hours window (expires on its own, never reverted by `familymon-enforce.timer`); `--playtime` adds game minutes.
+One-off grant for today, applied immediately and honored by the reconciler. `--until` widens today's allowed-hours window (expires on its own, never reverted by `familymon-enforce.timer`); `--playtime` adds game minutes; `--total-time` adds minutes to today's total limit.
 
 ```
-familymonctl enforce grant [--until HH:MM] [--from HH:MM] [--playtime DURATION] [--note TEXT] USER
+familymonctl enforce grant [--until HH:MM] [--from HH:MM] [--playtime DURATION] [--total-time DURATION] [--note TEXT] USER
 ```
 
 | Argument / option | Type | Default | Meaning |
@@ -631,17 +631,19 @@ familymonctl enforce grant [--until HH:MM] [--from HH:MM] [--playtime DURATION] 
 | `--until` | `HH:MM` | none | Extend today's allowed hours until this time (inclusive). Must not be earlier than `--from` (default now), otherwise `--until HH:MM is already past (now HH:MM)`, exit 1. |
 | `--from` | `HH:MM` | now | Grant start. |
 | `--playtime` | duration | none | Extra game minutes today, e.g. `20m` or `1h` (counter adjust). |
+| `--total-time` | duration | none | Extra time today on top of `daily_limits`, inside the allowed hours (counter adjust). |
 | `--note` | text | empty | Why; kept with the grant. |
 
 - Root: effectively yes (writes `grants.json` and the DB, and calls timekpr). Class: TOUCHES-PROCESSES and WRITES-STATE. No dry-run and no `--force`.
-- At least one of `--until` or `--playtime` is required, otherwise ClickException. Both may be given; `--until` is processed first.
-- While a bedtime switched on by hand is on or about to start, `--until` is refused (`bedtime was switched on by hand; stop that first (routine stop)`, exit 1). `--playtime` alone is not affected.
+- At least one of `--until`, `--playtime` or `--total-time` is required, otherwise ClickException. They may be combined; durations are checked before anything is applied, then `--until` is processed first.
+- While a bedtime switched on by hand is on or about to start, `--until` is refused (`bedtime was switched on by hand; stop that first (routine stop)`, exit 1). `--playtime` and `--total-time` alone are not affected.
 - Durations: `2h30m`, `45m`, `90s`, or an integer or digits (seconds). An invalid duration is an error, exit 1. `--until` and `--from` must be `HH:MM` (`until must be HH:MM (00:00-23:59), got ...`).
 - `--until` path: stores the grant, recomputes the desired state (policy plus grants) and runs the live-session guard that `enforce apply` runs, because applying the grant would also apply any policy change still pending on disk. If the whole plan is safe, it applies the timekpr changes and writes a `grant_hours` event. If the whole plan would cut the active session, only today's widened `allowed_hours[<today>]` change is applied and the rest is deferred. If the policy is missing or unusable, it errors. On any failure it removes only the grant it was adding; earlier grants of the day stay. Output: `<user>: allowed until END today (START-END); N timekpr change(s) applied`, plus, when something was deferred, `pending policy changes NOT applied (would cut the active session): <settings> — enforce plan, then enforce apply`.
 - Refusal, exit 3: when even today's window would not cover the current time (for example `--from` later today while a pending policy change excludes now), nothing is stored. The CLI prints the reasons and a hint to apply the pending policy first (`enforce plan`, then `enforce apply`) or wait for logout. The MCP error text starts `refusing to apply the grant — it would cut off an active session:`.
 - `--playtime` path: adds seconds to the timekpr counter (`timekpra --setplaytimeleft`) and writes a `grant_playtime` event. It is not stored in `grants.json`, so `enforce grants` does not list it. The hourly reconciler never touches that counter, so the minutes are not reverted. Output: `<user>: +Ns game time today`.
+- `--total-time` path: the same with timekpr's counter for the whole day (`timekpra --settimeleft`) and a `grant_total_time` event. Output: `<user>: +Ns total time today`. A weekly or monthly limit set in timekpr itself still holds.
 - Parent decides: every grant. Do not grant on the kid's request alone.
-- Verify: [`enforce grants`](#enforce-grants), then `enforce show`. Undo: [`enforce revoke`](#enforce-revoke) (hours only; a playtime grant is a counter adjustment and has no revoke).
+- Verify: [`enforce grants`](#enforce-grants), then `enforce show`. Undo: [`enforce revoke`](#enforce-revoke) (hours only; playtime and total time are counter adjustments and have no revoke).
 
 ```bash
 sudo familymonctl enforce grant kid --until 21:30 --note "family event"

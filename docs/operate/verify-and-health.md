@@ -245,7 +245,7 @@ Every `.prev` copy is one level deep.
 | `policy set` | `policy_set` | `/var/lib/familymon/policy.yaml.prev` holds the previous file: `sudo familymonctl policy set /var/lib/familymon/policy.yaml.prev`, then `enforce plan` and `enforce apply` if enforced keys changed. Over MCP, read the `.prev` file (`sudo cat` over SSH) and send it with `policy_set` |
 | `config set` | `config_set` | `/etc/familymon/<name>.prev` holds the previous override: `sudo familymonctl config set <name> /etc/familymon/<name>.prev`. Over MCP, read the `.prev` file (`cat` over SSH) and send it with `config_set`. No `.prev` means there was no override before: delete the override by hand to fall back to the bundled file |
 | `enforce grant` (hours) | `grant` | `sudo familymonctl enforce revoke kid` (`grant_revoke`). It drops all of today's hour grants. Grants also expire on their own |
-| `enforce grant --playtime` | `grant` | No revoke command: it is a one-off adjustment of timekpr's play-time-left counter |
+| `enforce grant --playtime` or `--total-time` | `grant` | No revoke command: it is a one-off adjustment of timekpr's time-left counter |
 | `routine start` | `routine_start` | `sudo familymonctl routine stop` goes back to the schedule. It does not bring back the routine that was replaced: start that again. Routines also end by themselves |
 | `schedule import` or `refresh` | `schedule_import`, `schedule_refresh` | Copy `/var/lib/familymon/schedule.yaml.prev` back over `schedule.yaml` by hand (root), or re-import the previous export |
 | `enforce games --forget` | `games_forget` | Copy `/var/lib/familymon/known_games.json.prev` back by hand (root). A game still installed is remembered again at the next scan anyway (within 30 minutes) |

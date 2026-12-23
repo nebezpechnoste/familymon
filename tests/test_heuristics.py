@@ -315,3 +315,10 @@ def test_active_window_is_never_covered_and_games_still_win():
         game_running=True,
     )
     assert behind.category is Category.GAMES
+
+
+def test_every_category_has_a_priority():
+    """One left out would turn its captures into `unknown` with an error."""
+    from familymon.analyze.heuristics import _PRIORITY
+
+    assert sorted(_PRIORITY) == sorted(Category)

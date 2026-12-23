@@ -105,7 +105,7 @@ First: only **today's** page has them. Press "today" at the top. Then read the n
 
 - **"Routines can be switched here only when the dashboard runs on a port below 1024 (FAMILYMON_DASH_PORT=443), which nobody else on the laptop can take over."** The page is view-only on the default port 8765 and on every port from 1024 up. Use the [recommended setup](setup.md#recommended-setup-home-network-port-443-https).
 - **"Routines cannot be switched from the laptop itself; use another device."** You are on the kid's laptop, or you came through an SSH tunnel or a proxy on it. This is on purpose. Open the page from your phone or computer. With the default address `127.0.0.1` no button can work.
-- **No note at all.** The directory for button presses is missing. `sudo ls -ld /var/lib/familymon/requests` must show `drwx-wx---`, `root` and `familymon`. If not, make it as the package does:
+- **"Routines cannot be switched here: the laptop's folder for requests is missing."** `sudo ls -ld /var/lib/familymon/requests` must show `drwx-wx---`, `root` and `familymon`. If not, make it as the package does:
 
   ```bash
   sudo install -d -m 0730 -o root -g familymon /var/lib/familymon/requests

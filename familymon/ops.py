@@ -1005,12 +1005,14 @@ def grant(
     until: str | None = None,
     from_: str | None = None,
     playtime: str | None = None,
+    total_time: str | None = None,
     note: str = "",
     transport=None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """A one-off grant for today: `until` widens the allowed hours up to
-    HH:MM (from `from_`, default now), `playtime` adds game time ("30m").
+    HH:MM (from `from_`, default now), `playtime` adds game time ("30m"),
+    `total_time` adds to what `daily_limits` leaves for today.
     Applied immediately; honored by the reconciler; expires on its own.
 
     The grant is folded into the policy, so applying it would also apply
@@ -1021,8 +1023,21 @@ def grant(
     time, the grant is not stored and `UnsafeNow` is raised."""
     from familymon.policy.grants import GrantStore, until_today
 
-    if not until and not playtime:
-        raise OpsError("give until=HH:MM and/or playtime=<duration>")
+    if not until and not playtime and not total_time:
+        raise OpsError("give until=HH:MM, playtime=<duration> and/or total_time=<duration>")
+    try:  # before anything is applied: a typo must not leave half a grant
+        extra = {
+            name: parse_duration(value)
+            for name, value in (("playtime", playtime), ("total_time", total_time))
+            if value
+        }
+    except PolicyError as e:
+        raise OpsError(str(e)) from None
+    for name, secs in extra.items():
+        # "none" and "unlimited" parse as a whole day; the minutes given here
+        # cannot be taken back, so only a plain amount will do.
+        if not 0 < secs < 86400:
+            raise OpsError(f"{name} must be more than 0 and less than 24 hours, like 30m or 1h")
     policy_user = _policy_user()
     if user != policy_user:
         raise OpsError(f"policy user is {policy_user!r}, not {user!r}")
@@ -1074,14 +1089,21 @@ def grant(
             "timekpr_changes": _changes_list(changes),
             "deferred": deferred,
         }
-    if playtime:
+    given = [f"hours until {out['hours']['end']}"] if until else []
+    for name, adjust, kind in (
+        ("playtime", transport.adjust_playtime_left, "grant_playtime"),
+        ("total_time", transport.adjust_time_left, "grant_total_time"),
+    ):
+        if not (secs := extra.get(name)):
+            continue
         try:
-            secs = parse_duration(playtime)
-        except PolicyError as e:
-            raise OpsError(str(e)) from None
-        transport.adjust_playtime_left(user, secs)
-        _audit("grant_playtime", {"user": user, "seconds": secs, "note": note})
-        out["playtime_seconds"] = secs
+            adjust(user, secs)
+        except Exception as e:
+            done = f"already given, do not repeat: {', '.join(given)}" if given else "nothing given"
+            raise OpsError(f"{name} was not given ({e}); {done}") from None
+        _audit(kind, {"user": user, "seconds": secs, "note": note})
+        out[f"{name}_seconds"] = secs
+        given.append(f"{name} +{secs}s")
     return out
 
 
@@ -1125,7 +1147,14 @@ def _production() -> bool:
     return os.geteuid() == 0 and state_dir() == Path("/var/lib/familymon")
 
 
-def _converge_bedtime(user: str, now: datetime, transport, *, strict: bool) -> dict[str, Any]:
+def _converge_bedtime(
+    user: str,
+    now: datetime,
+    transport,
+    *,
+    strict: bool,
+    notice_until: datetime | None = None,
+) -> dict[str, Any]:
     """Bring today's allowed hours and the lockout, and nothing else, in line
     with the routine just stored. Other pending policy changes stay pending.
 
@@ -1144,6 +1173,18 @@ def _converge_bedtime(user: str, now: datetime, transport, *, strict: bool) -> d
         if strict:
             raise UnsafeNow((reason,), action="start bedtime")
         return {"timekpr_changes": [], "deferred": True}
+    if strict and changes and live.active_session_count and notice_until:
+        # A stricter policy still waiting to be applied must not eat the
+        # notice: every minute of it that is open now has to stay open.
+        minute = now.replace(second=0, microsecond=0)
+        while minute < notice_until:
+            at = minute.time()
+            if any(w.covers(at) for w in live.allowed_hours[idx]) and not any(
+                w.covers(at) for w in desired.allowed_hours[idx]
+            ):
+                reason = f"the allowed hours end at {at:%H:%M}, before the notice is over"
+                raise UnsafeNow((reason,), action="start bedtime")
+            minute += timedelta(minutes=1)
     if strict:
         transport.apply(changes)
         return {"timekpr_changes": _changes_list(changes), "deferred": False}
@@ -1224,7 +1265,9 @@ def _switch_routine(user: str, build, now: datetime, transport) -> tuple[Period 
         if begins or (previous is not None and previous.routine == BEDTIME):
             try:
                 transport = transport if transport is not None else _transport()
-                hours = _converge_bedtime(user, now, transport, strict=begins)
+                hours = _converge_bedtime(
+                    user, now, transport, strict=begins, notice_until=period and period.start
+                )
             except Exception as e:  # D-Bus, timekpra, anything: never record what does not hold
                 store.save(before)
                 try:  # half of it may have been applied

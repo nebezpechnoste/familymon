@@ -48,6 +48,7 @@ class FakeTimekpr:
         self.live = live
         self.applied: list = []
         self.playtime_adjustments: list[tuple[str, int]] = []
+        self.time_adjustments: list[tuple[str, int]] = []
 
     def get_live_state(self, user: str) -> LiveState:
         return self.live
@@ -57,6 +58,9 @@ class FakeTimekpr:
 
     def adjust_playtime_left(self, user: str, delta: int) -> None:
         self.playtime_adjustments.append((user, delta))
+
+    def adjust_time_left(self, user: str, delta: int) -> None:
+        self.time_adjustments.append((user, delta))
 
 
 def _open_live(sessions: int = 0) -> LiveState:
@@ -306,6 +310,37 @@ def test_live_summary_uses_policy_user_by_default(state: Path):
     r = ops.live_summary(transport=FakeTimekpr(_open_live()))
     assert r["user"] == "kid" and r["allowed_hours"]["monday"] == "00:00-23:59"
     assert r["daily_limits"]["monday"] == "unlimited"
+
+
+def test_grant_total_time(state: Path, monkeypatch):
+    _no_steam(monkeypatch)
+    ops.policy_write(EXAMPLE)
+    fake = FakeTimekpr(_open_live(sessions=1))
+    now = datetime(2026, 10, 26, 18, 0)
+    r = ops.grant("kid", total_time="1h", transport=fake, now=now)
+    assert r["total_time_seconds"] == 3600 and fake.time_adjustments == [("kid", 3600)]
+    assert "hours" not in r and fake.applied == [] and fake.playtime_adjustments == []
+    # A typo in one part leaves the others undone too.
+    with pytest.raises(ops.OpsError):
+        ops.grant("kid", until="22:29", total_time="lots", transport=fake, now=now)
+    assert ops.grants_active(now)["grants"] == [] and fake.applied == []
+    for bad in ("none", "unlimited", "0", "24h"):
+        with pytest.raises(ops.OpsError):
+            ops.grant("kid", total_time=bad, transport=fake, now=now)
+    assert len(fake.time_adjustments) == 1
+
+
+def test_grant_that_fails_halfway_says_what_was_given(state: Path, monkeypatch):
+    _no_steam(monkeypatch)
+    ops.policy_write(EXAMPLE)
+
+    class Broken(FakeTimekpr):
+        def adjust_time_left(self, user: str, delta: int) -> None:
+            raise RuntimeError("bus gone")
+
+    fake = Broken(_open_live(sessions=1))
+    with pytest.raises(ops.OpsError, match=r"do not repeat: playtime \+1800s"):
+        ops.grant("kid", playtime="30m", total_time="1h", transport=fake)
 
 
 def test_grant_until_and_playtime(state: Path, monkeypatch):

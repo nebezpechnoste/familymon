@@ -148,7 +148,7 @@
     <button name="routine" value="school" class="{{ 'on' if routine.active == 'school' }}">School time</button>
     <button name="routine" value="free" class="{{ 'on' if routine.active == 'free' }}">Free time</button>
     <button name="routine" value="bedtime" class="{{ 'on' if routine.active == 'bedtime' }}"
-            onclick="return confirm('Lock the laptop in two minutes?')">Bedtime</button>
+            onclick="return confirm('Lock the laptop in two to three minutes?')">Bedtime</button>
     <button name="routine" value="schedule" class="{{ 'on' if routine.active == 'schedule' }}">Back to schedule</button>
     <label>until <input type="time" name="until" onkeydown="if (event.key === 'Enter') event.preventDefault()"> (empty: rest of the day)</label>
   </form>
