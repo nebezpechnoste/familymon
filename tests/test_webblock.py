@@ -655,6 +655,51 @@ def test_plan_morning_runs_longer_on_break_days():
         parse_web_block({"web_block": {"enabled": True, "morning": {"break_days_until": "1130"}}})
 
 
+def test_break_allow_domains_open_only_in_the_break_day_block():
+    from datetime import date
+
+    from familymon.policy.schedule import SchoolBreak
+
+    cfg = parse_web_block(
+        {
+            "web_block": {
+                "enabled": True,
+                "lead_minutes": 2,
+                "morning": {
+                    "free_days_until": "10:45",
+                    "break_days_until": "15:00",
+                    "break_allow_domains": ["whatsapp.com"],
+                },
+            }
+        }
+    )
+    sched = Schedule(
+        blocks=list(SCHED.blocks),
+        breaks=[SchoolBreak(date(2026, 10, 19), date(2026, 11, 1), name="Half term")],
+    )
+    whatsapp = {"whatsapp.com", "web.whatsapp.com"}
+    # One unbroken block all break day, weekday and Sunday alike.
+    for day in (datetime(2026, 10, 19), datetime(2026, 10, 25)):
+        for h, m in ((0, 0), (9, 30), (10, 45), (14, 59)):
+            plan = plan_web_block(cfg, sched, day.replace(hour=h, minute=m), TABLE, extension=EXT)
+            assert plan.morning and plan.block.subject == "School time"
+            urls = set(plan.document["URLBlocklist"])
+            assert not whatsapp & urls and {"discord.com", "roblox.com", "tiktok.com"} <= urls
+            assert "whatsapp.com" in plan.document["URLAllowlist"]
+            ext = plan.document["3rdparty"]["extensions"]["a" * 32]
+            assert "whatsapp.com" in ext["allowed"] and not whatsapp & set(ext["blocked"])
+            assert ext["until"] == "15:00"
+        assert describe(plan).startswith("school time until 15:00")
+        assert plan_web_block(cfg, sched, day.replace(hour=15), TABLE).block is None
+    # Term: the morning, the lesson and a weekend morning all block it.
+    for when in (_mon(7, 30), _mon(9, 30), datetime(2026, 10, 18, 9, 0)):
+        plan = plan_web_block(cfg, sched, when, TABLE)
+        assert whatsapp <= set(plan.document["URLBlocklist"])
+        assert "whatsapp.com" not in plan.document["URLAllowlist"]
+    with pytest.raises(PolicyError, match="break_allow_domains"):
+        parse_web_block({"web_block": {"morning": {"break_allow_domains": [1]}}})
+
+
 def test_plan_morning_holds_through_the_lead_window():
     cfg = WebBlockConfig(enabled=True, morning=True, lead_minutes=2)
     plan = plan_web_block(cfg, SCHED, _mon(9, 18), TABLE)

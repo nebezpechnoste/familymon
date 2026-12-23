@@ -19,8 +19,8 @@ changes. `lead_minutes` raises the block that many minutes before the lesson
 so both have landed by the time it starts. `morning` applies the same block
 from the start of the day until the first lesson has ended (on a day without
 lessons, until `free_days_until`, or `break_days_until` inside a school
-break), so the day starts with school. Known
-gaps, by design for now:
+break, where `break_allow_domains` can stay open), so the day starts with
+school. Known gaps, by design for now:
 native apps (Telegram Desktop, Steam, Sober) are timekpr's domain; the file
 only governs Chrome (the only browser on the target — the Firefox snap was
 removed).
@@ -107,12 +107,17 @@ class WebBlockConfig:
     # schedule) the rule ends here instead of `morning_free_days_until`, so a
     # holiday morning can be longer than a term weekend's (None: same value).
     morning_break_days_until: clock_time | None = None
+    # Sites that stay open while the rule holds the block on such a break day
+    # (never during a lesson, nor on a term weekend).
+    morning_break_allow_domains: tuple[str, ...] = ()
     # A break shorter than this between two lessons stays blocked (0 = off).
     min_break_minutes: int = 0
 
 
 # The synthetic block's subject (what the extension's page and notices say).
 MORNING_SUBJECT = "Morning quiet time"
+# The same on a school-break day, where the rule may run into the afternoon.
+BREAK_DAY_SUBJECT = "School time"
 
 PRIVATE_MODES: tuple[str, ...] = ("lessons", "always", "off")
 
@@ -183,9 +188,11 @@ def _parse_hhmm(value: object, what: str) -> clock_time:
     return clock_time(hours, minutes)
 
 
-def _parse_morning(node: object) -> tuple[bool, clock_time | None, clock_time | None]:
+def _parse_morning(
+    node: object,
+) -> tuple[bool, clock_time | None, clock_time | None, tuple[str, ...]]:
     if node is None:
-        return False, None, None
+        return False, None, None, ()
     if not isinstance(node, dict):
         raise PolicyError(f"web_block.morning must be a mapping: {node!r}")
     enabled = node.get("enabled", True)
@@ -201,7 +208,10 @@ def _parse_morning(node: object) -> tuple[bool, clock_time | None, clock_time | 
         if on_breaks is not None
         else None
     )
-    return enabled, free_until, break_until
+    break_allow = _str_list(
+        node.get("break_allow_domains"), "web_block.morning.break_allow_domains"
+    )
+    return enabled, free_until, break_until, break_allow
 
 
 def parse_web_block(policy: dict) -> WebBlockConfig:
@@ -245,7 +255,7 @@ def parse_web_block(policy: dict) -> WebBlockConfig:
             f"web_block.min_break_minutes must be a whole number of minutes, "
             f"0-{MAX_BREAK_MINUTES}: {min_break!r}"
         )
-    morning, free_until, break_until = _parse_morning(node.get("morning"))
+    morning, free_until, break_until, break_allow = _parse_morning(node.get("morning"))
     return WebBlockConfig(
         enabled=enabled,
         categories=categories,
@@ -258,6 +268,7 @@ def parse_web_block(policy: dict) -> WebBlockConfig:
         morning=morning,
         morning_free_days_until=free_until,
         morning_break_days_until=break_until,
+        morning_break_allow_domains=break_allow,
         min_break_minutes=min_break,
     )
 
@@ -278,18 +289,23 @@ def load_domain_table(path: Path) -> dict[str, list[str]]:
 
 
 def build_blocklist(
-    cfg: WebBlockConfig, table: dict[str, list[str]]
+    cfg: WebBlockConfig, table: dict[str, list[str]], also_allow: Sequence[str] = ()
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """(blocked, allowed) Chrome URL patterns. A bare host pattern covers the
     host and all its subdomains, which is exactly how the domain table is
-    written. Sorted + deduplicated so the on-disk document is stable."""
-    allowed = sorted(set(NEVER_BLOCK) | set(cfg.allow_domains))
+    written. Sorted + deduplicated so the on-disk document is stable.
+
+    `also_allow` opens further hosts with their subdomains. Listed subdomains
+    are dropped from the block set too: Chrome lets the more specific pattern
+    win, so an allowed parent alone would not open them."""
+    allowed = sorted(set(NEVER_BLOCK) | set(cfg.allow_domains) | set(also_allow))
     exempt = set(allowed)
     blocked: set[str] = set()
     for cat in cfg.categories:
         blocked.update(table.get(cat, []))
     blocked.update(cfg.extra_domains)
     blocked -= exempt
+    blocked = {d for d in blocked if not any(d.endswith(f".{a}") for a in also_allow)}
     return tuple(sorted(blocked)), tuple(allowed)
 
 
@@ -368,6 +384,11 @@ def lessons_today(schedule: Schedule, now: datetime) -> list[ScheduleBlock]:
     )
 
 
+def is_break_day(schedule: Schedule, now: datetime) -> bool:
+    """A day inside a school break that has no lessons left on it."""
+    return schedule.break_on(now) is not None and not lessons_today(schedule, now)
+
+
 def morning_block(
     schedule: Schedule,
     now: datetime,
@@ -382,17 +403,17 @@ def morning_block(
     until `break_days_until` when one is set and a break covers the day.
     """
     lessons = lessons_today(schedule, now)
+    break_day = is_break_day(schedule, now)
     if lessons:
         end: clock_time | None = lessons[0].end
-    elif break_days_until is not None and schedule.break_on(now) is not None:
+    elif break_days_until is not None and break_day:
         end = break_days_until
     else:
         end = free_days_until
     if end is None or now.time() >= end:
         return None
-    return ScheduleBlock(
-        now.strftime("%A"), clock_time(0, 0), end, MORNING_SUBJECT, category="school"
-    )
+    subject = BREAK_DAY_SUBJECT if break_day else MORNING_SUBJECT
+    return ScheduleBlock(now.strftime("%A"), clock_time(0, 0), end, subject, category="school")
 
 
 def upcoming_block(
@@ -437,7 +458,12 @@ def plan_web_block(
     if block is None and schedule is not None and (cfg.lead_minutes or cfg.min_break_minutes):
         block, short_break = upcoming_block(schedule, now, cfg.lead_minutes, cfg.min_break_minutes)
         upcoming = block is not None
-    blocked, allowed = build_blocklist(cfg, table)
+    break_allow = (
+        cfg.morning_break_allow_domains
+        if morning and schedule is not None and is_break_day(schedule, now)
+        else ()
+    )
+    blocked, allowed = build_blocklist(cfg, table, break_allow)
     private = cfg.block_private == "always" or (
         cfg.block_private == "lessons" and block is not None
     )
@@ -515,7 +541,7 @@ def describe(plan: WebBlockPlan) -> str:
     b = plan.block
     if plan.morning:
         return (
-            f"morning quiet time until {b.end:%H:%M} \u2014 "
+            f"{b.subject.lower()} until {b.end:%H:%M} \u2014 "
             f"{len(plan.blocked)} domain(s) blocked in Chrome"
         )
     if plan.short_break:

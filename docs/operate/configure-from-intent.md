@@ -78,7 +78,7 @@ Ask about **whole-hour limits** explicitly. `allowed_hours` works in whole hours
 | Private browsing | `policy.yaml` | `web_block.block_private: lessons\|always\|off` | `enforce web-block --dry-run` | yes |
 | Raise the lesson block before the lesson | `policy.yaml` | `web_block.lead_minutes: 2` | `enforce web-block --dry-run` | yes |
 | Start the day with school (block until the first lesson has ended) | `policy.yaml` | `web_block.morning: {free_days_until: "10:45"}` | `enforce web-block --dry-run` | yes |
-| A different morning or game budget during school breaks | `policy.yaml` | `web_block.morning.break_days_until`, `games.break_daily_limits` (example 8) | `policy validate`, `enforce plan` | yes |
+| A different morning or game budget during school breaks | `policy.yaml` | `web_block.morning.break_days_until`, `web_block.morning.break_allow_domains`, `games.break_daily_limits` (example 8) | `policy validate`, `enforce plan` | yes |
 | Keep short breaks between lessons blocked | `policy.yaml` | `web_block.min_break_minutes: 10` | `enforce web-block --dry-run` | yes |
 | Lesson timetable (Kings InterHigh) | `schedule.yaml` | `sudo familymonctl schedule import FILE` | `schedule show` | no |
 | Lesson timetable (PDF, screenshot, typed) | `schedule.yaml` | hand-written `blocks` | `schedule show` | no |
@@ -182,7 +182,7 @@ web_block:
     free_days_until: "10:45"   # quoted: YAML reads a bare 10:45 as a number
 ```
 
-The same block set, sweep and `forbid_apps` then apply from midnight until the first `school` block of the day has ended (the kid's page says "Morning quiet time"). Days without lessons, including breaks from the schedule, end the rule at `free_days_until`; leave the key out to have no morning block on such days. Native apps are still only closed if they are other browsers or match `forbid_apps`; a native game in the morning is timekpr's budget, not this rule. The morning window is not a lesson, so nothing in it is flagged as a conflict.
+The same block set, sweep and `forbid_apps` then apply from midnight until the first `school` block of the day has ended (the kid's page says "Morning quiet time", or "School time" on a school-break day). Days without lessons, including breaks from the schedule, end the rule at `free_days_until`; leave the key out to have no morning block on such days. Native apps are still only closed if they are other browsers or match `forbid_apps`; a native game in the morning is timekpr's budget, not this rule. The morning window is not a lesson, so nothing in it is flagged as a conflict.
 
 Parent: "A five-minute break is not a break. Keep everything blocked unless the gap is at least ten minutes."
 
@@ -340,7 +340,7 @@ web_block:
     break_days_until: "11:00"   # days without lessons inside a break
 ```
 
-Break days are the dates of the `breaks` in `schedule.yaml`, so every break already listed (half terms, Christmas, Easter) gets these values without another edit, and term days keep theirs. Preview with `policy validate` (the summary shows `games.break_daily_limits` and `web_block.morning.break_days_until`), then `enforce plan`: during the week before a break you see weekday slots switch to the break budget one by one, because timekpr keeps one game budget per weekday and each slot is set for that weekday's next date. The morning rule acts at the next web-block tick. Only the game budget and the morning end are break-aware; bedtime and total limits are not. Undo: remove the two keys, then `enforce apply`.
+Break days are the dates of the `breaks` in `schedule.yaml`, so every break already listed (half terms, Christmas, Easter) gets these values without another edit, and term days keep theirs. Preview with `policy validate` (the summary shows `games.break_daily_limits` and `web_block.morning.break_days_until`), then `enforce plan`: during the week before a break you see weekday slots switch to the break budget one by one, because timekpr keeps one game budget per weekday and each slot is set for that weekday's next date. The morning rule acts at the next web-block tick. To leave a site open during that break-day block but not in real lessons, add it to `web_block.morning.break_allow_domains` (for example `[discord.com]`); `web_block.allow_domains` would open it in lessons too. Only the game budget and the morning rule are break-aware; bedtime and total limits are not. Undo: remove the two keys, then `enforce apply`.
 
 ### Example 9: One-off later bedtime tonight
 

@@ -427,6 +427,7 @@ def validate_policy(text: str) -> dict[str, Any]:
                         if wb.morning_break_days_until
                         else None
                     ),
+                    "break_allow_domains": list(wb.morning_break_allow_domains),
                 }
                 if wb.morning
                 else None

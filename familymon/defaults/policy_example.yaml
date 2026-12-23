@@ -90,6 +90,7 @@ web_block:
   # morning:
   #   free_days_until: "10:45"
   #   break_days_until: "11:00"   # instead, on days inside a school break
+  #   break_allow_domains: []     # sites left open during that break-day block
   # A break between two lessons shorter than this many minutes stays blocked
   # (0-60; 0 unblocks every break).
   min_break_minutes: 0

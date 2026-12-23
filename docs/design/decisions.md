@@ -201,3 +201,13 @@ Dated decisions with the reasoning, newest last. Each entry says what was decide
 **Rejected:** ranking by focus alone (reopens the loophole the priority rule closed: a focused chat beside a visible game). Partial-overlap or pixel-area visibility (needs the stacked geometry of every window and a rule for "how visible is visible"; full cover settles the observed case). Overrides read from the child's `~/.local/share/applications` (forgeable by the child).
 
 **Consequences:** `WindowSnapshot.stack`, `Capture.active_frame` (added by `_ADDED_COLUMNS`), `WindowView` geometry, `covered()` in `familymon/analyze/heuristics.py`; `AppCategoryLookup.load_overrides()` and `from_system()`, used by `classify` and the live-warning tick; `app_categories.yaml` in `config get/set`. Screenshot redaction still ignores stacking (over-redacting is the safe side). Captures classified before keep their labels; `classify --redo` would re-run old rows without stacking data, where a covered app can still win.
+
+## 2026-12-23 · The break-day block can leave chosen sites open
+
+**Decided:** `web_block.morning.break_allow_domains` lists hosts that stay open while the morning rule holds the block on a school-break day without lessons. Everything else of the block (other domains, the browser sweep, `forbid_apps`) is unchanged. On those days the window is named "School time" instead of "Morning quiet time", because `break_days_until` may be an afternoon time.
+
+**Why:** a parent wanted holidays to have a school day too, with one difference from term: a messaging site stays reachable.
+
+**Rejected:** `web_block.allow_domains`, which would open the site during real lessons as well. A separate set of break categories: one exception list covers the request.
+
+**Consequences:** `WebBlockConfig.morning_break_allow_domains`, `is_break_day()`, the `also_allow` argument of `build_blocklist()`, which also drops listed subdomains of an allowed host because Chrome lets the more specific pattern win.
