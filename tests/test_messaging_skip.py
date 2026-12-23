@@ -1,5 +1,7 @@
 import re
 
+import pytest
+
 from familymon.capture.messaging_skip import MessagingSkipList
 
 
@@ -67,3 +69,61 @@ def test_packaged_whatsapp_web_title_pattern():
         "firefox_firefox", "WhatsApp adds a feature - TechCrunch — Mozilla Firefox"
     )
     assert not skip.should_skip("firefox_firefox", "How to use WhatsApp — Mozilla Firefox")
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "WhatsApp Web - Google Chrome",
+        "(4) WhatsApp",
+        "Discord - Google Chrome",
+        "Discord | Friends - Google Chrome",
+        "(2) Discord | #general | Some Server — Mozilla Firefox",
+        "• Discord | @someone - Google Chrome",
+        "Discord | Friends",  # installed as an app: no browser suffix
+        "Messenger | Facebook - Google Chrome",
+        "(1) Messenger - Google Chrome",
+        "Someone | Messenger — Mozilla Firefox",
+        "Someone messaged you - Google Chrome",
+        "Telegram Web - Google Chrome",
+        "Telegram — Mozilla Firefox",
+        "Telegram [Inactive] - Google Chrome",
+        "1 notification - Google Chrome",
+        "3 notifications — Mozilla Firefox",
+        "discord.com/channels/@me - Google Chrome",
+        "https://web.telegram.org/k/ - Google Chrome",
+        "www.messenger.com",
+    ],
+)
+def test_packaged_patterns_catch_web_chats(title):
+    assert MessagingSkipList.from_file().should_skip("google-chrome", title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "How to use Discord - Google Chrome",
+        "Discord's new feature explained - News - Google Chrome",
+        "Discordant notes in music - Google Chrome",
+        "The Messenger by Markus Zusak - Google Chrome",
+        "Messenger RNA - Biology - Google Chrome",
+        "Telegraph history - Google Chrome",
+        "The Zimmermann Telegram - History - Google Chrome",
+        "Turn off notifications - Help - Google Chrome",
+        "notdiscord.com - Google Chrome",
+        "discord.community - Google Chrome",
+        "Facebook - Google Chrome",
+        "Maths lesson 4 - Google Chrome",
+        # familymon's own block page (chrome_extension/blocked.js)
+        "web.whatsapp.com — blocked during the lesson - Google Chrome",
+        "discord.com — blocked during the lesson",
+    ],
+)
+def test_packaged_patterns_leave_other_pages_alone(title):
+    assert not MessagingSkipList.from_file().should_skip("google-chrome", title)
+
+
+def test_telegram_web_a_open_chat_is_a_known_gap():
+    """Its title is the chat's name alone. If this ever starts to match, the
+    docs that name the gap (docs/concepts.md) have to change too."""
+    assert not MessagingSkipList.from_file().should_skip("google-chrome", "Alice - Google Chrome")

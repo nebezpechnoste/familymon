@@ -1,6 +1,6 @@
 # Default list of window classes (WM_CLASS / resourceClass on Wayland) whose
 # captures should NEVER include screenshot bytes — only window metadata.
-# This is a privacy contract that both parent and teen can edit.
+# This is a privacy contract: the child can read it, the parent can edit it.
 #
 # Matching:
 #   - case-insensitive on the whole resourceClass, AND
@@ -47,16 +47,18 @@ window_classes:
   - thunderbird
   - betterbird
 
-  # Note: WhatsApp Web / Messenger / Discord-Web in a regular browser tab
-  # is NOT caught here — the browser's resourceClass is just "firefox" or
-  # "firefox_firefox" / "chromium". URL-based filtering in the heuristic
-  # layer (phase 2+) handles those.
+  # Note: a chat in a browser tab is NOT caught here: the browser's
+  # resourceClass is just "firefox" or "google-chrome". title_patterns below
+  # handle those, as far as the tab title gives the chat away.
 
 # Regex patterns (case-insensitive, re.search) matched against window titles —
 # the way we catch web chats inside a browser window, whose WM_CLASS is just
 # "firefox"/"chromium" and so isn't caught by window_classes. A match redacts
 # the whole browser window (coarse but safe). A precise per-URL approach is
 # planned later via DNS / AT-SPI URL extraction.
+#
+# This list is yours to change: add the chat sites your child uses, remove the
+# ones nobody uses. An entry that never matches costs nothing.
 title_patterns:
   # WhatsApp Web in any browser. The page-title segment is exactly "WhatsApp"
   # (optionally "(N) WhatsApp" with an unread count) — it never contains the
@@ -64,4 +66,33 @@ title_patterns:
   # matching the title leaks nothing. Anchored + requires the spaced title
   # separator right after "WhatsApp", so it won't fire on a page merely *about*
   # WhatsApp (e.g. "WhatsApp adds a feature - TechCrunch — Mozilla Firefox").
-  - '^(?:\(\d+\)\s*)?WhatsApp\s+[—–-]\s+'
+  # "WhatsApp Web" is its title while it loads; no suffix at all when the
+  # site is installed as an app.
+  - '^(?:\(\d+\)\s*)?WhatsApp(?:\s+Web)?\s*(?:\s[—–-]\s|$)'
+
+  # The three sites below: an unread count or bullet may come first; the name
+  # is followed by "|", a spaced dash (the browser's name) or the end (a site
+  # installed as an app). A page called "Discord - Something" is blacked out
+  # too: too much is the acceptable failure.
+  #
+  # Discord: "Discord | #channel | Server", "(2) Discord | Friends".
+  - '^(?:\(\d+\)\s*|[•●]\s*)*Discord\s*(?:\||\s[—–-]\s|$)'
+
+  # Facebook Messenger, also as "... | Messenger" and while a new message
+  # makes the title blink. The exact titles are not verified. Facebook's own
+  # pages carry only "Facebook": a chat opened there is NOT recognised.
+  - '^(?:.*\|\s*)?(?:\(\d+\)\s*)?Messenger\s*(?:\||\s[—–-]\s|$)'
+  - '^.{1,80}\smessaged you\s*(?:\s[—–-]\s|$)'
+
+  # Telegram Web: "Telegram Web" (version K), "Telegram" (version A), and
+  # "3 notifications" while either blinks. GAP: version A shows the name of
+  # the open chat as its whole title by default (its setting "display chat
+  # name in title"), and a name cannot be recognised. Block web.telegram.org
+  # if that matters.
+  - '^(?:\(\d+\)\s*)?Telegram(?:\s+Web)?(?:\s+[AKZ])?(?:\s+\[Inactive\])?\s*(?:\s[—–-]\s|$)'
+  - '^\d+\s+notifications?\s*(?:\s[—–-]\s|$)'
+
+  # A tab that is still loading shows its address as the title. Familymon's
+  # own block page ("discord.com — blocked during the lesson") does too, and
+  # holds no chat.
+  - '^(?:https?://)?(?:[\w-]+\.)*(?:discord\.com|messenger\.com|web\.telegram\.org|web\.whatsapp\.com)(?:[/:]|\s[—–-]\s(?!blocked during)|$)'
