@@ -201,7 +201,7 @@ Do it again when the timetable changes, usually each term, and enter the [holida
 
 ## 8. Dashboard access
 
-Optional. The dashboard is a web page that shows the day and has buttons for school time, free time, bedtime and a break. It stays off until you give it a password: [Set up the dashboard](../dashboard/setup.md). How to use it: [Use the dashboard](../dashboard/README.md).
+Optional. The dashboard is a web page that shows the day and has buttons for school time, free time, bedtime, a break and extra time for today. An [Android app](../../android/README.md) uses the same laptop. It stays off until you give it a password: [Set up the dashboard](../dashboard/setup.md). How to use it: [Use the dashboard](../dashboard/README.md).
 
 ### Trust the certificate on the parent's computers
 

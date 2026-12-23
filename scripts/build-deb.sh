@@ -168,6 +168,10 @@ if [ "$1" = "configure" ]; then
     # The one directory the dashboard may write: routine requests, which
     # familymon-routine.path hands to root. No listing for the group.
     install -d -m 0730 -o root -g familymon /var/lib/familymon/requests
+    # Earlier releases left it readable for the dashboard's account.
+    if [ -f /var/lib/familymon/grants.json ]; then
+        chmod 0600 /var/lib/familymon/grants.json
+    fi
 
     # Retire earlier releases' per-user units: stop them in every running
     # user manager, then drop enable/mask links from every home. find(1)

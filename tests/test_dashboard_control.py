@@ -283,10 +283,11 @@ def test_own_addresses_and_origins():
     for host in ("127.0.0.1", "127.3.2.1", "::1", "::ffff:127.0.0.1", "0.0.0.0", "", "testclient"):
         assert is_own_address(host), host
     assert not is_own_address("192.0.2.7")
-    assert same_origin("http://kid-laptop:8765", "kid-laptop:8765")
+    assert same_origin("http://kid-laptop:8765", "kid-laptop:8765", "http")
+    assert not same_origin("http://kid-laptop", "kid-laptop", "https")
     for origin in (None, "null", "http://kid-laptop", "file://kid-laptop:8765", "http://x"):
-        assert not same_origin(origin, "kid-laptop:8765")
-    assert not same_origin("http://kid-laptop:8765", None)
+        assert not same_origin(origin, "kid-laptop:8765", "http")
+    assert not same_origin("http://kid-laptop:8765", None, "http")
 
 
 def test_uvicorn_is_not_told_to_trust_forwarded_addresses(monkeypatch):
@@ -299,6 +300,6 @@ def test_uvicorn_is_not_told_to_trust_forwarded_addresses(monkeypatch):
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw))
     monkeypatch.setenv("FAMILYMON_DASH_USER", "u")
     monkeypatch.setenv("FAMILYMON_DASH_PASS", "p")
-    monkeypatch.setattr("familymon.dashboard.app.create_app", lambda: object())
+    monkeypatch.setattr("familymon.dashboard.app.create_app", lambda **kw: object())
     assert CliRunner().invoke(main, ["dashboard"]).exit_code == 0
     assert seen["proxy_headers"] is False

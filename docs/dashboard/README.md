@@ -1,6 +1,6 @@
 # Use the dashboard
 
-For the parent. The dashboard is a web page served by the kid's laptop. It shows any day, and it can switch school time, free time, bedtime or a break on for **today**. You need no agent and no command line for it.
+For the parent. The dashboard is a web page served by the kid's laptop. It shows any day. For **today** it can switch school time, free time, bedtime or a break on, and give extra time. You need no agent and no command line for it. On an Android phone you can use the [app](../../android/README.md) instead, which also holds several laptops in one place.
 
 Not set up yet? [Set up the dashboard](setup.md). Something wrong? [Dashboard problems](troubleshoot.md).
 
@@ -11,9 +11,11 @@ Not set up yet? [Set up the dashboard](setup.md). Something wrong? [Dashboard pr
 3. The browser may say the connection is not private. That is expected: [stop the browser's certificate warning](certificate.md).
 4. Log in. There is one user name and password for all parents. Whoever has them can also press the buttons, so never type them on the kid's laptop.
 
+With HTTPS on, the foot of the page shows the **phone code**. You [compare it](certificate.md#phones-and-tablets) when you add the laptop to the app.
+
 ## Switch a routine
 
-The box near the top says what applies now: "On schedule.", or what you switched on and until when, and whether the school block is up.
+The box near the top says what applies now: "On schedule.", or what you switched on and until when, and whether the school block is up. Below that it shows [today's figures](#game-time-left).
 
 | Button | What it does | What stays as it is |
 |---|---|---|
@@ -38,6 +40,17 @@ Good to know:
 - On school-break days, sites you left open for breaks stay open during school time.
 
 If the page says "Not switched" or shows no buttons, see [Dashboard problems](troubleshoot.md#the-page-says-not-switched).
+
+## Extra time today
+
+Below the routine buttons:
+
+| Press | What it does |
+|---|---|
+| **+15**, **+30** or **+60 min games** | Asks you to confirm and adds game time. It cannot be taken back, and the buttons give at most 120 minutes a day. [More](../operate/today.md#more-game-time-today) |
+| **open until** a time, then **Keep open** | Sets the time at which the laptop closes today, later than the rules say. `00:00` is midnight. [More](../operate/today.md#one-more-hour-tonight) |
+
+After a press the page says "Given for today." and reloads once. If it was refused, it says "Not given: …" with the [reason](troubleshoot.md#the-page-says-not-switched).
 
 ## Read the day
 
@@ -69,7 +82,18 @@ If "stale", "DOWN" or "not running" stays, ask your agent, or see [Heartbeat sta
 
 ## Game time left
 
-The page does not show it. Ask your agent, or run this on the laptop, for example over SSH:
+The box on today's page shows it, with the other figures of the day:
+
+| It says | Meaning |
+|---|---|
+| "Games: … left of …" | Game time left, and today's budget. "plus …m extra given" counts what the buttons added. Only with a game budget. |
+| "Total time: … left." | Only if you set a limit on the total time per day. |
+| "Open until …" | When the laptop closes today. "(extra time)" means later than the rules say. `24:00` is midnight. |
+| "The laptop is closed now." | Outside the allowed hours. |
+
+The laptop writes these figures once a minute, and again right after extra time from a button. When they are older than three minutes, they are not shown: [Figures or game buttons are missing](troubleshoot.md#figures-or-game-buttons-are-missing).
+
+Without the dashboard, ask your agent, or run this on the laptop, for example over SSH:
 
 ```bash
 sudo timekpra --getuserinfo kid
@@ -81,11 +105,13 @@ sudo timekpra --getuserinfo kid
 
 | You want to… | Where |
 |---|---|
-| Give more time tonight | [One more hour tonight](../operate/today.md#one-more-hour-tonight) |
-| Give more game time once | [More game time today](../operate/today.md#more-game-time-today) |
+| Take back game minutes | Not possible. |
+| Give more than 120 minutes of games in a day | [More game time today](../operate/today.md#more-game-time-today), with your agent or a command |
+| Give more time when the daily total is used up | [More total time today](../operate/today.md#more-total-time-today) |
+| Get a notification when something happens | Not built, neither here nor in the app. |
 | Plan a bedtime or another routine for later today | Not possible: a button acts now. See [An earlier bedtime tonight](../operate/today.md#an-earlier-bedtime-tonight). |
 | Switch a routine for tomorrow | Not possible. The buttons are for today only. |
 | Change the timetable, holidays, allowed hours, game budgets or blocked sites | Your agent, with [these recipes](../operate/configure-from-intent.md) |
 | See screenshots | Not on the page: no address of the dashboard serves them. |
 
-Why the page stops there: [decision log](../design/decisions.md#2026-12-23--the-parent-can-act-on-today-without-an-agent).
+Why the page stops there: [the parent can act on today](../design/decisions.md#2026-12-23--the-parent-can-act-on-today-without-an-agent) and [extra time for today](../design/decisions.md#2026-12-23--extra-time-for-today-from-the-dashboard-and-the-app).

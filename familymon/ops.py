@@ -31,6 +31,7 @@ from familymon.config import (
     capture_interval_seconds,
     config_file,
     db_path,
+    limits_path,
     policy_path,
     routine_requests_dir,
     routines_path,
@@ -42,6 +43,7 @@ from familymon.policy.enforcement import (
     _DAY_NAMES,
     _UNLIMITED_SECONDS,
     KEEPS_SESSION,
+    HourWindow,
     PolicyError,
     TimekprUserSettings,
     apply_break_limits,
@@ -56,7 +58,9 @@ from familymon.policy.enforcement import (
 )
 from familymon.policy.routines import (
     BEDTIME,
+    BEDTIME_NOTICE_MINUTES,
     BREAK,
+    EXTRA_GAMES_MAX,
     LABELS,
     LOCKING,
     SCHOOL,
@@ -78,6 +82,9 @@ MANUAL_LOCKOUT = "lock"
 # Keeps the laptop from falling asleep during a break: a transient unit that
 # holds a logind sleep inhibitor and ends by itself (see `_stay_awake`).
 AWAKE_UNIT = "familymon-awake.service"
+
+# Marks the one grant of hours that the dashboard's button keeps.
+DASHBOARD_NOTE = "dashboard button"
 
 
 class OpsError(Exception):
@@ -876,7 +883,9 @@ def desired_settings(now: datetime | None = None) -> TimekprUserSettings:
     return settings
 
 
-def _settings_without_routine(now: datetime) -> TimekprUserSettings:
+def _settings_without_routine(
+    now: datetime, *, without_grant: str | None = None
+) -> TimekprUserSettings:
     from familymon.capture.games import GameLibrary
     from familymon.policy.grants import GrantStore, active_windows
 
@@ -902,7 +911,9 @@ def _settings_without_routine(now: datetime) -> TimekprUserSettings:
         )
     # One-off grants widen today's window; folding them in here is what stops
     # the hourly reconciler from reverting them.
-    windows = active_windows(GrantStore(state_dir() / "grants.json"), settings.user, now)
+    windows = active_windows(
+        GrantStore(state_dir() / "grants.json"), settings.user, now, without=without_grant
+    )
     return apply_grants(settings, windows, now.date())
 
 
@@ -1159,6 +1170,198 @@ def revoke_grants(user: str, *, transport=None, now: datetime | None = None) -> 
 
 
 # ---------------------------------------------------------------------------
+# Extra time from the dashboard and the app
+# ---------------------------------------------------------------------------
+
+
+def _refuse_while_locked(now: datetime) -> None:
+    manual = RoutineStore(routines_path()).current(now)
+    if manual is not None and manual.routine in LOCKING:
+        raise OpsError(f"{manual.label.lower()} is on; end it first")
+
+
+def extra_games(
+    minutes: int,
+    *,
+    source: str = "dashboard",
+    transport=None,
+    now: datetime | None = None,
+    tell=None,
+) -> dict[str, Any]:
+    """Add minutes to today's game time, EXTRA_GAMES_MAX a day at most.
+    `grant` has no such limit; this is what the dashboard password opens."""
+    from familymon.policy.timekpr_admin import TimekprUnclear
+
+    now = now or datetime.now()
+    user = _policy_user()
+    if not 1 <= minutes <= EXTRA_GAMES_MAX:
+        raise OpsError(f"give 1 to {EXTRA_GAMES_MAX} minutes of games")
+    if not _settings_without_routine(now).playtime_enabled:
+        raise OpsError("there is no limit on games, so there is nothing to add to")
+    store = RoutineStore(routines_path())
+    with _routines_locked():
+        given = store.extra_games(now.date())
+        if given + minutes > EXTRA_GAMES_MAX:
+            left = EXTRA_GAMES_MAX - given
+            raise OpsError(
+                f"the buttons give {EXTRA_GAMES_MAX} minutes of games a day at most, and "
+                + (f"{left} are left today" if left else "today's are used up")
+            )
+        # Counted first, and put back only when they were surely not given:
+        # the day's limit must err on the low side.
+        store.save(store.periods(), extra_games=(now.date(), given + minutes))
+        try:
+            (transport or _transport()).adjust_playtime_left(user, minutes * 60)
+        except TimekprUnclear as e:
+            raise OpsError(
+                f"it is not known whether the game time was given ({e}); look at the "
+                "game time left before you press again"
+            ) from None
+        except Exception as e:
+            store.save(store.periods(), extra_games=(now.date(), given))
+            raise OpsError(f"the game time was not given ({e})") from None
+    _audit("grant_playtime", {"user": user, "seconds": minutes * 60, "source": source})
+    (tell or _tell_child)(user, "Extra time", f"{minutes} more minutes of games today.")
+    return {"user": user, "minutes": minutes, "given_today": given + minutes}
+
+
+def _policy_hours(now: datetime) -> tuple[HourWindow, ...]:
+    """Today's hours as policy.yaml has them, without grants and routines."""
+    return build_settings(load_policy(policy_path())).allowed_hours[now.weekday()]
+
+
+def _at(minute: int) -> time:
+    return time(*divmod(minute, 60))
+
+
+def extra_until(
+    until: str,
+    *,
+    source: str = "dashboard",
+    transport=None,
+    now: datetime | None = None,
+    tell=None,
+) -> dict[str, Any]:
+    """Keep the laptop open until HH:MM today (00:00 is midnight), instead of
+    the normal closing time. A second call replaces the first, so a wrong time
+    can be put right; the normal closing time ends the extension. Never closes
+    earlier than the rules do: that is what bedtime is for."""
+    from familymon.policy.grants import Grant, GrantStore
+    from familymon.policy.today import clock, minutes_open, open_until
+
+    now = now or datetime.now()
+    user = _policy_user()
+    at = _hhmm(until, "until")
+    end = at.hour * 60 + at.minute or 1440
+    minute = now.hour * 60 + now.minute
+    store = GrantStore(state_dir() / "grants.json")
+    with _routines_locked():
+        _refuse_while_locked(now)
+        rules = _settings_without_routine(now, without_grant=DASHBOARD_NOTE)
+        hours = rules.allowed_hours[now.weekday()]
+        opens = min(minutes_open(_policy_hours(now)), default=0)
+        # The stretch this is about: the one that holds the current minute, or,
+        # before the laptop opens in the morning, the day's. The night stays
+        # closed then, unless it is open now and the new end lies in it.
+        with_it = _settings_without_routine(now).allowed_hours[now.weekday()]
+        open_now = open_until(with_it, _at(minute))
+        ahead = minute < opens and not (open_now and end <= opens)
+        since = opens if ahead else minute
+        # When it closes without this; 0 when it has closed already.
+        normal = open_until(hours, _at(since)) or 0
+        if end <= minute:
+            raise OpsError(f"until {clock(end)} is already past (now {now:%H:%M})")
+        if end < normal:
+            raise OpsError(
+                f"without extra time from the buttons the laptop is open until {clock(normal)}; "
+                "to close it earlier, use bedtime"
+            )
+        if end <= minute + BEDTIME_NOTICE_MINUTES:
+            raise OpsError(
+                "that is only a moment away; give a later time, or use bedtime to close now"
+            )
+        row = None
+        if end > normal:
+            # From now on, so that shorter hours in the policy later today
+            # leave no hole before it.
+            row = Grant(
+                user=user,
+                day=now.date().isoformat(),
+                start=clock(normal if ahead else minute),
+                end=clock(end - 1),
+                created_at=now.isoformat(timespec="seconds"),
+                note=DASHBOARD_NOTE,
+            )
+        kpr = transport if transport is not None else _transport()
+        before = store.replace_noted(user, DASHBOARD_NOTE, row)
+        try:
+            done = _converge_lock(user, now, kpr, strict=True, action="change the closing time")
+        except OpsError:  # refused before anything was changed
+            store.restore(before)
+            raise
+        except Exception as e:
+            why = str(e) or type(e).__name__
+            # timekpr may have taken it all the same, so look.
+            wanted = desired_settings(now).allowed_hours[now.weekday()]
+            store.restore(before)
+            try:
+                live = kpr.get_live_state(user).allowed_hours[now.weekday()]
+            except Exception:
+                raise OpsError(
+                    f"timekpr does not answer ({why}); look at the closing time before you "
+                    "press again"
+                ) from None
+            if minutes_open(live) != minutes_open(wanted):
+                raise OpsError(
+                    f"timekpr did not take the change, the closing time stays: {why}"
+                ) from None
+            store.replace_noted(user, DASHBOARD_NOTE, row)
+            done = {"timekpr_changes": [], "deferred": False}
+        # Not always `end`: hours from the command line can follow on it.
+        now_open = desired_settings(now).allowed_hours[now.weekday()]
+        closes = clock(open_until(now_open, _at(since)) or end)
+    _audit(
+        "grant_hours",
+        {"user": user, "day": now.date().isoformat(), "end": closes, "source": source},
+    )
+    (tell or _tell_child)(user, "Closing time", f"The laptop is open until {closes} today.")
+    was = clock(normal) if normal else None
+    return {"user": user, "open_until": closes, "normal": was, "hours": done}
+
+
+def publish_limits(*, transport=None, now: datetime | None = None) -> dict[str, Any]:
+    """Write today's figures where the dashboard can read them."""
+    from familymon.policy import today
+    from familymon.policy.grants import GrantStore
+
+    user = _policy_user()
+    now = now or datetime.now()
+    info = (transport or _transport()).get_today(user, now.weekday())
+    ends = [
+        int(g.end[:2]) * 60 + int(g.end[3:5]) + 1
+        for g in GrantStore(state_dir() / "grants.json")._load()
+        if g.user == user and g.is_active(now)
+    ]
+    # Hours given inside the normal ones extend nothing.
+    rules = _policy_hours(now)
+    extended = max(ends, default=0)
+    later = extended > today.closing_minute(rules)
+    doc = today.document(info, now, today.clock(extended) if later else None)
+    today.write(limits_path(), doc)
+    return doc
+
+
+def publish_limits_quietly(*, transport=None, now: datetime | None = None) -> None:
+    """The same for callers whose own work is done and must not fail."""
+    if transport is None and not _production():
+        return
+    try:
+        publish_limits(transport=transport, now=now)
+    except Exception as e:  # the dashboard then says that it does not know
+        log.warning("today's limits not published: %s: %s", type(e).__name__, e)
+
+
+# ---------------------------------------------------------------------------
 # Routines switched on by hand
 # ---------------------------------------------------------------------------
 
@@ -1176,9 +1379,11 @@ def _converge_lock(
     *,
     strict: bool,
     notice_until: datetime | None = None,
+    action: str | None = None,
 ) -> dict[str, Any]:
     """Bring today's allowed hours and the lockout, and nothing else, in line
-    with the routine just stored. Other pending policy changes stay pending.
+    with the routine just stored, or with a new closing time (`action` names it
+    in a refusal). Other pending policy changes stay pending.
 
     Never cuts a live session: a lock leaves its notice inside the window.
     Should the current minute be excluded all the same, `strict` raises and
@@ -1188,7 +1393,8 @@ def _converge_lock(
     idx = now.weekday()
     mine = {f"allowed_hours[{_DAY_NAMES[idx]}]", "lockout"}
     manual = RoutineStore(routines_path()).current(now)
-    action = f"start {manual.label.lower()}" if manual is not None else "switch"
+    if action is None:
+        action = f"start {manual.label.lower()}" if manual is not None else "switch"
     changes = [c for c in plan_changes(desired, live) if c.setting in mine]
     allowed = any(w.covers(now.time()) for w in desired.allowed_hours[idx])
     was_allowed = any(w.covers(now.time()) for w in live.allowed_hours[idx])
@@ -1582,7 +1788,13 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
             error = req
         else:
             try:
-                if req.action == "stop":
+                if req.action == "extra":
+                    how = {"transport": transport, "now": now, "tell": later}
+                    if req.games is not None:
+                        extra_games(req.games, **how)
+                    else:
+                        extra_until(req.until or "", **how)
+                elif req.action == "stop":
                     routine_stop(
                         only=req.routine,
                         source="dashboard",
@@ -1604,8 +1816,11 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
             except Exception as e:  # the page must not wait for an answer that never comes
                 log.exception("routine request %s failed", rid)
                 error = f"internal error ({type(e).__name__}), see the journal"
+        if error is None:  # before the answer: the page reads them right after it
+            publish_limits_quietly(transport=transport, now=now)
         result = {
             "id": rid,
+            "action": req.action if isinstance(req, Request) else None,
             "ok": error is None,
             "error": error,
             "at": (now or datetime.now()).isoformat(timespec="seconds"),

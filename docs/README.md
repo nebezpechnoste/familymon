@@ -18,7 +18,9 @@ You can do everything here yourself, or say it to your AI agent in your own word
 - [Turn on HTTPS](dashboard/setup.md#recommended-setup-home-network-port-443-https) - so that the password is encrypted on its way
 - [Put the dashboard on port 443](dashboard/setup.md#recommended-setup-home-network-port-443-https) - on a high port such as 8765 there are no buttons
 - [Stop the browser's certificate warning](dashboard/certificate.md) - "Your connection is not private": trust the certificate in Chrome, Brave or Firefox
-- [Deal with the certificate warning on a phone or tablet](dashboard/certificate.md#phones-and-tablets) - what is possible there and what is not
+- [Use the app on an Android phone](../android/README.md) - several laptops in one place, at home, with no certificate warning
+- [Add a laptop to the app: compare the phone code](dashboard/certificate.md#phones-and-tablets)
+- [Deal with the certificate warning in a browser on a phone or tablet](dashboard/certificate.md#phones-and-tablets) - what is possible there and what is not
 - [Change the dashboard password](dashboard/setup.md#change-the-password) - also when the child may know it
 - [See what happened today or on another day](dashboard/README.md#read-the-day) - time by category, conflicts, timeline
 - [Know if it is recording right now](dashboard/README.md#is-it-recording) - "OK", "stale", "DOWN", "Not logged in", and what a red line or box means
@@ -27,12 +29,12 @@ You can do everything here yourself, or say it to your AI agent in your own word
 
 - [Start school time right now](dashboard/README.md#switch-a-routine) - with a button; [or without the dashboard](operate/today.md#school-time-free-time-or-bedtime-now)
 - [Let the child play, there are no lessons today](dashboard/README.md#switch-a-routine) - the "Free time" button; it adds no game time
-- [Give one more hour tonight](operate/today.md#one-more-hour-tonight) - a later bedtime, for today only
-- [Give 20 more minutes of games](operate/today.md#more-game-time-today) - for today only
+- [Give one more hour tonight](operate/today.md#one-more-hour-tonight) - the "Keep open" button: a later closing time, for today only
+- [Give more minutes of games](operate/today.md#more-game-time-today) - with a button, for today only
 - [Give more time when the daily limit is used up](operate/today.md#more-total-time-today) - for today only
 - [Have the child take a break from the screen](operate/today.md#a-break-from-the-screen) - half an hour or until a time you choose, with a button
 - [Send the child to bed earlier tonight](operate/today.md#an-earlier-bedtime-tonight) - what to do at bedtime, and what to do when you decide in the afternoon
-- [See how much game time is left](dashboard/README.md#game-time-left) - it is not on the dashboard
+- [See how much game time is left](dashboard/README.md#game-time-left) - on the dashboard, with the total time and the closing time
 - [Know what cannot be changed for one day](operate/today.md#what-cannot-be-changed-for-one-day)
 
 ### Rules
@@ -57,7 +59,7 @@ You can do everything here yourself, or say it to your AI agent in your own word
 - [The browser says the connection is not private](dashboard/troubleshoot.md#the-browser-says-the-connection-is-not-private)
 - [The password is refused](dashboard/troubleshoot.md#the-password-is-refused), or there were [too many wrong passwords](dashboard/troubleshoot.md#too-many-wrong-passwords)
 - [The dashboard has no buttons](dashboard/troubleshoot.md#there-are-no-buttons)
-- [A button did nothing](dashboard/troubleshoot.md#the-laptop-did-not-pick-the-request-up), [the page says "Not switched"](dashboard/troubleshoot.md#the-page-says-not-switched), or [the page shows an old state](dashboard/troubleshoot.md#the-page-shows-an-old-state)
+- [A button did nothing](dashboard/troubleshoot.md#the-laptop-did-not-pick-the-request-up), [the page says "Not switched" or "Not given"](dashboard/troubleshoot.md#the-page-says-not-switched), or [the page shows an old state](dashboard/troubleshoot.md#the-page-shows-an-old-state)
 - [The child was locked or logged out, and I want to know why](operate/troubleshoot.md#the-kid-was-locked-or-logged-out)
 - [Games are played but the game time does not go down](operate/troubleshoot.md#game-time-is-not-counted)
 - [Something else is wrong](operate/troubleshoot.md) - all symptoms, written for the agent
@@ -80,6 +82,7 @@ Start with [AGENTS.md](../AGENTS.md): it has the rules that are never optional.
 
 - [Turn the parent's wish into configuration](operate/configure-from-intent.md) - questions to ask, which key to change, recipes
 - [Change something for today only](operate/today.md) - grants and routines
+- [Read the dashboard from a program](reference/dashboard-api.md) - the API that the app uses
 - [Set up HTTPS, the port or the password of the dashboard](dashboard/setup.md), or [stop the certificate warning](dashboard/certificate.md)
 - [Install](operate/install.md), and [connect over MCP](reference/mcp.md)
 - [Verify a change and read the health report](operate/verify-and-health.md)
@@ -91,6 +94,8 @@ Start with [AGENTS.md](../AGENTS.md): it has the rules that are never optional.
 
 - [How the parts fit together](concepts.md) - read this first
 - [Code layout and data flow](develop/architecture.md)
+- [The dashboard's API](reference/dashboard-api.md) - the contract with the app
+- [Build the Android app](../android/README.md)
 - [Add a category](develop/architecture.md#add-a-category)
 - [Why the child can't switch it off](develop/tamper-resistance.md) - read it before you touch capture, units, state or permissions
 - [Run the tests](develop/testing-and-shipping.md#running-tests)

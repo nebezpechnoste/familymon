@@ -1,6 +1,7 @@
-# Validate and carry out the dashboard's routine requests. Root: switching a
-# routine writes root-only state and may narrow timekpr's hours. A request can
-# only name one of the four routines and an end time (policy/routines.py).
+# Validate and carry out the dashboard's requests. Root: switching a routine
+# writes root-only state and may narrow timekpr's hours. A request can only
+# name one of the four routines and an end time, or give extra time for today:
+# minutes of games or a later closing time (policy/routines.py).
 # Every file is consumed, valid or not, so the path unit cannot loop; several
 # clicks in a row must not trip the start limit and disable it.
 [Unit]
@@ -9,4 +10,6 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+# Longer than timekpra may take. A hanging one must not block every later press.
+TimeoutStartSec=120
 ExecStart=/usr/bin/familymonctl routine apply-requests

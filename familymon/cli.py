@@ -170,7 +170,7 @@ def dashboard_cmd(bind: str | None, port: int | None) -> None:
     if secure and cert is None:
         # Never falls back to clear text: the parent asked for TLS.
         raise click.ClickException("no certificate: run 'familymonctl dashboard-cert' as root")
-    app = create_app()
+    app = create_app(phone_code=cert.phone_code if cert else None)
     host = bind or os.environ.get("FAMILYMON_DASH_BIND", "127.0.0.1")
     actual_port = port or int(os.environ.get("FAMILYMON_DASH_PORT", "8765"))
     scheme = "https" if cert else "http"
@@ -200,10 +200,13 @@ def _dash_tls() -> bool:
 
 @main.command("dashboard-cert")
 @click.option("--renew", is_flag=True, help="Make a new one even if the current one is good.")
+@click.option("--new-key", is_flag=True, help="Renew with a new key: phones must pair again.")
 @click.option("--if-enabled", is_flag=True, help="Do nothing unless FAMILYMON_DASH_TLS is on.")
-def dashboard_cert_cmd(renew: bool, if_enabled: bool) -> None:
+def dashboard_cert_cmd(renew: bool, new_key: bool, if_enabled: bool) -> None:
     """Make the dashboard's self-signed certificate if needed and print its
-    fingerprint, to compare with what the browser shows the first time."""
+    fingerprint, to compare with what the browser shows the first time, and the
+    phone code, to compare with what the app shows. A renewal keeps the key,
+    and with it the phone code."""
     from familymon.dashboard import tls
 
     if if_enabled and not _dash_tls():
@@ -213,12 +216,15 @@ def dashboard_cert_cmd(renew: bool, if_enabled: bool) -> None:
             before = tls.read(tls.config_dir())
         except tls.TlsError:  # damaged: --renew must still replace it
             before = None
-        c = tls.ensure(tls.config_dir(), renew=renew)
+        c = tls.ensure(tls.config_dir(), renew=renew, new_key=new_key)
     except (tls.TlsError, OSError) as e:
         raise click.ClickException(str(e)) from None
     click.echo(f"certificate:         {c.cert}")
     click.echo(f"SHA-256 fingerprint: {c.fingerprint}")
+    click.echo(f"phone code:          {c.phone_code}")
     click.echo(f"valid until:         {c.expires}")
+    if before is not None and before.key_sha256 != c.key_sha256:
+        click.echo("The key is new too: phones with the app must be paired again.")
     if before is not None and before.fingerprint != c.fingerprint:
         click.echo(
             "This is a new certificate. A dashboard that is already running shows the old one "
@@ -1163,6 +1169,12 @@ def _look_after_break() -> None:
         click.echo(f"break: {c['setting']}: {c['live']} -> {c['desired']}")
 
 
+def _publish_limits() -> None:
+    from familymon.ops import publish_limits_quietly
+
+    publish_limits_quietly()
+
+
 @enforce_grp.command("web-block")
 @click.option("--dry-run", is_flag=True, help="Show the desired Chrome policy; write nothing.")
 @click.option(
@@ -1213,6 +1225,8 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         raise click.ClickException(f"no policy at {policy_path()}")
     if not dry_run and not schedule_file:
         _look_after_break()
+        # However this ends, after the block: timekpr may be slow to answer.
+        click.get_current_context().call_on_close(_publish_limits)
     policy = load_policy(policy_path())
     user = policy.get("user")
     if not isinstance(user, str):

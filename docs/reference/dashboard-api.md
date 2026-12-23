@@ -1,0 +1,95 @@
+# Dashboard API
+
+What the [Android app](../../android/README.md) uses, and any other client of your own can. Each laptop serves it on its [dashboard](../dashboard/README.md) address, for example `https://192.0.2.10/`. There is no central server: a client for two laptops talks to two dashboards, each with its own address, password and key.
+
+## Connect
+
+- **Login:** HTTP Basic, on every request. A wrong password gets 401. Ten wrong ones from one address within 15 minutes get 429 for that address, so a client must stop at the first 401 and ask for the password again.
+- **Certificate:** self-signed. Do not switch the check off, and do not check the name: the address can change. Compare the **phone code** instead, before the password is sent.
+- **Phone code:** the first 20 hex digits of the SHA-256 of the certificate's public key (the DER `SubjectPublicKeyInfo`), as `3F2A 91C4 07BE 55D0 A1E9`. `sudo familymonctl dashboard-cert` prints it, and so does the foot of the dashboard page. It stays the same when the certificate is renewed, and changes with `dashboard-cert --new-key`. A client should store and compare the whole SHA-256.
+- **Times** are the laptop's local time without a zone, except `now`, which carries its offset.
+- A client must ignore fields it does not know. `api` goes up when a field changes its meaning or goes away.
+
+## GET /api/state
+
+What holds now, and today's totals. Contains no app names and no window titles.
+
+```json
+{
+  "api": 1,
+  "now": "2027-01-11T16:20:05+01:00",
+  "date": "2027-01-11",
+  "routine": {
+    "active": "break",
+    "label": "Break",
+    "start": "2027-01-11T16:23:00",
+    "end": "2027-01-11T16:53:00",
+    "rest_of_day": false,
+    "pending": true,
+    "then": {"active": "free", "label": "Free time", "end": "2027-01-12T00:00:00", "rest_of_day": true}
+  },
+  "block": {"up": true, "subject": "Physics", "until": "16:40"},
+  "limits": {
+    "at": "2027-01-11T16:20:01",
+    "games_left_seconds": 1500,
+    "games_limit_seconds": 5400,
+    "time_left_seconds": null,
+    "open_now": true,
+    "open_until": "21:00"
+  },
+  "extra": {"games_minutes_given": 30, "games_minutes_max": 120, "open_until": null},
+  "control": {"enabled": true, "why_not": null, "break_minutes": 30},
+  "last_request": {"id": "9f1c…", "action": "extra", "ok": true, "error": null, "at": "2027-01-11T16:20:04"},
+  "heartbeat": {"status": "ok", "session": "active", "age_seconds": 12.0, "last_capture_at": "2027-01-11T16:19:53", "checked_at": "2027-01-11T16:20:00"},
+  "capture_problems": {"capture_failed": 0, "capture_tamper": 0},
+  "seconds_per_category": {"homework": 5400.0, "games": 3900.0},
+  "conflicts": [{"start": "2027-01-11T10:05:00", "end": "2027-01-11T10:12:00", "duration_seconds": 420.0, "category": "video", "subject": "Maths"}],
+  "school_break": null
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `routine` | The routine switched on by hand, or `null` when the schedule applies. `active` is `school`, `free`, `bedtime` or `break`. `pending`: a bedtime or a break whose notice is still running; the laptop locks at `start`. `then`: what goes on after a break, or `null` |
+| `block` | The lesson block as Chrome has it. It follows a press by a few seconds. `until` is a time today as `HH:MM`, `23:59` for the rest of the day. `subject` and `until` can be `null` while it is up |
+| `limits` | What timekpr-next said at `at`, once a minute. The whole object is `null` when that is unknown or older than three minutes. Single values are `null` when there is no such limit: `games_left_seconds` and `games_limit_seconds` without a game budget, `time_left_seconds` without a daily limit. `open_until` is when the laptop closes, `"24:00"` for midnight, and `null` when it is closed now (`open_now` is false) |
+| `extra` | `games_minutes_given` counts the game minutes given today with the buttons; `games_minutes_max` is the most they give in a day. `open_until` is the end of today's extra hours, from a button, the command line or an agent; `null` when they do not go past the normal closing time, or when `limits` is `null` |
+| `control` | Whether this client may press buttons, and if not, a sentence that says why |
+| `last_request` | How the last press went, or `null`. `id` is that of the press, as its answer gave it. `action` is `start`, `stop` or `extra`, or `null` for a request that could not be read |
+| `heartbeat.status` | `ok`, `stale`, `dead`, `never`, `idle` (nobody logged in) or `watcher_down`; see [Is it recording?](../dashboard/README.md#is-it-recording). `session`, `age_seconds` and `last_capture_at` can be `null` |
+| `seconds_per_category`, `conflicts`, `capture_problems`, `school_break` | Today, as on the page |
+
+## GET /api/day
+
+`?day=YYYY-MM-DD`, today without it. The timeline of that day: `date`, `blocks`, `seconds_per_category`, `total_captures`, `conflicts`, `personal_time_spans`, `school_break`, `routines`, `heartbeat` and `capture_problems`. An entry of `conflicts` has `start`, `end`, `duration_seconds`, `category`, `conflict_subject` (here not `subject`) and `detail` (a streaming service, or `null`). A block has `start`, `end`, `duration_seconds`, `category`, `also` (a list of categories), `wm_class` and `title` (both can be `null`; hidden during [personal time](../operate/configure-from-intent.md#private-evening-time)), `skipped_reason`, `personal_time` and `conflict_subject` (missing or `null` without a conflict).
+
+Titles come from the child's screen. Show them as plain text, never as a link or as markup.
+
+## POST /routine and POST /extra
+
+The buttons. The body is a form (`application/x-www-form-urlencoded`).
+
+| Route | Field | Value |
+|---|---|---|
+| `/routine` | `routine` | `school`, `free`, `bedtime`, `break`, `end-break` or `schedule` (back to the schedule) |
+| | `until` | optional, `HH:MM` later today. Without it: the rest of the day, for a break 30 minutes. `00:00` is refused |
+| `/extra` | `games` | minutes of games to add, 1 to 120. **Cannot be taken back** |
+| | `until` | the new closing time for today, `HH:MM`, `00:00` for midnight (not `24:00`, which is how the answers write it) |
+
+`/extra` takes one of the two fields. What is refused, such as a closing time earlier than the rules or more than the day's game minutes: [extra time](../operate/today.md#one-more-hour-tonight) and [game time](../operate/today.md#more-game-time-today).
+
+- Send `Origin: https://<host>`, with exactly the value of `Host`: without `:443`, with any other port. Without it, or with `http://` on an HTTPS dashboard, the answer is 403.
+- With `Accept: application/json` the answer is `{"id": "9f1c…", "outcome": "ok", "error": null}`. Other clients get the redirect that the page uses.
+- The answer can take 12 seconds. Use a read timeout of 20.
+- **Never repeat a press by yourself**, also not after a timeout. Read `/api/state` and let the parent decide.
+
+| `outcome` | Meaning |
+|---|---|
+| `ok` | Done. The lesson block follows within a few seconds |
+| `refused` | Not done; `error` says why, in a sentence for the parent |
+| `timeout` | The laptop did not pick it up, and it will not happen |
+| `pending` | Picked up, not finished. The result comes in `last_request`: only when its `id` is the one of this answer. Until then it is about an earlier press |
+
+A time that is no time is `refused` too. Other answers: 400 for an unknown routine, for `games` out of range and for none or both of the fields of `/extra`, 403 when this client may not press (the laptop itself, a port from 1024 up, a missing `Origin`), 503 when the install takes no requests. The reason is in `detail`.
+
+What the buttons can do, and who may press them: [tamper resistance](../develop/tamper-resistance.md#who-may-press).

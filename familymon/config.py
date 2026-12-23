@@ -43,6 +43,11 @@ def routine_requests_dir() -> Path:
     return state_dir() / "requests"
 
 
+def limits_path() -> Path:
+    """Today's limits as timekpr has them, for the dashboard (policy/today.py)."""
+    return state_dir() / "limits.json"
+
+
 def policy_path() -> Path:
     """Parent-editable enforcement policy driving timekpr-next."""
     return state_dir() / "policy.yaml"

@@ -46,6 +46,9 @@
              padding: 0.6rem 0.9rem; margin-bottom: 0.8rem; }
   .routine .state { margin-bottom: 0.5rem; }
   .routine form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .routine .extra { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center;
+                    margin-top: 0.6rem; }
+  .routine .extra span { color: var(--muted); font-size: 0.85rem; }
   .routine button { font: inherit; padding: 0.45rem 0.9rem; border-radius: 6px;
                     border: 1px solid #ccc; background: #f4f4f4; cursor: pointer; }
   .routine button.on { background: #1a3d7a; border-color: #1a3d7a; color: #fff; }
@@ -143,8 +146,15 @@
     {% if routine.manual %}<strong>{{ routine.manual }}</strong>, switched on by hand.{% if routine.then %} Then on with {{ routine.then }}.{% endif %}
     {% else %}<strong>On schedule.</strong>
     {% endif %}
-    {% if routine.blocked %}School block is up{% if routine.subject %}: {{ routine.subject }}{% endif %}{% if routine.until %} (until {{ routine.until }}){% endif %}.
+    {% if routine.block.up %}School block is up{% if routine.block.subject %}: {{ routine.block.subject }}{% endif %}{% if routine.block.until %} (until {{ routine.block.until }}){% endif %}.
     {% else %}No school block right now.{% endif %}
+    {% if routine.limits %}
+    <div>
+      {% if routine.limits.games_limit_seconds is not none %}Games: {{ routine.limits.games_left_seconds|fmt_duration }} left of {{ routine.limits.games_limit_seconds|fmt_duration }}{% if routine.extra.games_minutes_given %}, plus {{ routine.extra.games_minutes_given }}m extra given{% endif %}.{% endif %}
+      {% if routine.limits.time_left_seconds is not none %}Total time: {{ routine.limits.time_left_seconds|fmt_duration }} left.{% endif %}
+      {% if routine.limits.open_now %}Open until {{ routine.limits.open_until }}{% if routine.extra.open_until == routine.limits.open_until %} (extra time){% endif %}.{% else %}The laptop is closed now.{% endif %}
+    </div>
+    {% endif %}
   </div>
   {% if routine.enabled %}
   <form method="post" action="/routine">
@@ -161,6 +171,21 @@
     {% endif %}
     <label>until <input type="time" name="until" onkeydown="if (event.key === 'Enter') event.preventDefault()"> (empty: rest of the day, a break {{ routine.break_minutes }} minutes)</label>
   </form>
+  <div class="extra">
+    <span>Extra time today:</span>
+    {% if routine.games_choices %}
+    <form method="post" action="/extra">
+      {% for m in routine.games_choices %}
+      <button name="games" value="{{ m }}"
+              onclick="return confirm('Give {{ m }} more minutes of games today? They cannot be taken back.')">+{{ m }} min games</button>
+      {% endfor %}
+    </form>
+    {% endif %}
+    <form method="post" action="/extra">
+      <label>open until <input type="time" name="until" required></label>
+      <button>Keep open</button>
+    </form>
+  </div>
   {% endif %}
   {% if routine.why_not %}<div class="note">{{ routine.why_not }}</div>{% endif %}
   {% if routine.notice %}<div class="note">{{ routine.notice }}</div>{% endif %}
@@ -237,6 +262,10 @@
 </table>
 {% else %}
   <div class="empty">No timeline entries for {{ target_date }}.</div>
+{% endif %}
+
+{% if phone_code %}
+<p class="totals">Phone code: {{ phone_code }}. Compare it when you add this laptop to the app.</p>
 {% endif %}
 
 </body>

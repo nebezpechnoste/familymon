@@ -13,13 +13,20 @@ D-Bus shapes to `LiveState` and executes `Change` lists.
 """
 
 import asyncio
+import configparser
+import contextlib
+import fcntl
 import logging
 import subprocess
+from datetime import date
+from pathlib import Path
 
 from dbus_next import BusType, Variant
 from dbus_next.aio import MessageBus
 
+from familymon.config import state_dir
 from familymon.policy.enforcement import Change, HourWindow, LiveState, PlayTimeActivity
+from familymon.policy.today import TodayInfo
 
 logger = logging.getLogger(__name__)
 
@@ -27,11 +34,20 @@ _BUS_NAME = "com.timekpr.server"
 _OBJ_PATH = "/com/timekpr/server"
 _USER_ADMIN_IFACE = "com.timekpr.server.user.admin"
 
+# timekpr's own files, for what its answers do not tell. Read only.
+_FILES = Path("/var/lib/timekpr")
+# A daemon that is on the bus but does not answer must not hold up the caller.
+_ANSWER_SECONDS = 5
+
 _ALL_DAYS = ("1", "2", "3", "4", "5", "6", "7")
 
 
 class TimekprError(RuntimeError):
     pass
+
+
+class TimekprUnclear(TimekprError):
+    """No answer in time: the change may or may not have been made."""
 
 
 def _unwrap(value):
@@ -47,18 +63,120 @@ def _unwrap(value):
             return value
 
 
-async def _fetch_user_info(user: str) -> dict:
+async def _fetch_user_info(user: str, *levels: str) -> dict:
+    """timekpr's own names for the levels: "F" is the whole configuration,
+    "S" the saved counters of today, "R" what it holds in memory (nothing for
+    somebody who is not logged in)."""
+    async with asyncio.timeout(_ANSWER_SECONDS):
+        return await _ask_user_info(user, levels or ("F",))
+
+
+async def _ask_user_info(user: str, levels: tuple[str, ...]) -> dict:
     bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
     try:
         introspection = await bus.introspect(_BUS_NAME, _OBJ_PATH)
         obj = bus.get_proxy_object(_BUS_NAME, _OBJ_PATH, introspection)
         iface = obj.get_interface(_USER_ADMIN_IFACE)
-        result, message, config = await iface.call_get_user_information(user, "F")
-        if result != 0:
-            raise TimekprError(f"getUserInformation({user!r}) failed: {message}")
-        return {k: _unwrap(v) for k, v in config.items()}
+        out: dict = {}
+        for level in levels:
+            result, message, config = await iface.call_get_user_information(user, level)
+            if result != 0:
+                raise TimekprError(f"getUserInformation({user!r}) failed: {message}")
+            out |= {k: _unwrap(v) for k, v in config.items()}
+        return out
     finally:
         bus.disconnect()
+
+
+def _section(path: Path, name: str) -> dict[str, str]:
+    """One section of a timekpr file; empty when there is none to read."""
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        parser.read_string(path.read_text())
+        return dict(parser[name])
+    except OSError, ValueError, KeyError, configparser.Error:
+        return {}
+
+
+def _last_checked(user: str) -> str:
+    """The date in the user's counter file, or "" when there is none."""
+    return _section(_FILES / "work" / f"{user}.time", user).get("last_checked", "")[:10]
+
+
+@contextlib.contextmanager
+def _day_file():
+    """One process at a time, or a slower one would reset the game time after
+    another had given some. Holds "USER DATE" of the last day begun."""
+    path = state_dir() / ".timekpr-day"
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with path.open("a+") as f:
+        path.chmod(0o600)
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        yield f
+
+
+def _begin_day(user: str, *, counters: bool = True) -> None:
+    """Give somebody who has not logged in today a full game budget, as their
+    login would. `counters`: the caller reads or changes today's counters.
+
+    timekpr 0.5.11 starts a new day at login, by the date in the user's
+    counter file. Asking it ("F" or "S") about a user who is not logged in
+    writes today's date there and resets the total time, but not the game time
+    (calculateAdjustedDatesForUserControl). The login then sees no new day and
+    goes on with yesterday's game time. Minutes given before the login are lost
+    the other way round: the login resets them.
+
+    So before the first question or change of a day: reset the game time, then
+    ask, which writes the date. Broken off in between, nothing is wrong yet."""
+    today = date.today().isoformat()
+    if not (last := _last_checked(user)) or last >= today:
+        return
+    with _day_file() as f:
+        if _last_checked(user) >= today:
+            return  # another process was faster
+        if asyncio.run(_fetch_user_info(user, "R")):
+            # Logged in: timekpr begins the day by itself, but writes it down
+            # up to half a minute later and until then drops any change.
+            if counters:
+                raise TimekprError("timekpr is still beginning the day; try again in half a minute")
+            return
+        done = f"{user} {today}"
+        if f.read() == done:
+            # timekpr lives in another time zone, see below. Once is enough:
+            # a second reset would give back what was played today.
+            return
+        config = _section(_FILES / "config" / f"timekpr.{user}.conf", f"{user}.PLAYTIME")
+        limits = config.get("playtime_limits_per_weekdays", "").split(";")
+        limit = limits[date.today().weekday()].strip() if len(limits) == 7 else ""
+        if limit.isdigit():  # also while PlayTime is off: it may come on later today
+            _timekpra("begin the day", ["--setplaytimeleft", user, "=", limit])
+        elif config.get("playtime_enabled") == "True":
+            logger.warning("no game limit for %s in %s: day not begun", user, _FILES)
+            return
+        asyncio.run(_fetch_user_info(user, "S"))
+        f.truncate(0)
+        f.write(done)
+    if _last_checked(user) < today:
+        logger.warning("timekpr has another date than %s; restart timekpr.service", today)
+
+
+def _timekpra(what: str, args: list[str]) -> None:
+    argv = ["timekpra", *args]
+    logger.info("%s: %s", what, " ".join(argv))
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise TimekprUnclear(f"timekpra gave no answer ({what})") from None
+    # timekpra exits 0 even for some errors; it prints failures to
+    # stdout/stderr. Trust the exit code first, then scan output.
+    output = (proc.stdout + proc.stderr).lower()
+    if "noreply" in output or "did not receive a reply" in output:
+        raise TimekprUnclear(f"timekpr gave no answer ({what})")
+    if proc.returncode != 0 or "unexpected error" in output:
+        raise TimekprError(
+            f"timekpra failed ({what}, rc={proc.returncode}): {proc.stdout} {proc.stderr}"
+        )
 
 
 def _normalize_day_aligned(
@@ -126,6 +244,7 @@ class LiveTimekpr:
     """The real transport. Everything here talks to the local system."""
 
     def get_live_state(self, user: str) -> LiveState:
+        _begin_day(user, counters=False)
         config = asyncio.run(_fetch_user_info(user))
 
         allowed_days, daily_limits = _normalize_day_aligned(
@@ -150,6 +269,29 @@ class LiveTimekpr:
             active_session_count=_count_user_sessions(user),
         )
 
+    def get_today(self, user: str, weekday: int) -> TodayInfo:
+        """Today's hours, limits and what is left of them."""
+        _begin_day(user)
+        config = asyncio.run(_fetch_user_info(user, "F", "S"))
+        _, limits = _normalize_day_aligned(
+            config.get("ALLOWED_WEEKDAYS") or [],
+            config.get("LIMITS_PER_WEEKDAYS") or [],
+            "daily limits",
+        )
+        _, games = _normalize_day_aligned(
+            config.get("PLAYTIME_ALLOWED_WEEKDAYS") or [],
+            config.get("PLAYTIME_LIMITS_PER_WEEKDAYS") or [],
+            "PlayTime limits",
+        )
+        return TodayInfo(
+            hours=_normalize_hours(config)[weekday],
+            daily_limit=limits[weekday],
+            time_left=int(config["TIME_LEFT_DAY"]),
+            games_enabled=bool(config.get("PLAYTIME_ENABLED", False)),
+            games_limit=games[weekday],
+            games_left=int(config["PLAYTIME_LEFT_DAY"]),
+        )
+
     def adjust_playtime_left(self, user: str, delta_seconds: int) -> None:
         """`timekpra --setplaytimeleft USER +/- N` — the realtime lever used by
         the browser-game charge-back. Negative delta deducts."""
@@ -163,29 +305,12 @@ class LiveTimekpr:
     def _adjust(self, option: str, what: str, user: str, delta_seconds: int) -> None:
         if delta_seconds == 0:
             return
+        _begin_day(user)
         sign = "-" if delta_seconds < 0 else "+"
-        argv = ["timekpra", option, user, sign, str(abs(int(delta_seconds)))]
-        logger.info("adjusting %s left: %s", what, " ".join(argv))
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=30)
-        output = (proc.stdout + proc.stderr).lower()
-        if proc.returncode != 0 or "unexpected error" in output:
-            raise TimekprError(
-                f"timekpra failed adjusting {what} (rc={proc.returncode}): "
-                f"{proc.stdout} {proc.stderr}"
-            )
+        _timekpra(f"adjust {what} left", [option, user, sign, str(abs(int(delta_seconds)))])
 
     def apply(self, changes: list[Change]) -> None:
         """Execute changes in order; abort on the first failure (the order is
         chosen so an interrupted apply leaves the least dangerous state)."""
         for change in changes:
-            argv = ["timekpra", *change.cli_args]
-            logger.info("applying %s: %s", change.setting, " ".join(argv))
-            proc = subprocess.run(argv, capture_output=True, text=True, timeout=30)
-            # timekpra exits 0 even for some errors; it prints failures to
-            # stdout/stderr. Trust the exit code first, then scan output.
-            output = (proc.stdout + proc.stderr).lower()
-            if proc.returncode != 0 or "unexpected error" in output:
-                raise TimekprError(
-                    f"timekpra failed on {change.setting} "
-                    f"(rc={proc.returncode}): {proc.stdout} {proc.stderr}"
-                )
+            _timekpra(f"apply {change.setting}", list(change.cli_args))

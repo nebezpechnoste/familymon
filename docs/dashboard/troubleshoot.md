@@ -10,7 +10,8 @@ Find what you see. Commands run on the kid's laptop, for example over SSH; only 
 | "Too many wrong passwords from this address" | [Too many wrong passwords](#too-many-wrong-passwords) |
 | The page, but no buttons | [There are no buttons](#there-are-no-buttons) |
 | "The laptop did not pick the request up", "still working on it" | [The laptop did not pick the request up](#the-laptop-did-not-pick-the-request-up) |
-| "Not switched: …" | [The page says Not switched](#the-page-says-not-switched) |
+| "Not switched: …" or "Not given: …" | [The page says Not switched](#the-page-says-not-switched) |
+| No figures of the day, or no "+… min games" buttons | [Figures or game buttons are missing](#figures-or-game-buttons-are-missing) |
 | Old or missing data | [The page shows an old state](#the-page-shows-an-old-state) |
 | "Capture stale", "Capture DOWN", something red | [Is it recording?](README.md#is-it-recording) |
 
@@ -136,7 +137,7 @@ sudo ls -ld /var/lib/familymon/requests
 
 ## The page says Not switched
 
-The laptop refused, and the text gives the reason:
+The laptop refused, and the text gives the reason. "Not switched" is about a routine, "Not given" about extra time.
 
 | "Not switched: …" | Meaning |
 |---|---|
@@ -149,12 +150,40 @@ The laptop refused, and the text gives the reason:
 | "bedtime was switched on by hand, so the laptop is locked already" | To have a break instead, press **Back to schedule** first. |
 | "web_block is off in policy.yaml, so school time would block nothing" | Blocking during lessons is not switched on: [Block chat, social media and games during lessons](../operate/configure-from-intent.md#block-chat-social-media-and-games-during-lessons). |
 | "timekpr did not take the change, nothing switched: …" | The time control on the laptop did not answer. Try again, then ask your agent. |
+| "break is on; end it first", "bedtime is on; end it first" | No later closing time while a routine that locks is on. Press **End the break** or **Back to schedule** first. |
+| "without extra time from the buttons the laptop is open until 21:00; to close it earlier, use bedtime" | **Keep open** only makes the evening longer. It also says this when hours from the command line or your agent already reach further. |
+| "until 20:00 is already past (now 20:30)" | The new closing time must be later than now. |
+| "timekpr does not answer (…); look at the closing time before you press again" | It is not known whether the change was made. The box shows the closing time again within a few minutes. |
+| "that is only a moment away; give a later time, or use bedtime to close now" | Give a time at least three minutes ahead. |
+| "the buttons give 120 minutes of games a day at most, and …" | The daily maximum of the buttons. For more, ask your agent or [use a command](../operate/today.md#more-game-time-today). |
+| "there is no limit on games, so there is nothing to add to" | [Game budgets](../operate/configure-from-intent.md#game-time-budgets) are off. |
+| "the game time was not given (timekpr is still beginning the day; …)" | The kid logged in less than a minute ago. Press again in half a minute. |
+| "the game time was not given (…)" | The time control on the laptop did not answer. Nothing was added. Try again, then ask your agent. |
 | "too old, press the button again" | The press waited more than 60 seconds, for example because the laptop slept. |
+| "it is not known whether the game time was given …" | timekpr-next did not answer in time. Look at the game time left before you press again. The minutes count towards the 120 of the day either way. |
+| "the day is over; press again if you mean the new one" | You pressed just before midnight, and the laptop handled it after. Nothing changed. |
 | "internal error (…), see the journal" | `sudo journalctl -u familymon-routine.service --since '-30min'` |
 
 `{"detail":"not sent from the dashboard page"}` means that the press came from another page or address. Open the dashboard itself and press the button there.
 
 Extra time does not go together with a bedtime or a break: [Bedtime and grants](../operate/troubleshoot.md#bedtime-and-grants).
+
+## Figures or game buttons are missing
+
+The box shows [today's figures](README.md#game-time-left) and the game buttons only while the laptop knows them. "Keep open" stays in any case.
+
+- **Only the game buttons are missing:** [game budgets](../operate/configure-from-intent.md#game-time-budgets) are off, or the day's 120 minutes are given.
+- **The figures are missing too:** they are older than three minutes, or could not be read. Right after the laptop woke up, wait a minute and reload.
+
+If it stays, look at the job that writes them every minute:
+
+```bash
+systemctl status familymon-webblock.timer
+sudo journalctl -u familymon-webblock.service --since '-10min'
+sudo ls -l /var/lib/familymon/limits.json
+```
+
+"today's limits not published" in the journal means that timekpr-next did not answer: `systemctl status timekpr`. The file must be `root`, group `familymon`, and newer than three minutes.
 
 ## The page shows an old state
 

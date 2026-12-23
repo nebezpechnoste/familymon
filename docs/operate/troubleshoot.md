@@ -11,6 +11,7 @@ The [rules that are never optional](../../AGENTS.md#rules-that-are-never-optiona
 | The kid was locked or logged out | [The kid was locked or logged out](#the-kid-was-locked-or-logged-out) |
 | `enforce apply` exited 3 | [Kid kicked off by an hours change](#kid-kicked-off-by-an-hours-change) |
 | A game is not drawing down game time | [Game time is not counted](#game-time-is-not-counted) |
+| No game time left in the morning, though nothing was played today | [Yesterday's game time counts today](#yesterdays-game-time-counts-today) |
 | `timekpra --getuserinfo` shows enabled flags as False | [Booleans misreported by timekpra](#booleans-misreported-by-timekpra) |
 | An extension of allowed hours disappeared | [Grant reverted](#grant-reverted) |
 | Bedtime and a grant do not go together | [Bedtime and grants](#bedtime-and-grants) |
@@ -382,6 +383,24 @@ Check, in order:
 
 **Parent decides** which games and masks count as play time.
 
+## Yesterday's game time counts today
+
+**Symptom.** The kid logs in and has less game time than the daily budget, or none, although nothing was played today.
+
+**Cause.** timekpr-next 0.5.11 (read in its code and tried on copies of its files) starts a new day when the kid logs in, by the date in `/var/lib/timekpr/work/kid.time`. Asking it about a kid who is not logged in writes today's date there and resets the total time, but not the game time. The login then goes on with yesterday's game time. Before every question and change, familymon looks at that date and resets the game time itself if it is an older one. A `timekpra --getuserinfo kid` by hand, or timekpr's own admin window, before the first login of the day does not.
+
+A restart is needed after the laptop's time zone was changed: `sudo systemctl restart timekpr.service`. Until then timekpr changes the day at the old midnight.
+
+timekpr's own windows can show game time as *spent today* that was played on an earlier day: it has no command to reset that figure. It limits nothing. The time *left* is right.
+
+**Fix.** Give the day its budget back, here 1h30 (5400 seconds); use the budget of that day:
+
+```bash
+sudo timekpra --setplaytimeleft kid = 5400
+```
+
+This sets the game time left, so take off what was played today. To look at the figures before the kid's first login, use `sudo familymonctl enforce show kid` first, or the dashboard.
+
 ## Booleans misreported by timekpra
 
 **Symptom.** `timekpra --getuserinfo kid` prints every enabled boolean as `False`.
@@ -536,7 +555,7 @@ See [There are no buttons](../dashboard/troubleshoot.md#there-are-no-buttons) an
 
 ## Bedtime and grants
 
-A grant of hours cannot be combined with a bedtime or a break switched on by hand: `enforce grant --until` answers `bedtime was switched on by hand; stop that first (routine stop)` from the moment the bedtime is started until it ends. Stop it, then grant. A playtime grant is not affected, and grants made earlier stay: the bedtime cuts them too while it holds.
+A grant of hours, also from the dashboard's **Keep open**, cannot be combined with a bedtime or a break switched on by hand: `enforce grant --until` answers `bedtime was switched on by hand; stop that first (routine stop)` from the moment the bedtime is started until it ends. Stop it, then grant. A playtime grant is not affected, and grants made earlier stay: the bedtime cuts them too while it holds.
 
 The guard does not refuse a change only because the current time is outside the allowed hours when the live hours already exclude it, so `enforce apply` and the hourly reconciler keep converging during a bedtime and the night after it. The exception: a policy `lockout` of `terminate`, `kill` or `shutdown` waits (exit 3) until the current time is allowed again, so it is restored in the morning.
 

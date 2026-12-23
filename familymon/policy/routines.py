@@ -43,7 +43,7 @@ import shutil
 import stat
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +70,10 @@ REQUESTS_DIR_NAME = "requests"
 # dropped: the parent pressed the button for that moment, not for later.
 REQUEST_MAX_AGE_SECONDS = 60
 REQUEST_MAX_BYTES = 1024
+# Minutes of games the buttons can give in one day. They cannot be taken back,
+# so a stolen password must not give a whole day; the parent can still give more
+# on the command line.
+EXTRA_GAMES_MAX = 120
 
 
 @dataclass(frozen=True)
@@ -199,12 +203,21 @@ class RoutineStore:
         after it: the minute tick still has work (ops.routine_tick)."""
         return self._raw().get("break_pending") is True
 
+    def extra_games(self, day: date) -> int:
+        """Minutes of games given with the buttons on `day` (ops.extra_games)."""
+        got = self._raw().get("extra_games")
+        if not isinstance(got, dict) or got.get("day") != day.isoformat():
+            return 0
+        minutes = got.get("minutes")
+        return minutes if isinstance(minutes, int) else 0
+
     def save(
         self,
         periods: Sequence[Period],
         *,
         last_request: dict[str, Any] | None = None,
         break_pending: bool | None = None,
+        extra_games: tuple[date, int] | None = None,
     ) -> None:
         """Write the periods; what is not given stays as it is in the file."""
         from familymon.storage.perms import secure
@@ -215,6 +228,10 @@ class RoutineStore:
             payload["last_request"] = kept
         if self.break_pending() if break_pending is None else break_pending:
             payload["break_pending"] = True
+        if extra_games is not None:
+            payload["extra_games"] = {"day": extra_games[0].isoformat(), "minutes": extra_games[1]}
+        elif isinstance(given := self._raw().get("extra_games"), dict):
+            payload["extra_games"] = given
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Temp file + rename: timers and the dashboard read this concurrently.
         tmp = self.path.with_name(f".{self.path.name}.tmp")
@@ -291,18 +308,24 @@ def load_effective_schedule(schedule_path: Path, store: RoutineStore) -> Effecti
 @dataclass(frozen=True)
 class Request:
     id: str
-    action: str  # "start" or "stop"
+    action: str  # "start", "stop" or "extra"
     routine: str | None = None
     until: str | None = None  # "HH:MM"
+    games: int | None = None  # minutes, with "extra"
 
 
 def write_request(
-    directory: Path, action: str, *, routine: str | None = None, until: str | None = None
+    directory: Path,
+    action: str,
+    *,
+    routine: str | None = None,
+    until: str | None = None,
+    games: int | None = None,
 ) -> str:
     """Drop a request for root to pick up; returns its id. Runs in the
     dashboard, whose one writable directory this is."""
     rid = secrets.token_hex(8)
-    body = json.dumps({"action": action, "routine": routine, "until": until})
+    body = json.dumps({"action": action, "routine": routine, "until": until, "games": games})
     tmp = directory / f".{rid}.tmp"
     tmp.write_text(body)
     tmp.replace(directory / f"{rid}.json")
@@ -311,7 +334,7 @@ def write_request(
 
 def _read_request(path: Path, now: float) -> Request:
     # The directory belongs to an unprivileged service: no symlinks, no
-    # devices or FIFOs, nothing large, and only the three known fields.
+    # devices or FIFOs, nothing large, and only the known fields.
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     with os.fdopen(fd, "rb") as f:
         st = os.fstat(f.fileno())
@@ -323,15 +346,22 @@ def _read_request(path: Path, now: float) -> Request:
     if len(data) > REQUEST_MAX_BYTES:
         raise ValueError("too large")
     raw = json.loads(data)
-    if not isinstance(raw, dict) or set(raw) - {"action", "routine", "until"}:
+    if not isinstance(raw, dict) or set(raw) - {"action", "routine", "until", "games"}:
         raise ValueError("not a routine request")
     action, routine, until = raw.get("action"), raw.get("routine"), raw.get("until")
-    if action not in ("start", "stop"):
+    if action not in ("start", "stop", "extra"):
         raise ValueError("unknown action")
     if action == "start" and routine not in ROUTINES:
         raise ValueError("unknown routine")
     if until is not None and not isinstance(until, str):
         raise ValueError("bad end time")
+    if action == "extra":
+        games = raw.get("games")
+        if games is not None and type(games) is not int:
+            raise ValueError("bad number of minutes")
+        if (games is None) == (not until):
+            raise ValueError("give either minutes of games or a closing time")
+        return Request(path.stem, action, None, until or None, games)
     if action == "stop":
         # Only the break's own button says what it means to stop.
         routine, until = routine if routine == BREAK else None, None
@@ -349,11 +379,14 @@ def take_requests(directory: Path, now: float) -> list[tuple[str, Request | str]
         except OSError:
             continue
     out: list[tuple[str, Request | str]] = []
-    for _, path in sorted(found):
+    for sent, path in sorted(found):
         rid = path.stem[:32]
         got: Request | str
         try:
             got = _read_request(path, now)
+            if got.action != "stop" and date.fromtimestamp(sent) != date.fromtimestamp(now):
+                # Pressed just before midnight, it would change the next day.
+                raise ValueError("the day is over; press again if you mean the new one")
         except (OSError, ValueError, RecursionError) as e:
             logger.warning("refused routine request %s: %s", rid, e)
             got = str(e) if type(e) is ValueError else "unreadable request"

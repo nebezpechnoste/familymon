@@ -6,7 +6,7 @@ How familymon works and why, for anyone who needs the mental model before touchi
 
 Familymon is local-first monitoring plus enforcement for a Linux/KDE (Wayland) laptop. It has two halves.
 
-- **Monitor (reactive, logged).** A root supervisor follows the kid's graphical session, records which windows are open, takes a screenshot with messaging windows blacked out, and classifies each sample into one category. Nothing leaves the machine. The parent reads the result in a local dashboard or CLI.
+- **Monitor (reactive, logged).** A root supervisor follows the kid's graphical session, records which windows are open, takes a screenshot with messaging windows blacked out, and classifies each sample into one category. Nothing leaves the machine. The parent reads the result in a local dashboard, the [Android app](../android/README.md) or the CLI.
 - **Enforce (preventive).** Time and per-app limits are delegated to timekpr-next. Web blocking during lessons is delegated to Chrome managed policy, a force-installed extension and a process sweep. Familymon only computes the desired state and pushes it; it does not build its own session or time enforcement.
 
 The two halves connect through the schedule: the schedule says when a lesson is in progress, and the lesson is what turns "the kid has a game open" from a log line into a conflict, a warning or a block.
@@ -156,6 +156,10 @@ Precedence:
 
 A routine ends at the given time, else at midnight, when the parent stops it, or when another replaces it. Then the schedule applies again by itself. Nothing in `policy.yaml` or `schedule.yaml` changes. Past periods stay on record (`routines.json`), so a lesson the parent lifted does not show as a conflict later. The kid gets a desktop notice, saying the parent switched it on, when a routine starts, and another when it is stopped by hand.
 
+### 5.2 Extra time for today
+
+A grant adds time for today and expires by itself ([`enforce grant`](reference/cli.md#enforce-grant)). The parent can also give game minutes and a later closing time [with buttons](dashboard/README.md#extra-time-today), on the dashboard and in the app.
+
 ## 6. What is enforced by whom
 
 | Concern | Enforced by | Mechanism | Runs as | Cadence |
@@ -212,7 +216,7 @@ Live warnings (`schedule notify-tick`) apply the same rules to the lesson in pro
 - A screenshot per tick when visually novel, stored as a PNG under `/var/lib/familymon/screenshots` (root-only: directories 0700, files 0600; the dashboard never serves an image, and only its `/api/captures` JSON says whether a file exists). The DB stores only the file path. The DB is root-owned and group-readable by `familymon`; the state directory itself is root:`familymon` 0750, so the kid cannot open any of it.
 - Classifications and events ([event kinds](reference/files-and-units.md#5-event-kinds)).
 - During the parent's personal-time window (`personal_time` in `policy.yaml`, typically from an evening hour until the bedtime lock) no screenshot is taken. Window class and title are still recorded, because they drive classification and game-time billing, but the dashboard and API show only the category and duration for that period.
-- Everything stays on the laptop. The dashboard binds to `127.0.0.1` by default, requires HTTP Basic credentials from `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS`, and refuses to start without them. It reads the data read-only; the one thing it can ask for is a manual routine (section 5.1), which root validates. Opening it to the parent's devices is a separate step: [Set up the dashboard](dashboard/setup.md).
+- Everything stays on the laptop. The dashboard binds to `127.0.0.1` by default, requires HTTP Basic credentials from `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS`, and refuses to start without them. It reads the data read-only; the two things it can ask for are a manual routine (section 5.1) and extra time for today (section 5.2), which root validates. Opening it to the parent's devices is a separate step: [Set up the dashboard](dashboard/setup.md).
 
 ### 8.2 Messaging redaction
 
@@ -277,7 +281,7 @@ All state is in one root-owned directory, `/var/lib/familymon`, which the kid ca
 | Extension | The force-installed Chrome MV3 extension that redirects blocked tabs. |
 | Extras | `schedule_extras.yaml`: subject exclusions, extra blocks, breaks. |
 | Fail-open | On logind or similar errors, capture continues rather than stopping. |
-| Grant | A date-bound, self-expiring widening of today's allowed hours (`enforce grant --until`). A play-time grant (`--playtime`) is not stored as a grant ([`enforce grant`](reference/cli.md#enforce-grant)). |
+| Grant | A date-bound, self-expiring widening of today's allowed hours (`enforce grant --until`). A play-time grant (`--playtime`) is not stored as a grant ([`enforce grant`](reference/cli.md#enforce-grant)). The dashboard's **Keep open** button makes such a grant too. |
 | Heartbeat | Event row recording capture freshness and the kid's session state ([statuses and thresholds](operate/verify-and-health.md#3-heartbeat)). |
 | Hybrid / multi-label | The planned upgrade to the single-category rule. |
 | Lesson | A `school` block in progress now. |

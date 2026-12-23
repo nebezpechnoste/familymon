@@ -13,6 +13,8 @@ These messages pop up on the child's screen, under the name "familymon":
 | Another browser or a listed app is closed during a lesson | "Firefox isn't available during Maths (until 09:45). Use Chrome for lessons." |
 | You switch school time or free time on by hand | "Switched on by your parent until 18:00." When you stop it, a message says so too. |
 | You switch bedtime or a break on by hand | "The laptop locks at 20:03 … Save your work now." This is two to three minutes ahead. When you end it early, a message says so too. |
+| You give more game time with a button | "30 more minutes of games today." |
+| You keep the laptop open longer with a button | "The laptop is open until 22:00 today." |
 | Private evening time begins, if you set one | Until when no pictures are taken, and that game time still counts. |
 
 An app that is closed gets three seconds to finish. Work that was not saved in it is lost.
@@ -40,7 +42,7 @@ Once a minute, while the child is logged in:
 
 It also keeps a record of what familymon did: sites blocked, apps closed, extra time given, routines switched on by hand, and recordings that failed.
 
-**Who can see it.** The dashboard shows times, app names and titles, never the pictures. The pictures can be opened only by somebody with administrator rights on the laptop. They never leave it. If you use an AI agent, it can read titles and app names, and may pass them on to the company that runs its model.
+**Who can see it.** The dashboard, and the [app](../android/README.md) on a parent's phone, show times, app names and titles, never the pictures. The pictures can be opened only by somebody with administrator rights on the laptop. They never leave it. If you use an AI agent, it can read titles and app names, and may pass them on to the company that runs its model.
 
 **For how long.** Pictures are deleted after 90 days, or [after the time you set](reference/config.md#39-retention). Titles, app names and activities are kept.
 
@@ -66,7 +68,7 @@ With a normal account, without administrator rights, the child cannot stop famil
 | Watch video during a lesson | Yes, known video sites are listed as a conflict. They are not blocked unless you add them |
 | Use a site or game that familymon does not recognise | Only from the title in the timeline |
 | Use a phone or another computer | No |
-| Press the dashboard's buttons from another device, if they know the password | Yes: "Switched on by hand" on the dashboard. [Change the password](dashboard/setup.md#change-the-password) |
+| Press the dashboard's buttons from another device, if they know the password, and so give themselves extra time | Yes: "Switched on by hand" or "extra" time on the dashboard. [Change the password](dashboard/setup.md#change-the-password) |
 
 Outside the school block no site is blocked and every browser may be used. Allowed hours and game time still hold.
 

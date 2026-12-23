@@ -22,6 +22,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 
 from familymon.policy.enforcement import HourWindow
+from familymon.storage.perms import secure
 
 
 def _hhmm(value: str) -> time:
@@ -39,7 +40,9 @@ class Grant:
     note: str = ""
 
     def is_active(self, now: datetime) -> bool:
-        return self.day == now.date().isoformat() and now.time() <= _hhmm(self.end)
+        # `end` is the last allowed minute, all sixty seconds of it.
+        minute = now.time().replace(second=0, microsecond=0)
+        return self.day == now.date().isoformat() and minute <= _hhmm(self.end)
 
     def windows(self) -> tuple[HourWindow, ...]:
         """HourWindows covering start..end on the grant's day.
@@ -79,6 +82,7 @@ class GrantStore:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = self.path.with_name(f".{self.path.name}.tmp")
         tmp.write_text(json.dumps({"grants": [asdict(g) for g in grants]}, indent=1))
+        secure(tmp)  # the notes are the parent's: not for the dashboard's account
         tmp.replace(self.path)
 
     def remove(self, grant: Grant) -> bool:
@@ -115,6 +119,17 @@ class GrantStore:
             self._save(live)
         return [g for g in live if g.user == user]
 
+    def replace_noted(self, user: str, note: str, grant: Grant | None) -> list[Grant]:
+        """Put `grant` (or nothing) in the place of the user's grants with this
+        note; returns all grants as they were, for `restore`."""
+        before = self._load()
+        keep = [g for g in before if not (g.user == user and g.note == note)]
+        self._save([*keep, grant] if grant else keep)
+        return before
+
+    def restore(self, grants: list[Grant]) -> None:
+        self._save(grants)
+
     def revoke(self, user: str, now: datetime) -> int:
         grants = self._load()
         keep = [g for g in grants if not (g.user == user and g.day == now.date().isoformat())]
@@ -122,11 +137,15 @@ class GrantStore:
         return len(grants) - len(keep)
 
 
-def active_windows(store: GrantStore, user: str, now: datetime) -> tuple[HourWindow, ...]:
-    """All HourWindows from the user's active grants, for apply_grants()."""
+def active_windows(
+    store: GrantStore, user: str, now: datetime, *, without: str | None = None
+) -> tuple[HourWindow, ...]:
+    """All HourWindows from the user's active grants, for apply_grants();
+    those with the note `without` left out."""
     out: list[HourWindow] = []
     for g in store.active(user, now):
-        out.extend(g.windows())
+        if without is None or g.note != without:
+            out.extend(g.windows())
     return tuple(out)
 
 

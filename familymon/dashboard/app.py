@@ -16,7 +16,11 @@ Routes:
   GET /d/{YYYY-MM-DD}  — a specific day's timeline (HTML)
   GET /api/captures    — captures + classifications for the day (JSON)
   GET /api/stats       — seconds-per-category aggregation (JSON)
+  GET /api/state       — what holds now and today's totals (JSON, for the app)
+  GET /api/day         — a day's timeline (JSON, for the app)
   POST /routine        — switch a routine on or off (dashboard/control.py)
+  POST /extra          — extra game time or a later closing time, for today
+The routes the app uses are a contract: docs/reference/dashboard-api.md.
 """
 
 import os
@@ -29,7 +33,7 @@ from typing import Any
 from urllib.parse import parse_qs
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import sessionmaker
@@ -37,6 +41,7 @@ from sqlalchemy.orm import sessionmaker
 from familymon.config import (
     capture_interval_seconds,
     db_path,
+    limits_path,
     routine_requests_dir,
     routines_path,
 )
@@ -48,7 +53,15 @@ from familymon.dashboard.control import (
     same_origin,
     submit,
 )
-from familymon.policy.routines import BREAK, BREAK_MINUTES, ROUTINES, Period, RoutineStore
+from familymon.policy import today as today_limits
+from familymon.policy.routines import (
+    BREAK,
+    BREAK_MINUTES,
+    EXTRA_GAMES_MAX,
+    ROUTINES,
+    Period,
+    RoutineStore,
+)
 from familymon.policy.webblock import CHROME_POLICY_DIR, POLICY_FILE_NAME, read_document
 from familymon.storage.session import make_readonly_engine, make_session_factory
 from familymon.timeline import (
@@ -56,6 +69,7 @@ from familymon.timeline import (
     build_blocks,
     compute_stats_from_blocks,
     day_bounds,
+    day_summary,
     load_captures,
     manual_routines,
     personal_time_spans,
@@ -129,6 +143,7 @@ def create_app(
     pwd: str | None = None,
     own_address: Callable[[str], bool] = is_own_address,
     wait_seconds: float = 12.0,
+    phone_code: str | None = None,
 ) -> FastAPI:
     user = user or os.environ.get("FAMILYMON_DASH_USER")
     pwd = pwd or os.environ.get("FAMILYMON_DASH_PASS")
@@ -144,12 +159,14 @@ def create_app(
         # with group read access only (storage/perms.py).
         session_factory = make_session_factory(make_readonly_engine(db_path()))
 
-    app = FastAPI(title="familymon", docs_url=None, redoc_url=None)
+    # No openapi.json either: it would answer without the password.
+    app = FastAPI(title="familymon", docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
     # Inside the page, so that it needs no route and no second login.
     templates.env.globals["logo"] = "data:image/svg+xml;base64," + b64encode(
         LOGO.read_bytes()
     ).decode("ascii")
+    templates.env.globals["phone_code"] = phone_code
     auth = _make_auth_dependency(user, pwd, Throttle())
 
     @app.middleware("http")
@@ -181,17 +198,40 @@ def create_app(
             raise HTTPException(status_code=400, detail="invalid date") from e
         return _render_timeline(request, templates, session_factory, target)
 
-    @app.post("/routine")
-    def switch_routine(
-        request: Request,
-        _authed: str = Depends(auth),
-        form: dict[str, str] = Depends(_routine_form),
-    ) -> RedirectResponse:
-        if not same_origin(request.headers.get("origin"), request.headers.get("host")):
+    def press(request: Request, action: str, **what: Any) -> Response:
+        """Check who asks, hand the request to root and answer with how it
+        went: a redirect for the page, JSON for the app."""
+        if not same_origin(
+            request.headers.get("origin"), request.headers.get("host"), request.url.scheme
+        ):
             raise HTTPException(status_code=403, detail="not sent from the dashboard page")
         why_not = request.state.why_not or _why_not(request, own_address)
         if why_not:
             raise HTTPException(status_code=403, detail=why_not)
+        store = RoutineStore(routines_path())
+        try:
+            rid, outcome = submit(
+                routine_requests_dir(), store, action, wait_seconds=wait_seconds, **what
+            )
+        except OSError as e:
+            raise HTTPException(
+                status_code=503, detail="this install takes no routine requests"
+            ) from e
+        if "application/json" in request.headers.get("accept", ""):
+            last = (store.last_request() or {}) if outcome == "refused" else {}
+            return JSONResponse({"id": rid, "outcome": outcome, "error": last.get("error")})
+        # 303: a reload of the page must not press the button again.
+        if action == "extra" and outcome == "ok":
+            outcome = "given"
+        target = "/" if outcome == "refused" else f"/?notice={outcome}"
+        return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
+
+    @app.post("/routine")
+    def switch_routine(
+        request: Request,
+        _authed: str = Depends(auth),
+        form: dict[str, str] = Depends(_button_form),
+    ) -> Response:
         routine, until = form.get("routine", ""), form.get("until") or None
         if routine == "schedule":
             action, routine, until = "stop", None, None
@@ -201,22 +241,48 @@ def create_app(
             action = "start"
         else:
             raise HTTPException(status_code=400, detail="unknown routine")
-        try:
-            outcome = submit(
-                routine_requests_dir(),
-                RoutineStore(routines_path()),
-                action,
-                routine=routine,
-                until=until,
-                wait_seconds=wait_seconds,
-            )
-        except OSError as e:
+        return press(request, action, routine=routine, until=until)
+
+    @app.post("/extra")
+    def extra_time(
+        request: Request,
+        _authed: str = Depends(auth),
+        form: dict[str, str] = Depends(_button_form),
+    ) -> Response:
+        games, until = form.get("games") or None, form.get("until") or None
+        if (games is None) == (until is None):
+            raise HTTPException(status_code=400, detail="give minutes of games or a closing time")
+        if games is None:
+            return press(request, "extra", until=until)
+        if not (games.isascii() and games.isdigit() and 1 <= int(games) <= EXTRA_GAMES_MAX):
             raise HTTPException(
-                status_code=503, detail="this install takes no routine requests"
-            ) from e
-        # 303: a reload of the page must not press the button again.
-        target = "/" if outcome == "refused" else f"/?notice={outcome}"
-        return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
+                status_code=400, detail=f"games must be 1 to {EXTRA_GAMES_MAX} minutes"
+            )
+        return press(request, "extra", games=int(games))
+
+    @app.get("/api/state")
+    def api_state(request: Request, _authed: str = Depends(auth)) -> dict[str, Any]:
+        now = datetime.now()
+        day = day_summary(session_factory, now.date(), capture_interval_seconds())
+        shown = ("start", "end", "duration_seconds", "category")
+        return {
+            "api": API_VERSION,
+            "now": now.astimezone().isoformat(timespec="seconds"),
+            "date": day["date"],
+            **_controls(now, request.state.why_not),
+            "heartbeat": day["heartbeat"],
+            "capture_problems": day["capture_problems"],
+            "seconds_per_category": day["seconds_per_category"],
+            "conflicts": [
+                {**{k: c[k] for k in shown}, "subject": c["conflict_subject"]}
+                for c in day["conflicts"]
+            ],
+            "school_break": day["school_break"],
+        }
+
+    @app.get("/api/day")
+    def api_day(day: str | None = None, _authed: str = Depends(auth)) -> dict[str, Any]:
+        return day_summary(session_factory, _parse_day(day), capture_interval_seconds())
 
     @app.get("/api/captures")
     def api_captures(
@@ -255,16 +321,19 @@ def _why_not(request: Request, own_address: Callable[[str], bool]) -> str | None
     return None
 
 
+API_VERSION = 1
+
 # What the page says after a press. The web block follows a moment later, so
 # these pages reload once by themselves.
 _NOTICES = {
     "ok": "Switched. The block follows within a few seconds.",
+    "given": "Given for today.",
     "pending": "The laptop is still working on it.",
 }
 
 
-async def _routine_form(request: Request) -> dict[str, str]:
-    """The two fields of the routine form. Parsed here because FastAPI's Form
+async def _button_form(request: Request) -> dict[str, str]:
+    """The fields of the button forms. Parsed here because FastAPI's Form
     needs a multipart library we do not otherwise ship."""
     body = b""
     async for chunk in request.stream():
@@ -272,7 +341,7 @@ async def _routine_form(request: Request) -> dict[str, str]:
         if len(body) > 1024:
             raise HTTPException(status_code=413, detail="form too large")
     fields = parse_qs(body.decode("ascii", "replace"))
-    return {k: fields[k][0][:20] for k in ("routine", "until") if k in fields}
+    return {k: fields[k][0][:20] for k in ("routine", "until", "games") if k in fields}
 
 
 def _period_text(p: Period) -> str:
@@ -280,44 +349,97 @@ def _period_text(p: Period) -> str:
     return f"{p.label} from {p.start:%H:%M} {until}"
 
 
-def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) -> dict[str, Any]:
-    """What the routine box on today's page shows. Whether the school block is
-    up is read from the policy file Chrome itself reads (world-readable);
-    policy.yaml is not the dashboard's to see."""
+def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
+    """What holds now and what the buttons can do, as /api/state gives it; the
+    box on today's page says the same in words. Whether the school block is up
+    is read from the policy file Chrome itself reads (world-readable), and the
+    limits from the file root keeps for us: policy.yaml is not the dashboard's
+    to see."""
     store = RoutineStore(routines_path())
     manual = store.current(now)
     on_break = manual is not None and manual.routine == BREAK
     under = store.under_break(now) if on_break else None
     doc = read_document(CHROME_POLICY_DIR / POLICY_FILE_NAME) or {}
     block = next(iter((doc.get("3rdparty") or {}).get("extensions", {}).values()), {})
-    last = store.last_request()
+    limits = today_limits.read(limits_path(), now)
+    extended = limits.pop("extended_until", None) if limits else None
+    routine = None
+    if manual is not None:
+        routine = {
+            **_period_dict(manual),
+            "start": manual.start.isoformat(timespec="seconds"),
+            "pending": manual.start > now,
+            "then": _period_dict(under) if under and under.end > manual.end else None,
+        }
     takes_requests = routine_requests_dir().is_dir()
     if not takes_requests and not why_not:
         why_not = (
             "Routines cannot be switched here: the laptop's folder for requests is missing. "
             "See 'There are no buttons' in docs/dashboard/troubleshoot.md."
         )
+    return {
+        "routine": routine,
+        "block": {
+            "up": bool(doc.get("URLBlocklist")),
+            "subject": block.get("subject") or None,
+            "until": block.get("until") or None,
+        },
+        "limits": limits,
+        "extra": {
+            "games_minutes_given": store.extra_games(now.date()),
+            "games_minutes_max": EXTRA_GAMES_MAX,
+            "open_until": extended,
+        },
+        "control": {
+            "enabled": takes_requests and not why_not,
+            "why_not": why_not,
+            "break_minutes": BREAK_MINUTES,
+        },
+        "last_request": store.last_request(),
+    }
+
+
+def _period_dict(p: Period) -> dict[str, Any]:
+    return {
+        "active": p.routine,
+        "label": p.label,
+        "end": p.end.isoformat(timespec="seconds"),
+        "rest_of_day": p.rest_of_day,
+    }
+
+
+def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) -> dict[str, Any]:
+    """What the box on today's page shows."""
+    got = _controls(now, why_not)
+    last, limits = got["last_request"], got["limits"]
+    store = RoutineStore(routines_path())
+    manual = store.current(now)
+    under = store.under_break(now) if got["routine"] and got["routine"]["then"] else None
     error = None
     if notice == "timeout":
         error = "The laptop did not pick the request up. Nothing was switched."
-    elif last is not None and not last.get("ok"):
+    elif notice != "pending" and last is not None and not last.get("ok"):
         try:
             fresh = now - datetime.fromisoformat(str(last.get("at"))) < timedelta(minutes=2)
         except ValueError:
             fresh = False
-        error = f"Not switched: {last.get('error')}" if fresh else None
+        what = "Not given" if last.get("action") == "extra" else "Not switched"
+        error = f"{what}: {last.get('error')}" if fresh else None
     return {
         "manual": _period_text(manual) if manual else None,
         "active": manual.routine if manual else "schedule",
-        "then": _period_text(under) if under and under.end > manual.end else None,
-        "break_minutes": BREAK_MINUTES,
-        "blocked": bool(doc.get("URLBlocklist")),
-        "subject": block.get("subject") or "",
-        "until": block.get("until") or "",
+        "then": _period_text(under) if under else None,
+        "block": got["block"],
+        "limits": limits,
+        "extra": got["extra"],
+        "games_choices": [
+            m for m in (15, 30, 60) if got["extra"]["games_minutes_given"] + m <= EXTRA_GAMES_MAX
+        ]
+        if limits and limits["games_limit_seconds"] is not None
+        else [],
         "error": error,
         "notice": _NOTICES.get(notice or ""),
-        "why_not": why_not,
-        "enabled": takes_requests and not why_not,
+        **got["control"],
     }
 
 

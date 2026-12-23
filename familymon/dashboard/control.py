@@ -1,5 +1,5 @@
-"""The dashboard's routine buttons: who may press them, and how a press
-reaches root.
+"""The dashboard's buttons (routines and extra time): who may press them, and
+how a press reaches root. The app on the parent's phone presses the same ones.
 
 The dashboard runs on the child's own laptop, so everything here assumes the
 child can reach the port, too. What stands between them and "free time":
@@ -124,13 +124,14 @@ def is_privileged(port: int | None) -> bool:
     return port is not None and 0 < port < 1024
 
 
-def same_origin(origin: str | None, host: str | None) -> bool:
+def same_origin(origin: str | None, host: str | None, scheme: str) -> bool:
     """Whether a POST comes from a page this dashboard served. Browsers send
-    Origin with every POST; without one the request is refused."""
+    Origin with every POST; without one the request is refused. The scheme
+    counts: whoever answers for the laptop on port 80 is not the dashboard."""
     if not origin or not host:
         return False
     parts = urlsplit(origin)
-    return parts.scheme in ("http", "https") and parts.netloc.lower() == host.lower()
+    return parts.scheme == scheme and parts.netloc.lower() == host.lower()
 
 
 def submit(
@@ -140,13 +141,14 @@ def submit(
     *,
     routine: str | None = None,
     until: str | None = None,
+    games: int | None = None,
     wait_seconds: float = 12.0,
     poll_seconds: float = 0.2,
-) -> str:
-    """Leave a request and wait for root's answer: "ok", "refused" (the reason
+) -> tuple[str, str]:
+    """Leave a request and wait for root's answer: its id, and "ok", "refused" (the reason
     is in the store's last_request), "timeout" (nobody took it, nothing will
     happen) or "pending" (root took it and is not done)."""
-    rid = write_request(directory, action, routine=routine, until=until)
+    rid = write_request(directory, action, routine=routine, until=until, games=games)
 
     def answer() -> str | None:
         last = store.last_request()
@@ -157,12 +159,12 @@ def submit(
     deadline = time.monotonic() + wait_seconds
     while time.monotonic() < deadline:
         if (outcome := answer()) is not None:
-            return outcome
+            return rid, outcome
         time.sleep(poll_seconds)
     # Take it back, or it could act after the parent was told it did not.
     # Whoever removes the file decides (policy/routines.py, take_requests).
     try:
         (directory / f"{rid}.json").unlink()
     except FileNotFoundError:
-        return answer() or "pending"
-    return "timeout"
+        return rid, answer() or "pending"
+    return rid, "timeout"

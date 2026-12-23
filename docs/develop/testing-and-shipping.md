@@ -14,6 +14,8 @@ uv run pytest -q
 
 The MCP server needs the optional `mcp` extra (`mcp>=2.3`, the official Python SDK, 2.x `MCPServer` API). Without it `tests/test_mcp_server.py` cannot run, so use `uv run --extra mcp pytest -q`; `familymonctl mcp` in a checkout without the extra exits with "the MCP server needs the 'mcp' extra". CI uses `uv run --python 3.14 --all-extras --locked pytest -q`, which includes it. `tests/test_ops.py` and `tests/test_mcp_server.py` call the operations and the tools in-process with a fake timekpr transport; nothing real is touched. The extension rules are tested with node (`tests/js/rules.test.mjs`) and are run from pytest by `tests/test_extension_js.py`, which is skipped when `node` is not installed. It passes files, not a directory, to `node --test` because older node treats a directory as a module. CI installs node 22 and nothing else system-wide.
 
+The Android app is built and tested on its own: [android/README.md](../../android/README.md). The dashboard routes it uses are a contract ([Dashboard API](../reference/dashboard-api.md)), and `tests/test_extra_time.py` checks the example there against the real answer.
+
 Test files live in `tests/` and mirror modules (for example `test_heuristics.py`, `test_webblock.py`, `test_recovery.py`).
 
 The docs are tested too. `tests/test_docs_links.py` checks every relative link and heading anchor in the Markdown files at the repository root and under `docs/`, that `docs/README.md` names every page under `docs/`, and that the `docs/` paths named in `familymon/`, `scripts/` and `deploy/` exist. It does not check external links. Run the tests after moving a page or renaming a heading.
@@ -82,7 +84,7 @@ Verify: `dpkg-deb -I dist/familymon_*.deb` and `dpkg-deb -c dist/familymon_*.deb
 
 ## Publishing to an apt repo
 
-`scripts/publish-deb.sh` builds a flat repo and pushes it over ssh. Requires `FAMILYMON_APT_HOST=user@host` (or `private/deploy.conf`, which it sources if present); aborts if unset.
+`scripts/publish-deb.sh` builds a flat repo and pushes it over ssh. Requires `FAMILYMON_APT_HOST=user@host` (or `private/deploy.conf`, which it sources if present); aborts if unset. A value in the environment wins over the file, so a second laptop can be named for one run: run the one-time setup below for it once, then `FAMILYMON_APT_HOST=user@host scripts/publish-deb.sh`.
 
 A release, in order. Each step is a separate command; check it before the next.
 

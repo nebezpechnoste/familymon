@@ -275,3 +275,25 @@ Dated decisions with the reasoning, newest last. Each entry says what was decide
 **Rejected:** rounding a break to whole hours. A second lock mechanism beside timekpr (`loginctl lock-session` in a loop), which would have to learn who is logged in, when to lock again and what a restart does. A unit file for the inhibitor: a transient unit needs no install step and ends with the break. Letting a break go past the allowed hours: the page would promise an end at which nothing opens. Replacing timekpr or taking its code over: one limit with a small way round it does not justify owning session tracking, time accounting and the child's client.
 
 **Consequences:** `cut_hours` takes `now`; `ops.routine_tick`; the transient unit `familymon-awake.service`; `routines.json` may hold a break on top of one other period, and `break_pending` until timekpr is back in order; the button that ends a break names it, so that a second press cannot end the routine under it; `routine_start`, `routine_stop` and `routine_show` report what `continues`. The sleep hold is a block inhibitor, which an administrator can override; the child's account cannot.
+
+## 2026-12-23 · Extra time for today from the dashboard and the app
+
+**Decided:** today's page, and the parent's app, can add game time (+15, +30 or +60 minutes, at most 120 a day, with a confirmation) and set today's closing time ("open until"). The buttons never make the closing time earlier than the rules, `00:00` means midnight, and there is no other upper limit. The time given is the moment the laptop closes. A second press replaces the first, and the normal closing time ends the extension. Hours given on the command line or by the agent are kept apart. The kid is told. The box also shows the game time left, the total time left and until when the laptop is open.
+
+**Why:** the parent wanted to give more game time or a later evening from a phone, and wanted the same in the dashboard. This refines "The parent can act on today without an agent", which left every grant to the agent or the command line. Extra time passes the test set there: it ends by itself. Game minutes cannot be taken back, so a password that the child learned must not give a whole day of games. A limit on the closing time was offered to the parent for the same reason; the parent chose none before midnight.
+
+**How it fits timekpr:** the closing time is one grant, marked as the button's, and only today's hours and the lockout are written to timekpr. The dashboard may not ask timekpr for the figures, so root writes them to `limits.json` once a minute.
+
+**Rejected:** putting the dashboard's account into timekpr's group, which would let it change limits too. No limit on the game minutes. Presses that add up to a later closing time, because a wrong one could not be put right. Using the buttons to close earlier (that is bedtime).
+
+**Consequences:** `POST /extra`, `familymon/policy/today.py`, `limits.json`, the `extra_games` counter in `routines.json`, a third request action `extra`, `source: dashboard` on `grant_playtime` and `grant_hours` events. A stolen password now also opens extra time: [tamper resistance](../develop/tamper-resistance.md#what-the-password-opens). A limit on the total time per day still has no button.
+
+## 2026-12-23 · The parents' Android app talks to each laptop and knows it by its key
+
+**Decided:** a native Android app in `android/`, for the home network. It holds several laptops, and talks to each one's dashboard directly over HTTPS with that laptop's password. It does not check the certificate's authority or name. It remembers the SHA-256 of the laptop's public key and trusts nothing else. When a laptop is added, the parent compares a short "phone code" of that hash with what the laptop prints. A renewal of the certificate now keeps the key; `dashboard-cert --new-key` makes a new one.
+
+**Why:** the parent wants to see the day and press the buttons on a phone, for more than one child's laptop, in one place. A phone browser cannot be told to trust this certificate, so it warns every time it forgets. An app can compare the key itself. No server or account is needed, so nothing leaves the home network.
+
+**Rejected:** a browser page or PWA (it cannot check the certificate itself, so the warning stays). A domain with a public certificate (needs a domain and a renewal path into the home). A private authority on every device (whoever gets its key can imitate any site to them). A WebView wrapper around the dashboard page. A central server (an account and data outside the home). Notifications, for now: without a server they arrive only while the phone can reach the laptop, and may be minutes late.
+
+**Consequences:** `GET /api/state` and `GET /api/day`, and JSON answers to the button routes, written down as a contract in [dashboard-api.md](../reference/dashboard-api.md). The phone code in `dashboard-cert` and at the foot of the page. `/openapi.json` is switched off. Browsers still warn. Not built yet: notifications ("distraction in a lesson" first), use away from home, pairing by QR code.

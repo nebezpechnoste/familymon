@@ -1,5 +1,5 @@
-# The dashboard's routine buttons (school time, free time, bedtime, break,
-# back to the schedule) leave a request file here; root picks it up at once.
+# The dashboard's buttons (school time, free time, bedtime, break, back to the
+# schedule, extra time today) leave a request file here; root picks it up at once.
 [Unit]
 Description=familymon routine requests from the dashboard
 

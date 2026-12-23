@@ -14,7 +14,7 @@ Parents supervising their own minor children, **openly**. The child knows the la
 
 It is not for monitoring partners, employees, other adults, or children who haven't been told. Monitoring another adult's device without their knowledge is abuse and, in most places, a crime. A change whose purpose is to hide the monitoring from the monitored person will not be accepted.
 
-The parent is assumed to operate familymon through an AI agent (see [../../AGENTS.md](../../AGENTS.md)): the parent says what they want, the agent translates it into configuration, previews, applies and verifies. There is no settings UI on purpose. What cannot wait for a conversation is on the dashboard: reading the day, and switching school time, free time, bedtime or a break on for today ([how to use it](../dashboard/README.md)).
+The parent is assumed to operate familymon through an AI agent (see [../../AGENTS.md](../../AGENTS.md)): the parent says what they want, the agent translates it into configuration, previews, applies and verifies. There is no settings UI on purpose. What cannot wait for a conversation is on the dashboard: reading the day, switching school time, free time, bedtime or a break on, and giving extra time for today ([how to use it](../dashboard/README.md)).
 
 ## Goals
 

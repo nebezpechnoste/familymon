@@ -12,7 +12,8 @@ This is expected. The laptop made its certificate itself, and your browser does 
 |---|---|
 | Chrome, Chromium or Brave on Linux | [Add the certificate](#chrome-chromium-and-brave-on-linux), about five minutes. No more warnings until the certificate is renewed. |
 | Firefox | [Accept it once per profile](#firefox) |
-| Phone or tablet | [Accept the warning when it comes](#phones-and-tablets). It cannot be switched off there. |
+| Android phone | [Use the app](#phones-and-tablets): no warning |
+| Browser on a phone or tablet | [Accept the warning when it comes](#phones-and-tablets). It cannot be switched off there. |
 | Windows or macOS | [Accept the warning](#windows-and-macos). Adding the certificate is untested. |
 
 Only accepting the warning in Chrome or Brave works too, but they forget it after 7 days and warn again.
@@ -84,14 +85,27 @@ Firefox keeps this until you remove it. Do it once in every profile you use. A p
 
 ## Phones and tablets
 
-Phones can only install certificate *authorities*, and this certificate is deliberately not one. So there is no way to end the warning on a phone today. What you can do:
+**On Android, use the [app](../../android/README.md).** It shows no certificate warning, because it checks the laptop itself: it remembers the laptop's key, and talks to nothing that has another one.
+
+When you add a laptop, the app shows a **phone code**, for example `3F2A 91C4 07BE 55D0 A1E9`. Compare it with the one that the laptop prints:
+
+```bash
+sudo familymonctl dashboard-cert
+```
+
+The same code stands at the foot of the dashboard page. It is safer to take it from the command, because a page that you have not checked yet could be somebody else's.
+
+- **They match:** it is the kid's laptop. Go on and log in.
+- **They do not match:** do not type the password. Check the address, and who else is in your network.
+
+**A browser on a phone or tablet still warns.** Phones can only install certificate *authorities*, and this certificate is deliberately not one. So there is no way to end the warning in a browser there. What you can do:
 
 1. The first time, [compare the fingerprint](#check-that-it-is-the-right-certificate) if your browser shows it.
 2. Accept the warning, and accept it again when it comes back. How often that is depends on the browser; it is not tested.
 
 Do this in your home network, and be careful if the warning comes at an unusual moment or place.
 
-An app of its own, or a certificate for a domain you own, would end the warning. Familymon has neither and no setting for it ([why](../design/decisions.md#2026-12-23--the-dashboard-can-serve-https-with-its-own-certificate)).
+Why it is built this way: [decision log](../design/decisions.md#2026-12-23--the-parents-android-app-talks-to-each-laptop-and-knows-it-by-its-key).
 
 ## Windows and macOS
 
@@ -123,7 +137,16 @@ sudo systemctl restart familymon-dashboard.service
 
 A certificate is valid for 825 days, a bit over two years. In the last 30 days a new one is made by itself when the dashboard starts, or when you run `dashboard-cert`.
 
-After either, every browser warns again. In Chrome, Chromium and Brave, do the [undo](#undo) and then steps 1, 2, 5 and 6 again. In Firefox and on phones, accept the new one.
+After either, every browser warns again. In Chrome, Chromium and Brave, do the [undo](#undo) and then steps 1, 2, 5 and 6 again. In Firefox and in phone browsers, accept the new one.
+
+The app goes on as before: a renewal keeps the key, and with it the phone code. Only if somebody may have a copy of the key, make a new one:
+
+```bash
+sudo familymonctl dashboard-cert --new-key
+sudo systemctl restart familymon-dashboard.service
+```
+
+After that, pair every phone again and compare the new phone code.
 
 ## Undo
 

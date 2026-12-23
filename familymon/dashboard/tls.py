@@ -9,7 +9,9 @@ certificate until they are told to trust it (docs/dashboard/certificate.md);
 No HSTS header anywhere: it would take away the button to accept it.
 """
 
+import base64
 import grp
+import hashlib
 import ipaddress
 import os
 import socket
@@ -35,6 +37,14 @@ class Certificate:
     key: Path
     fingerprint: str  # SHA-256, "AB:CD:..."
     expires: str
+    key_sha256: str  # of the public key; outlives a renewal
+
+    @property
+    def phone_code(self) -> str:
+        """What the parent compares when they add this laptop to the app. 80
+        bits: nobody can make a second key with the same code."""
+        text = self.key_sha256[:20].upper()
+        return " ".join(text[i : i + 4] for i in range(0, 20, 4))
 
 
 def enabled(value: str | None) -> bool:
@@ -52,11 +62,23 @@ def config_dir() -> Path:
     return Path(os.environ.get("FAMILYMON_CONFIG_DIR") or "/etc/familymon")
 
 
-def _openssl(*args: str) -> str:
+class OpensslDidNotRun(TlsError):
+    """Says nothing about the file it was to look at. A certificate that
+    computers and phones trust must not be replaced for this."""
+
+
+def _run_openssl(*args: str) -> subprocess.CompletedProcess[str]:
     try:
         proc = subprocess.run(["openssl", *args], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
-        raise TlsError(f"cannot run openssl: {e}") from None
+        raise OpensslDidNotRun(f"cannot run openssl: {e}") from None
+    if proc.returncode < 0:
+        raise OpensslDidNotRun(f"openssl {args[0]} was killed (signal {-proc.returncode})")
+    return proc
+
+
+def _openssl(*args: str) -> str:
+    proc = _run_openssl(*args)
     if proc.returncode != 0:
         raise TlsError(f"openssl {args[0]} failed: {proc.stderr.strip()[-300:]}")
     return proc.stdout
@@ -84,40 +106,70 @@ def subject_names() -> list[str]:
 
 
 def read(directory: Path) -> Certificate | None:
+    """The certificate, whether or not its key is still there."""
     cert, key = directory / CERT_NAME, directory / KEY_NAME
-    if not cert.is_file() or not key.is_file():
+    if not cert.is_file():
         return None
     out = _openssl("x509", "-in", str(cert), "-noout", "-fingerprint", "-sha256", "-enddate")
     fields = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
     fingerprint = next((v for k, v in fields.items() if "ingerprint" in k), "")
-    return Certificate(cert, key, fingerprint, fields.get("notAfter", ""))
+    digest = _key_sha256("x509", "-in", str(cert), "-noout", "-pubkey")
+    return Certificate(cert, key, fingerprint, fields.get("notAfter", ""), digest)
 
 
 def _expires_soon(cert: Path) -> bool:
-    proc = subprocess.run(
-        ["openssl", "x509", "-in", str(cert), "-noout", "-checkend", str(RENEW_DAYS * 86400)],
-        capture_output=True,
-        timeout=60,
-    )
-    return proc.returncode != 0
+    seconds = str(RENEW_DAYS * 86400)
+    return _run_openssl("x509", "-in", str(cert), "-noout", "-checkend", seconds).returncode != 0
 
 
-def ensure(directory: Path, *, renew: bool = False) -> Certificate:
+def _key_sha256(*openssl_args: str) -> str:
+    """SHA-256 of a public key (DER SubjectPublicKeyInfo)."""
+    pem = _openssl(*openssl_args)
+    der = base64.b64decode("".join(x for x in pem.splitlines() if not x.startswith("-----")))
+    return hashlib.sha256(der).hexdigest()
+
+
+def _private_key(path: Path) -> str | None:
+    """The SHA-256 of the public half, or None for a key nothing can be done
+    with. That one is replaced; the app then asks the parent to pair again."""
+    try:
+        _openssl("pkey", "-in", str(path), "-noout", "-check")
+        return _key_sha256("pkey", "-in", str(path), "-pubout")
+    except OpensslDidNotRun:
+        raise
+    except TlsError:
+        return None
+
+
+def ensure(directory: Path, *, renew: bool = False, new_key: bool = False) -> Certificate:
     """The certificate in `directory`, made when there is none, when the one
-    there is about to expire, or when `renew` asks for a new one."""
-    if not renew and (have := read(directory)) is not None and not _expires_soon(have.cert):
-        return have
+    there is about to expire, or when `renew` asks for a new one. The key stays
+    unless `new_key` is set: the app on the parent's phone knows the laptop by
+    it."""
+    if not (renew or new_key):
+        have = read(directory)
+        # A server cannot start with a key that is not the certificate's.
+        fits = have is not None and _private_key(have.key) == have.key_sha256
+        if have is not None and fits and not _expires_soon(have.cert):
+            return have
     directory.mkdir(parents=True, exist_ok=True)
     # mkdtemp is 0700, so the key is never readable on its way.
     with tempfile.TemporaryDirectory(dir=directory, prefix=".tls-") as tmp:
         cert, key = Path(tmp, CERT_NAME), Path(tmp, KEY_NAME)
+        old = directory / KEY_NAME
+        if not new_key and _private_key(old) is not None:
+            key.touch(mode=0o600)
+            key.write_bytes(old.read_bytes())
+        else:
+            curve = ("-pkeyopt", "ec_paramgen_curve:prime256v1")
+            _openssl("genpkey", "-algorithm", "EC", *curve, "-out", str(key))
         _openssl(
-            *("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"),
-            *("-nodes", "-days", str(VALID_DAYS), "-subj", "/CN=familymon dashboard"),
+            *("req", "-x509", "-key", str(key)),
+            *("-days", str(VALID_DAYS), "-subj", "/CN=familymon dashboard"),
             *("-addext", f"subjectAltName={','.join(subject_names())}"),
             *("-addext", "basicConstraints=critical,CA:FALSE"),
             *("-addext", "extendedKeyUsage=serverAuth"),
-            *("-keyout", str(key), "-out", str(cert)),
+            *("-out", str(cert)),
         )
         cert.chmod(0o644)
         key.chmod(0o600)

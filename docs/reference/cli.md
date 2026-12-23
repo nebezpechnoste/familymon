@@ -380,13 +380,13 @@ familymonctl dashboard [--bind TEXT] [--port INTEGER]
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `--bind` | text | `$FAMILYMON_DASH_BIND`, else `127.0.0.1` | Interface to bind. Use `0.0.0.0` for LAN exposure. |
-| `--port` | int | `$FAMILYMON_DASH_PORT`, else `8765` | Port. `--port 0` is treated as unset. The routine buttons need a port below 1024 (443 recommended). |
+| `--port` | int | `$FAMILYMON_DASH_PORT`, else `8765` | Port. `--port 0` is treated as unset. The buttons need a port below 1024 (443 recommended). |
 
 - Root: no, and in production it deliberately does not run as root: the unit runs it as the `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`. Class: TOUCHES-PROCESSES (long-running network server). It serves the state dir's DB (opened read-only) and `schedule.yaml`. The banner reads the newest heartbeat event and a red line summarises the day's `capture_failed` and `capture_tamper` events.
 - Auth: HTTP Basic (realm `familymon`), one shared user and password from the two env vars. The app raises `RuntimeError` at startup if either is unset or empty. After 10 wrong passwords from one address within 15 minutes that address gets 429, even with the right password.
 - `FAMILYMON_DASH_TLS=on` (also `1`, `true`, `yes`, any letter case) serves HTTPS with the certificate of [`dashboard-cert`](#dashboard-cert). `off`, `0`, `false`, `no`, empty or unset serves HTTP. Without a certificate, or with any other value, the command exits 1; it never falls back to HTTP.
-- Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `POST /routine`. Metadata only; no screenshot bytes are served.
-- Routine buttons (today's page, [what they do](../dashboard/README.md#switch-a-routine)): `POST /routine` only leaves a request file in `requests/`; root validates and applies it (`familymon-routine.path`). They need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
+- Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `GET /api/state`, `GET /api/day?day=`, `POST /routine`, `POST /extra`. Metadata only; no screenshot bytes are served. There is no `/openapi.json`. The routes of the phone app are described in [Dashboard API](dashboard-api.md). With HTTPS, the foot of the page shows the phone code of [`dashboard-cert`](#dashboard-cert).
+- Buttons (today's page: [routines](../dashboard/README.md#switch-a-routine) and [extra time](../dashboard/README.md#extra-time-today)): `POST /routine` and `POST /extra` only leave a request file in `requests/`; root validates and applies it (`familymon-routine.path`). They need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
 - uvicorn runs with `proxy_headers=False`: `X-Forwarded-For` is ignored.
 - Prints `familymon dashboard binding SCHEME://HOST:PORT`, then runs uvicorn.
 - Safety: binding beyond `127.0.0.1` exposes the kid's activity timeline to the network, in clear unless `FAMILYMON_DASH_TLS=on`. Parent decides.
@@ -398,20 +398,22 @@ FAMILYMON_DASH_USER=parent FAMILYMON_DASH_PASS='change-me' familymonctl dashboar
 
 ## dashboard-cert
 
-Make the dashboard's self-signed certificate if there is none, or if it expires within 30 days, and print its SHA-256 fingerprint.
+Make the dashboard's self-signed certificate if there is none, or if it expires within 30 days, and print its SHA-256 fingerprint and phone code.
 
 ```
-familymonctl dashboard-cert [--renew] [--if-enabled]
+familymonctl dashboard-cert [--renew] [--new-key] [--if-enabled]
 ```
 
 | Option | Meaning |
 |---|---|
-| `--renew` | Make a new one even if the current one is good. Restart `familymon-dashboard.service` afterwards: the running server still has the old one. Every browser warns again, and computers that trusted the old one need [the trust steps](../dashboard/certificate.md#renew-the-certificate) again. |
+| `--renew` | Make a new one even if the current one is good. The key stays, and with it the phone code, so the app goes on as before. Restart `familymon-dashboard.service` afterwards: the running server still has the old one. Every browser warns again, and computers that trusted the old one need [the trust steps](../dashboard/certificate.md#renew-the-certificate) again. |
+| `--new-key` | Renew with a new key. The phone code changes, and every phone with the app must be paired again. Restart the dashboard as after `--renew`. |
 | `--if-enabled` | Do nothing unless `FAMILYMON_DASH_TLS` is on. Used by the unit's `ExecStartPre`. |
 
 - Root: yes in production. Writes `dashboard-tls.crt` (0644) and `dashboard-tls.key` (root:`familymon` 0640) in `$FAMILYMON_CONFIG_DIR`, else `/etc/familymon`. Needs `openssl`.
 - Valid for 825 days. The unit's `ExecStartPre` makes a new one when the service starts within 30 days of expiry, so the same trust steps are needed then.
-- Output: the certificate path, its `SHA-256 fingerprint` and `valid until`.
+- Output: the certificate path, its `SHA-256 fingerprint`, the `phone code` and `valid until`, plus a note when the key or the certificate is new.
+- The phone code is the first 20 hex digits of the SHA-256 of the public key, for [pairing the app](../dashboard/certificate.md#phones-and-tablets). Every renewal keeps the key, also the automatic one. A key that cannot be read is replaced.
 - The certificate names the host name, `<host>.local`, `localhost` and the addresses the laptop has at that moment. After an address change the host names still match, but opening the laptop by its new address brings the warning back; `--renew` and a restart include it.
 - Making the browser accept it: [Stop the browser's certificate warning](../dashboard/certificate.md).
 
@@ -673,6 +675,7 @@ Drop today's hour grants for USER and converge back to policy (guarded).
 familymonctl enforce revoke USER
 ```
 
+- Also drops the grant of the dashboard's **Keep open** button (note `dashboard button`). Game minutes are not taken back.
 - `USER`: required. No `--force`. Root: effectively yes. Class: TOUCHES-PROCESSES and WRITES-STATE (`grants.json`, timekpr). No event is written.
 - If narrowing would cut off an active session it removes the grants but leaves timekpr unchanged and prints `revoked N grant(s); timekpr NOT narrowed now (would cut the active session) — the reconciler converges once safe`; exit 0.
 - Otherwise prints `revoked N grant(s); M timekpr change(s) applied`.
@@ -720,6 +723,7 @@ familymonctl enforce web-block [--dry-run] [--schedule FILE]
 | `--schedule` | existing file | `/var/lib/familymon/schedule.yaml` | Schedule YAML to evaluate. |
 
 - Needs `web_block.enabled: true` and a string `user` in `policy.yaml`. A bad `web_block` config is an error.
+- A real run without `--schedule` also writes today's limits from timekpr to `limits.json`, for [the dashboard's figures](../dashboard/README.md#game-time-left). It does so last, however the block went, and also when web blocking is off. A failure is only logged (`today's limits not published`).
 - Root for a real run. Class: TOUCHES-PROCESSES and WRITES-STATE. Writes `/etc/opt/chrome/policies/managed/familymon.json` (a write failure for lack of permission says to run as root), writes `web_block` and `lesson_close` events to the DB, may send the user a notification, and may close forbidden processes.
 - The process sweep scans whenever web-block is enabled, but closes processes only while a lesson is in progress and only as root. It refuses uid 0. Matching processes of the policy user get SIGTERM, then SIGKILL after a 3 s grace.
 - No schedule file and web-block enabled: prints a warning that nothing will be blocked until one is imported.

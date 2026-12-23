@@ -18,8 +18,11 @@ export PATH="/usr/bin:/usr/local/bin:/bin:${PATH:-}"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # The target is never hardcoded: set FAMILYMON_APT_HOST=user@host, or keep it in
-# an untracked private/deploy.conf (sourced if present).
+# an untracked private/deploy.conf (sourced if present). The environment wins, so
+# that a second laptop can be named for one run.
+ASKED_HOST="${FAMILYMON_APT_HOST:-}"
 [ -f "$REPO/private/deploy.conf" ] && . "$REPO/private/deploy.conf"
+FAMILYMON_APT_HOST="${ASKED_HOST:-${FAMILYMON_APT_HOST:-}}"
 TARGET_HOST="${FAMILYMON_APT_HOST:?set FAMILYMON_APT_HOST=user@host (the machine hosting the flat apt repo)}"
 TARGET_DIR="/srv/familymon-apt"
 LOCAL_REPO="$REPO/dist/repo"

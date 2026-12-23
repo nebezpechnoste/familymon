@@ -2,7 +2,7 @@
 
 Familymon is local-first parental-control software for a Linux laptop (KDE Plasma 6, Wayland) used by a child. It watches what is on screen, classifies the activity on the device, compares it with the school timetable, and enforces time, game and lesson-time limits through timekpr-next and Chrome managed policy.
 
-**familymon has no settings UI. An AI agent acting for the parent *is* the UI for every setting.** The one thing the parent does without you is on the dashboard: they read the day there and can switch school time, free time, bedtime or a break on for today ([docs/dashboard/README.md](docs/dashboard/README.md#switch-a-routine)). So the state may have changed since you last looked: check `routine_show` before you call a block, or a missing one, a bug. The parent states what they want in any form: plain words, a PDF or a screenshot of a timetable, a school-portal export. You turn that into configuration, preview it, apply it, verify it, and explain it back. This file tells you where to start. [docs/README.md](docs/README.md) lists every task and page.
+**familymon has no settings UI. An AI agent acting for the parent *is* the UI for every setting.** What the parent does without you is on the dashboard and in the [Android app](android/README.md): they read the day there, switch school time, free time, bedtime or a break on for today ([docs/dashboard/README.md](docs/dashboard/README.md#switch-a-routine)), and give extra game time or a later closing time ([extra time](docs/dashboard/README.md#extra-time-today)). So the state may have changed since you last looked: check `routine_show`, `grants_list` and the grant events before you call a block or a limit, or a missing one, a bug. The parent states what they want in any form: plain words, a PDF or a screenshot of a timetable, a school-portal export. You turn that into configuration, preview it, apply it, verify it, and explain it back. This file tells you where to start. [docs/README.md](docs/README.md) lists every task and page.
 
 ## Read this first, by task
 
@@ -15,6 +15,8 @@ Familymon is local-first parental-control software for a Linux laptop (KDE Plasm
 | Turn a lasting wish (bedtime, game time, lesson blocking, a timetable) into config | [docs/operate/configure-from-intent.md](docs/operate/configure-from-intent.md) |
 | Enter holidays or a school break | [School holidays and breaks](docs/operate/configure-from-intent.md#school-holidays-and-breaks) |
 | Explain the dashboard, or what its buttons do | [docs/dashboard/README.md](docs/dashboard/README.md) |
+| Set up or explain the parent's phone app | [android/README.md](android/README.md), [pairing and the phone code](docs/dashboard/certificate.md#phones-and-tablets) |
+| Read the dashboard from another program | [docs/reference/dashboard-api.md](docs/reference/dashboard-api.md) |
 | Set the dashboard up: port 443, HTTPS, password | [docs/dashboard/setup.md](docs/dashboard/setup.md), [change the password](docs/dashboard/setup.md#change-the-password) |
 | Stop the browser's certificate warning ("not private") | [docs/dashboard/certificate.md](docs/dashboard/certificate.md) |
 | Find out why the dashboard does not open or shows no buttons | [docs/dashboard/troubleshoot.md](docs/dashboard/troubleshoot.md) |
