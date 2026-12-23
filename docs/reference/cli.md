@@ -419,7 +419,7 @@ familymonctl dashboard-cert [--renew] [--if-enabled]
 
 | Option | Meaning |
 |---|---|
-| `--renew` | Make a new one even if the current one is good. Every browser warns again. Restart `familymon-dashboard.service` afterwards. |
+| `--renew` | Make a new one even if the current one is good. Every browser warns again, and computers that [trusted the old one](../operate/install.md#trust-the-certificate-on-the-parents-computers) need the new one. Restart `familymon-dashboard.service` afterwards. |
 | `--if-enabled` | Do nothing unless `FAMILYMON_DASH_TLS` is on. Used by the unit's `ExecStartPre`. |
 
 - Root: yes in production. Writes `dashboard-tls.crt` (0644) and `dashboard-tls.key` (root:`familymon` 0640) in `$FAMILYMON_CONFIG_DIR`, else `/etc/familymon`. Needs `openssl`.

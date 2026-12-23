@@ -84,7 +84,7 @@ Familymon is in daily use in one household. Gaps, deliberate for now:
 - The lesson rule flags known entertainment video and allows everything else. The planned inversion (allow only class platforms during lessons) is not built.
 - Classification is heuristic only. The OCR, keyword and local vision-model stages of the original plan are still planned, not built; their dependencies are not shipped until they are.
 - The live lesson warning only sees captures that the 5-minute classification pass has labelled, so a short distraction can escape the warning. It still shows in the timeline.
-- The dashboard's HTTPS is off by default and uses a self-signed certificate.
+- The dashboard's HTTPS is off by default and uses a self-signed certificate. [Computers can be told to trust it](docs/operate/install.md#trust-the-certificate-on-the-parents-computers); phones keep warning. An app of our own that pins the certificate, or a certificate on the parent's domain, would end that. Not built.
 
 ## Contributing and security
 

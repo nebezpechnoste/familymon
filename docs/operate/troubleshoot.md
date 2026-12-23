@@ -512,8 +512,9 @@ Check:
 3. **Bind address.** Default is `127.0.0.1`, reachable only from the same machine. Set `FAMILYMON_DASH_BIND` (for example `0.0.0.0`) for LAN access, or pass `--bind`. Port is `FAMILYMON_DASH_PORT`, default 8765. With the `no-loopback.conf` drop-in the laptop itself gets no answer on any address; that is its purpose.
 4. **401.** HTTP Basic, realm `familymon`, one shared user and password. All routes require it.
 5. **http or https.** With `FAMILYMON_DASH_TLS=on` only `https://` answers; plain `http://` gets an empty reply. "no certificate" in the journal: `sudo familymonctl dashboard-cert`, then restart. Without TLS, exposing the page beyond localhost sends credentials and the kid's activity metadata unencrypted. The dashboard shows metadata only. No screenshot route exists.
-6. **Wrong data or no data.** The dashboard runs as `familymon` with `FAMILYMON_STATE_DIR=/var/lib/familymon` and opens the DB read-only through group read access. If it shows nothing, check `ls -ld /var/lib/familymon` (root:`familymon` 0750) and that `captures.db` is group-readable (`sudo ls -l /var/lib/familymon/captures.db`).
-7. **Stale code** after upgrade: see [Stale code after upgrade](#stale-code-after-upgrade).
+6. **Certificate warning.** Expected with a self-signed certificate; Chrome and Brave repeat it every 7 days until the certificate is trusted ([install.md](install.md#trust-the-certificate-on-the-parents-computers)). Still there after that: the browser has not been restarted since, it keeps another store, or the certificate was renewed. Compare the fingerprint with `sudo familymonctl dashboard-cert` before typing the password.
+7. **Wrong data or no data.** The dashboard runs as `familymon` with `FAMILYMON_STATE_DIR=/var/lib/familymon` and opens the DB read-only through group read access. If it shows nothing, check `ls -ld /var/lib/familymon` (root:`familymon` 0750) and that `captures.db` is group-readable (`sudo ls -l /var/lib/familymon/captures.db`).
+8. **Stale code** after upgrade: see [Stale code after upgrade](#stale-code-after-upgrade).
 
 `/d/<day>` with an invalid date returns 400. `/api/captures` and `/api/stats` do not catch the parse error for an invalid `day`, so they should return a server error (500). This is read from the code, not exercised.
 

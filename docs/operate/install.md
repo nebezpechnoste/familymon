@@ -187,11 +187,46 @@ sudo familymonctl dashboard-cert    # prints the fingerprint
 
 It also ends SSH tunnels to the page and checks with `curl` on the laptop; do not use it with the default bind. Undo: delete the file and repeat the third line.
 
-Open `https://192.0.2.10/` (the laptop's address; type the `https://`) from the parent's phone or computer. The browser warns once, because the certificate is self-signed: compare the SHA-256 fingerprint it shows with the printed one, then accept. A new warning later means a new certificate (after `dashboard-cert --renew`, or within 30 days of its expiry) or somebody in between: compare again before typing the password.
+Open `https://192.0.2.10/` (the laptop's address; type the `https://`) from the parent's phone or computer. The browser warns, because the certificate is self-signed: compare the SHA-256 fingerprint it shows with the printed one, then accept. Chrome and Brave forget the answer after 7 days and warn again; Firefox on a computer keeps it, per profile. To end the warnings, [trust the certificate](#trust-the-certificate-on-the-parents-computers) on each computer. A warning after that means a new certificate (after `dashboard-cert --renew`, or within 30 days of its expiry) or somebody in between: compare again before typing the password.
 
 The buttons need the port and the bind. The port must be below 1024, which no other account on the laptop can take over; the unit has the capability for it (`CAP_NET_BIND_SERVICE`). On the default 8765, or any port from 1024 up, the page is view-only and says why. The bind must reach the LAN or VPN, because the buttons are not shown to a client on the laptop itself, an SSH tunnel included.
 
 Routes (all need auth, metadata only, no screenshot route): `GET /`, `GET /d/YYYY-MM-DD`, `GET /api/captures?day=`, `GET /api/stats?day=`, `POST /routine`. The routine buttons are school time, free time, bedtime and back to schedule. Read [../develop/tamper-resistance.md](../develop/tamper-resistance.md) before exposing them. The banner shows the capture heartbeat (see [verify-and-health.md](verify-and-health.md)) and, when there were problems that day, a red line counting failed captures and rejected forged window-list pushes.
+
+### Trust the certificate on the parent's computers
+
+For Chrome, Brave and other Chromium browsers on Linux. Run it on the parent's computer, as the user who browses, not on the kid's laptop. It trusts this one certificate and nothing else: it is not a certificate authority and cannot vouch for other sites.
+
+1. Fetch the certificate over SSH, which already knows the laptop, so there is no fingerprint to compare. Without SSH, copy the file any other way and compare its fingerprint with the one `dashboard-cert` prints.
+
+   ```bash
+   scp parent@kid-laptop:/etc/familymon/dashboard-tls.crt .
+   openssl x509 -in dashboard-tls.crt -noout -fingerprint -sha256
+   ```
+
+2. Install the tool that edits the browsers' certificate store (package `libnss3-tools` on Debian and Ubuntu, root) and find the store. All profiles of all Chromium browsers of the account share one. Older accounts have it in `~/.pki/nssdb`; where that does not exist, current Chrome uses `~/.local/share/pki/nssdb`. If neither exists, start the browser once.
+
+   ```bash
+   sudo apt install libnss3-tools
+   db=~/.pki/nssdb; [ -d "$db" ] || db=~/.local/share/pki/nssdb
+   cp -a "$db" "$db.bak"
+   ```
+
+3. Add the certificate and look at the result. `P,,` means a trusted server certificate; do not use `C`, which would make it an authority.
+
+   ```bash
+   certutil -A -d "sql:$db" -n "familymon dashboard" -t "P,," -i dashboard-tls.crt
+   certutil -L -d "sql:$db"      # familymon dashboard   P,,
+   ```
+
+4. Restart the browser: `chrome://restart` or `brave://restart` in the address bar reopens the tabs. Browsers read the store only when they start, so until then the warning stays.
+
+Undo: `certutil -D -d "sql:$db" -n "familymon dashboard"` and restart the browser. After `dashboard-cert --renew`, run the undo, then steps 1, 3 and 4 with the new file.
+
+- **Firefox** has a store of its own per profile. Accept the warning once in each profile; it is kept (not in private windows).
+- **The system-wide stores** (`/etc/pki/nssdb`, `update-ca-certificates`) do not help: these browsers do not read them.
+- **Browsers in a Snap or Flatpak** may keep their own store elsewhere. Not tested, like Windows and macOS.
+- **Phones** have no such route: they install authorities, and this certificate is not one. Accept the warning when it comes. A certificate on the parent's own domain would work there, but familymon has no setting for one yet.
 
 ## 9. MCP for the parent's agent (optional)
 
