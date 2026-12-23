@@ -20,7 +20,9 @@ so both have landed by the time it starts. `morning` applies the same block
 from the start of the day until the first lesson has ended (on a day without
 lessons, until `free_days_until`, or `break_days_until` inside a school
 break, where `break_allow_domains` can stay open), so the day starts with
-school. Known gaps, by design for now:
+school. A routine the parent switched on by hand (policy/routines.py) goes
+before all of this: `school` raises the block now, `free` keeps it down.
+Known gaps, by design for now:
 native apps (Telegram Desktop, Steam, Sober) are timekpr's domain; the file
 only governs Chrome (the only browser on the target — the Firefox snap was
 removed).
@@ -47,6 +49,7 @@ import yaml
 from familymon.analyze.categories import Category
 from familymon.policy.crx import ExtensionRef
 from familymon.policy.enforcement import PolicyError
+from familymon.policy.routines import FREE, SCHOOL, Period
 from familymon.policy.schedule import Schedule, ScheduleBlock
 
 # Chrome reads every file in this directory (any name), lexically merged.
@@ -116,7 +119,8 @@ class WebBlockConfig:
 
 # The synthetic block's subject (what the extension's page and notices say).
 MORNING_SUBJECT = "Morning quiet time"
-# The same on a school-break day, where the rule may run into the afternoon.
+# The same on a school-break day, where the rule may run into the afternoon,
+# and for school time switched on by hand.
 BREAK_DAY_SUBJECT = "School time"
 
 PRIVATE_MODES: tuple[str, ...] = ("lessons", "always", "off")
@@ -368,6 +372,9 @@ class WebBlockPlan:
     # True while a break too short to unblock (`min_break_minutes`) holds it;
     # `block` is then the next lesson and `upcoming` is also true.
     short_break: bool = False
+    # The manual routine that decided this plan: `school` holds the block
+    # (`block` is synthetic unless a lesson is on), `free` keeps it down.
+    manual: Period | None = None
 
 
 def lessons_today(schedule: Schedule, now: datetime) -> list[ScheduleBlock]:
@@ -416,6 +423,18 @@ def morning_block(
     return ScheduleBlock(now.strftime("%A"), clock_time(0, 0), end, subject, category="school")
 
 
+def manual_school_block(period: Period) -> ScheduleBlock:
+    """The synthetic block of a school routine switched on by hand."""
+    end = clock_time(23, 59) if period.rest_of_day else period.end.time()
+    return ScheduleBlock(
+        period.start.strftime("%A"),
+        period.start.time(),
+        end,
+        BREAK_DAY_SUBJECT,
+        category="school",
+    )
+
+
 def upcoming_block(
     schedule: Schedule, now: datetime, lead_minutes: int, min_break_minutes: int
 ) -> tuple[ScheduleBlock | None, bool]:
@@ -445,11 +464,20 @@ def plan_web_block(
     table: dict[str, list[str]],
     *,
     extension: ExtensionRef | None = None,
+    routine: Period | None = None,
 ) -> WebBlockPlan:
     if not cfg.enabled:
         return WebBlockPlan(block=None, document=None)
+    manual = routine if routine is not None and routine.routine in (SCHOOL, FREE) else None
+    lifted = manual is not None and manual.routine == FREE
+    if lifted:
+        schedule = None  # nothing on the timetable counts, lead window included
     block = schedule.block_at(now, category="school") if schedule is not None else None
     upcoming = morning = short_break = False
+    forced = False
+    if block is None and manual is not None and not lifted:
+        block = manual_school_block(manual)
+        forced = True
     if block is None and schedule is not None and cfg.morning:
         block = morning_block(
             schedule, now, cfg.morning_free_days_until, cfg.morning_break_days_until
@@ -460,7 +488,7 @@ def plan_web_block(
         upcoming = block is not None
     break_allow = (
         cfg.morning_break_allow_domains
-        if morning and schedule is not None and is_break_day(schedule, now)
+        if (morning or forced) and schedule is not None and is_break_day(schedule, now)
         else ()
     )
     blocked, allowed = build_blocklist(cfg, table, break_allow)
@@ -473,9 +501,11 @@ def plan_web_block(
             document=chrome_policy_document((), (), extension=extension, private_windows=private),
             blocked=blocked,
             extension=extension,
+            manual=manual,
         )
     return WebBlockPlan(
         block=block,
+        manual=manual,
         upcoming=upcoming,
         morning=morning,
         short_break=short_break,
@@ -533,12 +563,26 @@ def reconcile(path: Path, document: dict | None) -> bool:
     return True
 
 
+def _until(period: Period) -> str:
+    return "the end of the day" if period.rest_of_day else f"{period.end:%H:%M}"
+
+
 def describe(plan: WebBlockPlan) -> str:
     if plan.document is None:
         return "web_block disabled — Chrome policy file removed if present"
+    if plan.block is None and plan.manual is not None:
+        return (
+            f"free time switched on by hand until {_until(plan.manual)} \u2014 "
+            f"{len(plan.blocked)} domain(s) unblocked"
+        )
     if plan.block is None:
         return f"no lesson in progress — {len(plan.blocked)} domain(s) unblocked"
     b = plan.block
+    if plan.manual is not None:
+        return (
+            f"school time switched on by hand until {_until(plan.manual)} \u2014 "
+            f"{len(plan.blocked)} domain(s) blocked in Chrome"
+        )
     if plan.morning:
         return (
             f"{b.subject.lower()} until {b.end:%H:%M} \u2014 "

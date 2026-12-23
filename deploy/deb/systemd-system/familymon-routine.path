@@ -1,0 +1,10 @@
+# The dashboard's routine buttons (school time, free time, bedtime, back to
+# the schedule) leave a request file here; root picks it up at once.
+[Unit]
+Description=familymon routine requests from the dashboard
+
+[Path]
+PathExistsGlob=/var/lib/familymon/requests/*.json
+
+[Install]
+WantedBy=multi-user.target

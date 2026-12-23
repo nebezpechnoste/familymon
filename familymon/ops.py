@@ -32,6 +32,8 @@ from familymon.config import (
     config_file,
     db_path,
     policy_path,
+    routine_requests_dir,
+    routines_path,
     schedule_path,
     screenshots_dir,
     state_dir,
@@ -39,21 +41,36 @@ from familymon.config import (
 from familymon.policy.enforcement import (
     _DAY_NAMES,
     _UNLIMITED_SECONDS,
+    KEEPS_SESSION,
     PolicyError,
     TimekprUserSettings,
     apply_break_limits,
     apply_grants,
     break_playtime_limits,
     build_settings,
+    cut_hours,
     load_policy,
     parse_duration,
     plan_changes,
     plan_is_safe_now,
 )
+from familymon.policy.routines import (
+    BEDTIME,
+    SCHOOL,
+    Period,
+    Request,
+    RoutineStore,
+    new_period,
+    take_requests,
+)
 from familymon.storage import perms
 
 DAY_NAMES = _DAY_NAMES
 log = logging.getLogger(__name__)
+
+# Lockout while a bedtime switched on by hand holds. The policy may say
+# `suspend`, but a sleeping laptop cannot be reached to end it early.
+MANUAL_LOCKOUT = "lock"
 
 
 class OpsError(Exception):
@@ -177,7 +194,7 @@ def _hhmm(value: str, what: str) -> time:
 
 def _hours_label(hours) -> str:
     """'07:00-21:59' for a contiguous run of whole hours, else timekpr's
-    spelling ('7;8;22[00-29]'), '(none)' when empty."""
+    spelling ('7;8;22[00-30]', end exclusive), '(none)' when empty."""
     hours = tuple(hours)
     if not hours:
         return "(none)"
@@ -191,6 +208,22 @@ def _hours_label(hours) -> str:
 
 def _limit_label(seconds: int) -> str:
     return "unlimited" if seconds >= _UNLIMITED_SECONDS else f"{seconds}s"
+
+
+@contextlib.contextmanager
+def _routines_locked():
+    """One change at a time. The CLI, the MCP server, the dashboard's request
+    unit and the hourly reconciler are separate processes; a reconciler that
+    planned before a bedtime was stored would undo it on applying. Not
+    re-entrant."""
+    import fcntl
+
+    path = routines_path().with_name(".routines.lock")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with path.open("w") as f:
+        path.chmod(0o600)
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
 
 
 # ---------------------------------------------------------------------------
@@ -817,7 +850,7 @@ def _break_day_test(path: Path):
 
 def desired_settings(now: datetime | None = None) -> TimekprUserSettings:
     """policy.yaml + the Steam scan + school breaks + today's active grants
-    -> desired timekpr state."""
+    + a bedtime switched on by hand -> desired timekpr state."""
     from familymon.capture.games import GameLibrary
     from familymon.policy.grants import GrantStore, active_windows
 
@@ -845,7 +878,12 @@ def desired_settings(now: datetime | None = None) -> TimekprUserSettings:
     # One-off grants widen today's window; folding them in here is what stops
     # the hourly reconciler from reverting them.
     windows = active_windows(GrantStore(state_dir() / "grants.json"), settings.user, now)
-    return apply_grants(settings, windows, now.date())
+    settings = apply_grants(settings, windows, now.date())
+    manual = RoutineStore(routines_path()).current(now)
+    if manual is not None and manual.routine == BEDTIME:
+        # After the grants: bedtime by hand is the parent's latest word.
+        settings = cut_hours(settings, manual.start, manual.end, lockout=MANUAL_LOCKOUT)
+    return settings
 
 
 def _live_dict(user: str, live) -> dict[str, Any]:
@@ -915,6 +953,7 @@ def plan_summary(*, transport=None, now: datetime | None = None) -> dict[str, An
     }
 
 
+@_routines_locked()
 def apply_policy(*, force: bool = False, transport=None, now: datetime | None = None) -> dict:
     """Apply the policy to the live timekpr daemon (minimal diff).
 
@@ -959,6 +998,7 @@ def grants_active(now: datetime | None = None) -> dict[str, Any]:
     }
 
 
+@_routines_locked()
 def grant(
     user: str,
     *,
@@ -990,6 +1030,9 @@ def grant(
     transport = transport or _transport()
     out: dict[str, Any] = {"user": user}
     if until:
+        manual = RoutineStore(routines_path()).current(now)
+        if manual is not None and manual.routine == BEDTIME:
+            raise OpsError("bedtime was switched on by hand; stop that first (routine stop)")
         try:
             start, end = until_today(
                 _hhmm(until, "until"),
@@ -1042,6 +1085,7 @@ def grant(
     return out
 
 
+@_routines_locked()
 def revoke_grants(user: str, *, transport=None, now: datetime | None = None) -> dict[str, Any]:
     """Drop today's hour grants for the user and converge back to policy,
     unless narrowing now would cut the active session (then the reconciler
@@ -1068,6 +1112,282 @@ def revoke_grants(user: str, *, transport=None, now: datetime | None = None) -> 
         }
     transport.apply(changes)
     return {"user": user, "revoked": n, "applied": _changes_list(changes), "deferred": False}
+
+
+# ---------------------------------------------------------------------------
+# Routines switched on by hand
+# ---------------------------------------------------------------------------
+
+
+def _production() -> bool:
+    """The deployed install, as opposed to a test or dev run: only there may
+    a routine start a unit or write to the child's desktop."""
+    return os.geteuid() == 0 and state_dir() == Path("/var/lib/familymon")
+
+
+def _converge_bedtime(user: str, now: datetime, transport, *, strict: bool) -> dict[str, Any]:
+    """Bring today's allowed hours and the lockout, and nothing else, in line
+    with the routine just stored. Other pending policy changes stay pending.
+
+    Never cuts a live session: a bedtime leaves its notice inside the window.
+    Should the current minute be excluded all the same, `strict` raises and
+    otherwise the reconciler is left to converge later."""
+    desired = desired_settings(now)
+    live = transport.get_live_state(user)
+    idx = now.weekday()
+    mine = {f"allowed_hours[{_DAY_NAMES[idx]}]", "lockout"}
+    changes = [c for c in plan_changes(desired, live) if c.setting in mine]
+    allowed = any(w.covers(now.time()) for w in desired.allowed_hours[idx])
+    was_allowed = any(w.covers(now.time()) for w in live.allowed_hours[idx])
+    if changes and live.active_session_count and was_allowed and not allowed:
+        reason = f"the allowed hours exclude the current time ({now:%H:%M})"
+        if strict:
+            raise UnsafeNow((reason,), action="start bedtime")
+        return {"timekpr_changes": [], "deferred": True}
+    if strict:
+        transport.apply(changes)
+        return {"timekpr_changes": _changes_list(changes), "deferred": False}
+    # Reopening: hours first, so a failure halfway leaves `lock` on the cut
+    # hours and not `suspend`, out of the parent's reach. Once the hours are
+    # back the routine is over; the lockout can wait for the reconciler, and
+    # must when it would end a session that is still locked out.
+    lockout = [c for c in changes if c.setting == "lockout"]
+    done = [c for c in changes if c.setting != "lockout"]
+    transport.apply(done)
+    if live.active_session_count and not allowed and desired.lockout not in KEEPS_SESSION:
+        return {"timekpr_changes": _changes_list(done), "deferred": bool(lockout)}
+    try:
+        transport.apply(lockout)
+    except Exception as e:
+        log.warning("lockout not put back, the reconciler will: %s", e)
+        return {"timekpr_changes": _changes_list(done), "deferred": True}
+    return {"timekpr_changes": _changes_list([*done, *lockout]), "deferred": False}
+
+
+def _period_dict(p: Period) -> dict[str, Any]:
+    return {
+        "routine": p.routine,
+        "label": p.label,
+        "start": p.start.isoformat(timespec="seconds"),
+        "end": p.end.isoformat(timespec="seconds"),
+        "until": None if p.rest_of_day else p.end.strftime("%H:%M"),
+        "source": p.source,
+        "note": p.note,
+    }
+
+
+def _tell_child(user: str, summary: str, body: str) -> None:
+    """Best effort and brief: the child owns the socket this talks to and
+    could let it hang."""
+    if not _production():
+        return
+    from familymon.notify import send_as
+
+    try:
+        send_as(user, summary, body, timeout_seconds=3)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("routine notice not delivered: %s", e)
+
+
+def _kick_web_block() -> None:
+    """Run the web-block tick now instead of at the next minute."""
+    if not _production():
+        return
+    try:
+        subprocess.run(
+            ["systemctl", "start", "--no-block", "familymon-webblock.service"],
+            check=False,
+            timeout=10,
+            capture_output=True,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("web-block tick not started, the timer will do it: %s", e)
+
+
+def _switch_routine(user: str, build, now: datetime, transport) -> tuple[Period | None, dict]:
+    """Store what `build(current)` returns (a new period, or None to go back
+    to the schedule) and converge timekpr when a bedtime begins or ends. If
+    that fails the file is put back, so a routine is never recorded that does
+    not hold."""
+    store = RoutineStore(routines_path())
+    with _routines_locked():
+        before = store.periods()
+        previous = store.current(now)
+        period = build(previous)
+        kept = store.ended(now)
+        if period is not None:
+            # A bedtime with a new end replaces the old one, start included.
+            kept = [*(p for p in kept if p.end <= period.start), period]
+        store.save(kept)
+        hours: dict[str, Any] = {"timekpr_changes": [], "deferred": False}
+        begins = period is not None and period.routine == BEDTIME
+        if begins or (previous is not None and previous.routine == BEDTIME):
+            try:
+                transport = transport if transport is not None else _transport()
+                hours = _converge_bedtime(user, now, transport, strict=begins)
+            except Exception as e:  # D-Bus, timekpra, anything: never record what does not hold
+                store.save(before)
+                try:  # half of it may have been applied
+                    _converge_bedtime(user, now, transport, strict=False)
+                except Exception as again:
+                    log.warning("timekpr not put back, the reconciler will: %s", again)
+                if isinstance(e, OpsError):
+                    raise
+                raise OpsError(f"timekpr did not take the change, nothing switched: {e}") from None
+    return previous, {"period": period, "hours": hours}
+
+
+def routine_start(
+    routine: str,
+    *,
+    until: str | None = None,
+    note: str = "",
+    source: str = "cli",
+    transport=None,
+    now: datetime | None = None,
+    tell=None,
+) -> dict[str, Any]:
+    """Switch a routine on by hand, now, over whatever the schedule says:
+    `school` (the lesson block), `free` (no lesson block) or `bedtime` (locks
+    after a short notice). Until HH:MM today, else for the rest of the day;
+    replaces a routine already switched on. `tell(user, summary, body)`
+    delivers the child's notice (default: at once)."""
+    from familymon.policy.webblock import parse_web_block
+
+    now = now or datetime.now()
+    user = _policy_user()
+    end = _hhmm(until, "until") if until else None
+    if routine == SCHOOL:
+        try:
+            enabled = parse_web_block(load_policy(policy_path())).enabled
+        except PolicyError as e:
+            raise OpsError(f"policy.yaml is unusable: {e}") from None
+        if not enabled:
+            raise OpsError("web_block is off in policy.yaml, so school time would block nothing")
+
+    def build(current: Period | None) -> Period:
+        try:
+            return new_period(
+                routine, until=end, now=now, source=source, note=note, current=current
+            )
+        except ValueError as e:
+            raise OpsError(str(e)) from None
+
+    previous, done = _switch_routine(user, build, now, transport)
+    period = done["period"]
+    _audit("routine_start", {"user": user, **_period_dict(period)})
+    _kick_web_block()
+    (tell or _tell_child)(user, *_routine_notice(period, now))
+    return {
+        "user": user,
+        **_period_dict(period),
+        "replaced": _period_dict(previous) if previous else None,
+        "hours": done["hours"],
+    }
+
+
+def _routine_notice(p: Period, now: datetime) -> tuple[str, str]:
+    until = "for the rest of the day" if p.rest_of_day else f"until {p.end:%H:%M}"
+    if p.routine == BEDTIME and now < p.start:
+        return p.label, (
+            f"Switched on by your parent: the laptop locks at {p.start:%H:%M} {until}. "
+            "Save your work now."
+        )
+    return p.label, f"Switched on by your parent {until}."
+
+
+def routine_stop(
+    *, source: str = "cli", transport=None, now: datetime | None = None, tell=None
+) -> dict[str, Any]:
+    """End the routine switched on by hand; the schedule applies again."""
+    now = now or datetime.now()
+    user = _policy_user()
+    previous, done = _switch_routine(user, lambda _current: None, now, transport)
+    if previous is None:
+        return {"user": user, "stopped": None, "hours": done["hours"]}
+    _audit("routine_stop", {"user": user, "source": source, "routine": previous.routine})
+    _kick_web_block()
+    (tell or _tell_child)(user, f"{previous.label} is over", "Your normal schedule applies again.")
+    return {"user": user, "stopped": _period_dict(previous), "hours": done["hours"]}
+
+
+def routine_show(now: datetime | None = None) -> dict[str, Any]:
+    """What applies right now, whether by hand or by schedule, and today's
+    manual periods."""
+    from familymon.policy.routines import load_effective_schedule
+    from familymon.policy.schedule import Schedule
+    from familymon.policy.webblock import describe, load_domain_table, parse_web_block
+    from familymon.policy.webblock import plan_web_block as plan_block
+
+    now = now or datetime.now()
+    store = RoutineStore(routines_path())
+    manual = store.current(now)
+    schedule: Schedule | None = None
+    try:
+        if schedule_path().exists():
+            schedule = load_effective_schedule(schedule_path(), store)
+        cfg = parse_web_block(load_policy(policy_path())) if policy_path().exists() else None
+        table = load_domain_table(config_file("domains_starter.yaml"))
+    except (PolicyError, ValueError, OSError, yaml.YAMLError) as e:
+        raise OpsError(f"cannot work out what applies now: {e}") from None
+    plan = plan_block(cfg, schedule, now, table, routine=manual) if cfg is not None else None
+    day = now.date()
+    return {
+        "now": now.isoformat(timespec="minutes"),
+        "manual": _period_dict(manual) if manual else None,
+        "school_block": bool(plan is not None and plan.block is not None),
+        "web_block": describe(plan) if plan is not None else None,
+        "today": [_period_dict(p) for p in store.periods() if p.start.date() == day],
+    }
+
+
+def routine_requests(*, transport=None, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Carry out the requests the dashboard left (familymon-routine.service)
+    and record how the last one went, for the dashboard to show."""
+    import time as clock
+
+    out = []
+    for rid, req in take_requests(routine_requests_dir(), clock.time()):
+        error: str | None = None
+        notices: list[tuple[str, str, str]] = []
+
+        def later(*notice: str, into=notices) -> None:
+            into.append(notice)
+
+        if not isinstance(req, Request):
+            error = req
+        else:
+            try:
+                if req.action == "stop":
+                    routine_stop(source="dashboard", transport=transport, now=now, tell=later)
+                else:
+                    routine_start(
+                        req.routine or "",
+                        until=req.until,
+                        source="dashboard",
+                        transport=transport,
+                        now=now,
+                        tell=later,
+                    )
+            except OpsError as e:
+                error = str(e)
+            except Exception as e:  # the page must not wait for an answer that never comes
+                log.exception("routine request %s failed", rid)
+                error = f"internal error ({type(e).__name__}), see the journal"
+        result = {
+            "id": rid,
+            "ok": error is None,
+            "error": error,
+            "at": (now or datetime.now()).isoformat(timespec="seconds"),
+        }
+        store = RoutineStore(routines_path())
+        with _routines_locked():
+            store.save(store.periods(), last_request=result)
+        # Only now: the page is waiting, and this can be slow.
+        for notice in notices:
+            _tell_child(*notice)
+        out.append(result)
+    return out
 
 
 def games_known() -> dict[str, Any]:

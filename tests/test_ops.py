@@ -317,9 +317,9 @@ def test_grant_until_and_playtime(state: Path, monkeypatch):
     assert r["hours"]["start"] == "21:30" and r["hours"]["end"] == "22:29"
     assert r["playtime_seconds"] == 1800 and fake.playtime_adjustments == [("kid", 1800)]
     assert ops.grants_active(now)["grants"][0]["note"] == "homework"
-    # The grant is folded into the desired state: 22[00-29] on Monday.
+    # The grant is folded into the desired state: 22[00-30] on Monday.
     desired = ops.desired_settings(now)
-    assert "22[00-29]" in ops._hours_label(desired.allowed_hours[0])
+    assert "22[00-30]" in ops._hours_label(desired.allowed_hours[0])
     with pytest.raises(ops.OpsError, match="already past"):
         ops.grant("kid", until="20:00", transport=fake, now=now)
     with pytest.raises(ops.OpsError, match="policy user is 'kid'"):

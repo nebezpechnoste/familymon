@@ -44,7 +44,8 @@ class Grant:
     def windows(self) -> tuple[HourWindow, ...]:
         """HourWindows covering start..end on the grant's day.
 
-        22:00-22:29 -> 22[00-29]; 21:40-23:10 -> 21[40-59], 22, 23[00-10]."""
+        As timekpr spells them: 22:00-22:29 -> 22[00-30]; 21:40-23:10 ->
+        21[40-60], 22, 23[00-11]."""
         s, e = _hhmm(self.start), _hhmm(self.end)
         if (e.hour, e.minute) < (s.hour, s.minute):
             raise ValueError(f"grant end {self.end} before start {self.start}")

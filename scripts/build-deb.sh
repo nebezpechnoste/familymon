@@ -10,7 +10,7 @@
 #   /opt/familymon/venv                 bundled env + familymon (non-editable)
 #   /usr/bin/familymonctl               thin wrapper into the venv
 #   /usr/lib/systemd/system/familymon-* every unit; all run as root except the
-#                                       read-only dashboard (user familymon)
+#                                       dashboard (user familymon)
 #   /etc/familymon/{messaging_apps,game_apps}.yaml   parent-editable conffiles
 #                                       (dpkg preserves local edits on upgrade)
 #   /usr/share/familymon/policy_example.yaml
@@ -99,6 +99,7 @@ install -D -m 0755 deploy/deb/bin/familymonctl "$STAGING/usr/bin/familymonctl"
 # them (docs/develop/tamper-resistance.md).
 install -d "$STAGING/usr/lib/systemd/system"
 install -m 0644 deploy/deb/systemd-system/*.service deploy/deb/systemd-system/*.timer \
+    deploy/deb/systemd-system/*.path \
     "$STAGING/usr/lib/systemd/system/"
 install -D -m 0644 familymon/defaults/messaging_apps.yaml \
     "$STAGING/etc/familymon/messaging_apps.yaml"
@@ -127,7 +128,7 @@ Section: admin
 Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_SIZE}
-Depends: python3 (>= ${PY_MINOR}), python3 (<< ${PY_NEXT}), kde-spectacle, sqlite3, libnotify-bin, adduser, util-linux, procps, findutils
+Depends: python3 (>= ${PY_MINOR}), python3 (<< ${PY_NEXT}), kde-spectacle, sqlite3, libnotify-bin, adduser, util-linux, procps, findutils, openssl, hostname
 Recommends: timekpr-next
 Maintainer: $(git config user.name) <$(git config user.email)>
 Description: Local-first parental-control monitoring
@@ -145,6 +146,7 @@ cat > "$STAGING/DEBIAN/postinst" <<'EOF'
 set -e
 UNITS_LONG="familymon-capture.service familymon-dashboard.service"
 TIMERS="familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer familymon-enforce.timer familymon-chargeback.timer familymon-webblock.timer familymon-retention.timer"
+PATHS="familymon-routine.path"
 OLD_USER_UNITS="familymon-capture.service familymon-dashboard.service familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer familymon-classify.service familymon-heartbeat.service familymon-notify.service"
 
 if [ "$1" = "configure" ]; then
@@ -163,6 +165,9 @@ if [ "$1" = "configure" ]; then
     install -d -m 0750 -o root -g familymon /var/lib/familymon
     chown root:familymon /var/lib/familymon
     chmod 0750 /var/lib/familymon
+    # The one directory the dashboard may write: routine requests, which
+    # familymon-routine.path hands to root. No listing for the group.
+    install -d -m 0730 -o root -g familymon /var/lib/familymon/requests
 
     # Retire earlier releases' per-user units: stop them in every running
     # user manager, then drop enable/mask links from every home. find(1)
@@ -185,7 +190,8 @@ if [ "$1" = "configure" ]; then
     fi
 
     systemctl daemon-reload || true
-    systemctl enable $UNITS_LONG $TIMERS >/dev/null 2>&1 || true
+    systemctl enable $UNITS_LONG $TIMERS $PATHS >/dev/null 2>&1 || true
+    systemctl restart $PATHS || true
     systemctl restart $UNITS_LONG || true
     systemctl start $TIMERS || true
 fi
@@ -199,7 +205,7 @@ if [ "$1" = "remove" ]; then
     systemctl disable --now familymon-capture.service familymon-dashboard.service \
         familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer \
         familymon-enforce.timer familymon-chargeback.timer familymon-webblock.timer \
-        familymon-retention.timer >/dev/null 2>&1 || true
+        familymon-retention.timer familymon-routine.path >/dev/null 2>&1 || true
 fi
 exit 0
 EOF

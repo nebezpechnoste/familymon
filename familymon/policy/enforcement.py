@@ -111,10 +111,12 @@ def _per_day(node: object, parse, what: str) -> list:
 class HourWindow:
     """One allowed hour, optionally restricted to a minute range (inclusive).
 
-    timekpr's CLI spells a whole hour as "22" and a partial one as
-    "22[00-29]"; over D-Bus it reports STARTMIN/ENDMIN with ENDMIN=60 meaning
-    the whole hour. Minute ranges are what make one-off grants precise
-    ("until 22:29", not "until 22:59")."""
+    `end_min` is the last allowed minute. timekpr's own end is exclusive (it
+    counts ENDMIN*60 seconds from the hour): its CLI spells a whole hour as
+    "22" and 22:00-22:29 as "22[00-30]", refuses a range whose end is not
+    after its start, and reports ENDMIN=60 for a range up to the full hour.
+    Only `cli()` and the transport's reader know that. Minute ranges are what
+    make one-off grants precise ("until 22:29", not "until 22:59")."""
 
     hour: int
     start_min: int = 0
@@ -127,7 +129,7 @@ class HourWindow:
     def cli(self) -> str:
         if self.whole:
             return str(self.hour)
-        return f"{self.hour}[{self.start_min:02d}-{self.end_min:02d}]"
+        return f"{self.hour}[{self.start_min:02d}-{self.end_min + 1:02d}]"
 
     def covers(self, t: time) -> bool:
         return t.hour == self.hour and self.start_min <= t.minute <= self.end_min
@@ -459,6 +461,11 @@ class SafetyVerdict:
     reasons: tuple[str, ...] = field(default=())
 
 
+# Lockout types that leave the child's programs running. The others
+# (terminate, kill, shutdown) lose unsaved work.
+KEEPS_SESSION = ("lock", "suspend", "suspendwake")
+
+
 def plan_is_safe_now(
     desired: TimekprUserSettings,
     live: LiveState,
@@ -478,7 +485,14 @@ def plan_is_safe_now(
 
     reasons: list[str] = []
     day_idx = when.weekday()  # Monday == 0, matches _DAY_NAMES order
-    if not any(w.covers(when.time()) for w in desired.allowed_hours[day_idx]):
+    # A session the live window already excludes is locked out as it is; the
+    # change cannot cut it off. Without this the reconciler would refuse all
+    # night after a bedtime by hand or an expired grant. Unless it also brings
+    # in a lockout that ends sessions: that waits for the morning.
+    already_out = not any(w.covers(when.time()) for w in live.allowed_hours[day_idx]) and (
+        desired.lockout == live.lockout or desired.lockout in KEEPS_SESSION
+    )
+    if not already_out and not any(w.covers(when.time()) for w in desired.allowed_hours[day_idx]):
         reasons.append(
             f"new allowed-hours window for {_DAY_NAMES[day_idx]} excludes the "
             f"current time ({when:%H:%M}) — would cut off the active session"
@@ -527,6 +541,32 @@ def apply_break_limits(
         if is_break_day(day):
             limits[day.weekday()] = break_limits[day.weekday()]
     return replace(settings, playtime_daily_limits=tuple(limits))
+
+
+def cut_hours(
+    settings: TimekprUserSettings, start: datetime, end: datetime, *, lockout: str
+) -> TimekprUserSettings:
+    """Take [start, end) out of the allowed hours of start's day and use
+    `lockout` meanwhile: a bedtime started by hand (policy/routines.py).
+
+    timekpr allows one minute range per hour. When a cut leaves a piece of an
+    hour on both sides, the later one is kept: the earlier is already past
+    whenever this can happen (`new_period` refuses a cut that short). A day
+    with nothing left gets the minute 00:00, because timekpr takes no empty
+    hour list."""
+    idx = start.weekday()
+    first = start.hour * 60 + start.minute
+    last = end.hour * 60 + end.minute if end.date() == start.date() else 24 * 60
+    kept: list[HourWindow] = []
+    for w in settings.allowed_hours[idx]:
+        a, b = w.hour * 60 + w.start_min, w.hour * 60 + w.end_min
+        if max(a, last) <= b:
+            kept.append(HourWindow(w.hour, max(a, last) % 60, w.end_min))
+        elif a <= min(b, first - 1):
+            kept.append(HourWindow(w.hour, w.start_min, min(b, first - 1) % 60))
+    hours = list(settings.allowed_hours)
+    hours[idx] = tuple(kept) or (HourWindow(0, 0, 0),)
+    return replace(settings, allowed_hours=tuple(hours), lockout=lockout)
 
 
 def apply_grants(

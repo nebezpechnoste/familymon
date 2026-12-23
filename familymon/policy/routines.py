@@ -1,0 +1,330 @@
+"""Routines the parent switches on by hand, overriding the schedule for the day.
+
+The schedule decides what applies when. A parent sometimes wants something
+else right now: school time on a free afternoon, free time in the middle of a
+lesson, bedtime early. A manual routine is a dated *period* in the root state
+dir (`routines.json`): it holds from the moment it is started until its end
+(`until`, else midnight), until the parent stops it, or until another one
+replaces it. Then the schedule applies again by itself.
+
+  school    the lesson block set (Chrome policy, browser sweep, forbid_apps)
+            is up, whatever the timetable says. On a school-break day
+            `web_block.morning.break_allow_domains` stay open, as they do in
+            that day's scheduled block.
+  free      no block is up, and lessons it covers do not count: no block, no
+            live warning, no conflict on the dashboard. Game budget, bedtime
+            and total limits are untouched.
+  bedtime   today's allowed hours are cut for the period, so timekpr locks the
+            session. It starts BEDTIME_NOTICE_MINUTES after the request, which
+            is what lets the child finish a sentence and keeps the change
+            inside the live-session guard. The lockout is `lock` meanwhile,
+            whatever the policy says: a suspended laptop could not be told to
+            stop.
+
+Past periods are kept (KEEP_DAYS) because the dashboard and `conflicts` judge
+old lessons too: one lifted by the parent must not turn into a conflict later.
+
+The dashboard may *request* a routine but never applies one: it runs
+unprivileged and drops a small file into `requests/`, which a root path unit
+picks up and validates (`take_requests`).
+"""
+
+import json
+import logging
+import os
+import secrets
+import shutil
+import stat
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+
+from familymon.policy.schedule import Schedule, ScheduleBlock
+
+logger = logging.getLogger(__name__)
+
+SCHOOL = "school"
+FREE = "free"
+BEDTIME = "bedtime"
+ROUTINES: tuple[str, ...] = (SCHOOL, FREE, BEDTIME)
+LABELS = {SCHOOL: "School time", FREE: "Free time", BEDTIME: "Bedtime"}
+
+BEDTIME_NOTICE_MINUTES = 2
+KEEP_DAYS = 400
+
+STORE_NAME = "routines.json"
+REQUESTS_DIR_NAME = "requests"
+# A request nobody picked up in time (path unit stopped, laptop asleep) is
+# dropped: the parent pressed the button for that moment, not for later.
+REQUEST_MAX_AGE_SECONDS = 60
+REQUEST_MAX_BYTES = 1024
+
+
+@dataclass(frozen=True)
+class Period:
+    routine: str
+    start: datetime
+    end: datetime  # exclusive; the next midnight when no end was given
+    source: str = ""  # cli, mcp or dashboard
+    note: str = ""
+
+    def covers(self, when: datetime) -> bool:
+        return self.start <= when < self.end
+
+    @property
+    def label(self) -> str:
+        return LABELS[self.routine]
+
+    @property
+    def rest_of_day(self) -> bool:
+        return self.end.time() == time(0, 0)
+
+    def to_dict(self) -> dict[str, str]:
+        d = asdict(self)
+        d["start"] = self.start.isoformat(timespec="seconds")
+        d["end"] = self.end.isoformat(timespec="seconds")
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Period:
+        routine = d["routine"]
+        if routine not in ROUTINES:
+            raise ValueError(f"unknown routine {routine!r}")
+        start, end = datetime.fromisoformat(d["start"]), datetime.fromisoformat(d["end"])
+        if start.tzinfo is not None or end.tzinfo is not None or end <= start:
+            raise ValueError(f"bad period {d!r}")
+        return cls(routine, start, end, str(d.get("source") or ""), str(d.get("note") or ""))
+
+
+def midnight_after(when: datetime) -> datetime:
+    return datetime.combine(when.date() + timedelta(days=1), time.min)
+
+
+def new_period(
+    routine: str,
+    *,
+    until: time | None,
+    now: datetime,
+    source: str = "",
+    note: str = "",
+    current: Period | None = None,
+) -> Period:
+    """The period a request made at `now` stands for. Raises ValueError with a
+    message for the parent when it makes no sense. A bedtime asked for while
+    one is on (`current`) keeps its start: a second notice would open the
+    laptop again for two minutes."""
+    if routine not in ROUTINES:
+        raise ValueError(f"unknown routine {routine!r}: give one of {', '.join(ROUTINES)}")
+    start = now.replace(microsecond=0)
+    if routine == BEDTIME and current is not None and current.routine == BEDTIME:
+        start = current.start
+    elif routine == BEDTIME:
+        # timekpr works in whole minutes; round up so the notice is never shorter.
+        start = now + timedelta(minutes=BEDTIME_NOTICE_MINUTES, seconds=59)
+        start = start.replace(second=0, microsecond=0)
+        if start.date() != now.date():
+            raise ValueError("the day is over in a moment; bedtime by hand lasts until midnight")
+    if until is None:
+        end = midnight_after(now)
+    else:
+        end = datetime.combine(now.date(), until)
+        if end <= max(start, now):
+            raise ValueError(f"until {until:%H:%M} is already past (now {now:%H:%M})")
+        if routine == BEDTIME and end.hour == start.hour and now < start:
+            # timekpr holds one minute range per hour: 19:00-19:11 and
+            # 19:40-19:59 cannot both be allowed. Once it has begun the
+            # earlier piece is past and no longer matters.
+            raise ValueError("bedtime must last into the next clock hour")
+    return Period(routine, start, end, source, note)
+
+
+class RoutineStore:
+    """`routines.json`: every period of the last KEEP_DAYS, oldest first, never
+    overlapping, plus the outcome of the last dashboard request. Written by
+    root only; readable by the dashboard's group."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def _raw(self) -> dict[str, Any]:
+        try:
+            raw = json.loads(self.path.read_text())
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as e:
+            logger.warning("%s unreadable, no manual routine applies: %s", self.path, e)
+            return {}
+        return raw if isinstance(raw, dict) else {}
+
+    def periods(self) -> list[Period]:
+        out = []
+        raw = self._raw().get("periods")
+        for d in raw if isinstance(raw, list) else []:
+            try:
+                out.append(Period.from_dict(d))
+            except (KeyError, TypeError, ValueError) as e:
+                logger.warning("skipping a bad period in %s: %s", self.path, e)
+        return out
+
+    def last_request(self) -> dict[str, Any] | None:
+        got = self._raw().get("last_request")
+        return got if isinstance(got, dict) else None
+
+    def save(
+        self, periods: Sequence[Period], *, last_request: dict[str, Any] | None = None
+    ) -> None:
+        from familymon.storage.perms import secure
+
+        payload: dict[str, Any] = {"periods": [p.to_dict() for p in periods]}
+        kept = last_request if last_request is not None else self.last_request()
+        if kept is not None:
+            payload["last_request"] = kept
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # Temp file + rename: timers and the dashboard read this concurrently.
+        tmp = self.path.with_name(f".{self.path.name}.tmp")
+        tmp.write_text(json.dumps(payload, indent=1, ensure_ascii=False))
+        secure(tmp, shared=True)
+        tmp.replace(self.path)
+
+    def current(self, now: datetime) -> Period | None:
+        """The period in force, or the bedtime about to begin (its notice is
+        running and timekpr already has the cut)."""
+        for p in reversed(self.periods()):
+            if p.end > now and (p.covers(now) or p.routine == BEDTIME):
+                return p
+        return None
+
+    def ended(self, now: datetime) -> list[Period]:
+        """The periods as they stand once whatever is in force at `now` stops."""
+        oldest = now - timedelta(days=KEEP_DAYS)
+        out = []
+        for p in self.periods():
+            if p.end <= oldest:
+                continue
+            if p.end > now:
+                p = replace(p, end=now.replace(microsecond=0))
+            if p.end > p.start:  # a bedtime stopped during its notice never was
+                out.append(p)
+        return out
+
+
+@dataclass
+class EffectiveSchedule(Schedule):
+    """The timetable with the parent's free-time periods applied: a `school`
+    block does not match while one holds. Read-only by nature; `save` it and
+    you only get the timetable back."""
+
+    lifted: tuple[Period, ...] = ()
+
+    def in_effect(self, block: ScheduleBlock, dt: datetime) -> bool:
+        if block.category == SCHOOL and any(p.covers(dt) for p in self.lifted):
+            return False
+        return super().in_effect(block, dt)
+
+
+def load_effective_schedule(schedule_path: Path, store: RoutineStore) -> EffectiveSchedule:
+    s = Schedule.load(schedule_path)
+    return EffectiveSchedule(
+        blocks=s.blocks,
+        timezone=s.timezone,
+        breaks=s.breaks,
+        lifted=tuple(p for p in store.periods() if p.routine == FREE),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Requests from the dashboard
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Request:
+    id: str
+    action: str  # "start" or "stop"
+    routine: str | None = None
+    until: str | None = None  # "HH:MM"
+
+
+def write_request(
+    directory: Path, action: str, *, routine: str | None = None, until: str | None = None
+) -> str:
+    """Drop a request for root to pick up; returns its id. Runs in the
+    dashboard, whose one writable directory this is."""
+    rid = secrets.token_hex(8)
+    body = json.dumps({"action": action, "routine": routine, "until": until})
+    tmp = directory / f".{rid}.tmp"
+    tmp.write_text(body)
+    tmp.replace(directory / f"{rid}.json")
+    return rid
+
+
+def _read_request(path: Path, now: float) -> Request:
+    # The directory belongs to an unprivileged service: no symlinks, no
+    # devices or FIFOs, nothing large, and only the three known fields.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("not a regular file")
+        if not -5 <= now - st.st_mtime <= REQUEST_MAX_AGE_SECONDS:
+            raise ValueError("too old, press the button again")
+        data = f.read(REQUEST_MAX_BYTES + 1)
+    if len(data) > REQUEST_MAX_BYTES:
+        raise ValueError("too large")
+    raw = json.loads(data)
+    if not isinstance(raw, dict) or set(raw) - {"action", "routine", "until"}:
+        raise ValueError("not a routine request")
+    action, routine, until = raw.get("action"), raw.get("routine"), raw.get("until")
+    if action not in ("start", "stop"):
+        raise ValueError("unknown action")
+    if action == "start" and routine not in ROUTINES:
+        raise ValueError("unknown routine")
+    if until is not None and not isinstance(until, str):
+        raise ValueError("bad end time")
+    if action == "stop":
+        routine = until = None
+    return Request(path.stem, action, routine, until or None)
+
+
+def take_requests(directory: Path, now: float) -> list[tuple[str, Request | str]]:
+    """Consume every pending request, oldest first: (id, request) or (id, why
+    it was refused). Each file is removed whatever it holds, so a bad one
+    cannot make the path unit fire for ever."""
+    found = []
+    for path in directory.glob("*.json"):
+        try:
+            found.append((path.lstat().st_mtime, path))
+        except OSError:
+            continue
+    out: list[tuple[str, Request | str]] = []
+    for _, path in sorted(found):
+        rid = path.stem[:32]
+        got: Request | str
+        try:
+            got = _read_request(path, now)
+        except (OSError, ValueError, RecursionError) as e:
+            logger.warning("refused routine request %s: %s", rid, e)
+            got = str(e) if type(e) is ValueError else "unreadable request"
+        # Whoever removes the file decides: gone already means the dashboard
+        # took the request back and told the parent so (dashboard/control.py).
+        if _remove(path):
+            out.append((rid, got))
+    return out
+
+
+def _remove(path: Path) -> bool:
+    """Take a request out of the glob's sight, then delete it. The rename
+    comes first because it always works: a directory nested deeply enough
+    defeats rmtree, and would start the path unit again for ever."""
+    trash = path.with_name(f".trash-{secrets.token_hex(8)}")
+    try:
+        path.rename(trash)
+    except FileNotFoundError:
+        return False
+    if trash.is_dir() and not trash.is_symlink():
+        shutil.rmtree(trash, ignore_errors=True)
+    else:
+        trash.unlink(missing_ok=True)
+    return True

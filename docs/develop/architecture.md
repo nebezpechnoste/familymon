@@ -10,10 +10,10 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 
 | Module | Role |
 |---|---|
-| `cli.py` | All `familymonctl` commands (capture, capture-supervise, capture-probe, classify, health, heartbeat, migrate-state, events, schedule, conflicts, enforce, extension, dashboard, plus `policy`, `config`, `personal-time`, `mcp` and `--json` output on several read commands). |
+| `cli.py` | All `familymonctl` commands (capture, capture-supervise, capture-probe, classify, health, heartbeat, migrate-state, events, schedule, conflicts, enforce, routine, extension, dashboard, plus `policy`, `config`, `personal-time`, `mcp` and `--json` output on several read commands). |
 | `config.py` | `state_dir()`, `monitored_user()` (`FAMILYMON_USER`, else `user:` in `policy.yaml`), `user_state_dir(user)` (only for `migrate-state`), DB/screenshot/schedule/policy paths, `config_file(name)` override order, `capture_interval_seconds()`. |
-| `ops.py` | The operations layer: one function per operator operation (status, health, events, timeline, schedule, policy get/validate/set, config get/set, enforce plan/apply/show, grants, games), returning plain data. The CLI commands and the MCP tools both call these, so the two surfaces cannot drift. |
-| `mcp_server.py` | The MCP server (`familymonctl mcp`): stdio transport, 21 typed tools over `ops.py`, each with read-only / destructive annotations. Needs the optional `mcp` extra (bundled in the deb). Tool list: [../reference/mcp.md](../reference/mcp.md). |
+| `ops.py` | The operations layer: one function per operator operation (status, health, events, timeline, schedule, policy get/validate/set, config get/set, enforce plan/apply/show, grants, games, manual routines), returning plain data. The CLI commands and the MCP tools both call these, so the two surfaces cannot drift. |
+| `mcp_server.py` | The MCP server (`familymonctl mcp`): stdio transport, 24 typed tools over `ops.py`, each with read-only / destructive annotations. Needs the optional `mcp` extra (bundled in the deb). Tool list: [../reference/mcp.md](../reference/mcp.md). |
 | `timeline.py` | Pure day-building helpers (timeline segments with personal-time masking), shared by the dashboard, the CLI and the MCP `timeline` tool; moved out of `dashboard/app.py`. |
 | `notify.py` | `notify-send` wrapper (`send`) and root-side `send_as(user, ...)` via `runuser` and the kid's session bus. |
 | `heartbeat.py` | Capture freshness check (`ok`/`stale`/`dead`/`never`, plus `idle` when the kid has no session), `heartbeat` Event writer, `latest_heartbeat` (adds the dashboard-only `watcher_down`) and `capture_problems` (counts of `capture_failed` / `capture_tamper`). |
@@ -41,6 +41,7 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `storage/retention.py` | `prune_screenshots` / `screenshot_days`: daily deletion of screenshot files older than `retention.screenshots_days`, clearing the rows' paths (behind `retention`). |
 | `storage/recovery.py` | Damaged-DB recovery (`ensure_intact`). |
 | `policy/schedule.py` | `Schedule`, `ScheduleBlock`, `SchoolBreak`, extras file. |
+| `policy/routines.py` | Manual routines: `Period`, `RoutineStore` (`routines.json`), `EffectiveSchedule` (the timetable minus free-time periods), and validation of the dashboard's request files. |
 | `policy/importers.py` | Kings InterHigh timetable JSON importer (`--format kingsinterhigh`). |
 | `policy/conflicts.py` | Lesson-time distraction episodes. |
 | `policy/livewarn.py` | Live in-lesson warnings (state in `warned.json`). |
@@ -51,7 +52,8 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `policy/personal_time.py` | The parent's evening window: parses `personal_time`, computes today's window from `allowed_hours` and the active grants (`current_window`). The supervisor flags captures taken inside it; the dashboard masks them. |
 | `policy/webblock.py` | Chrome managed policy, forbidden-process sweep. |
 | `policy/crx.py` | Chrome extension CRX3 build, signing, update manifest. |
-| `dashboard/app.py`, `templates/timeline.html` | Read-only FastAPI timeline behind HTTP Basic auth. |
+| `dashboard/app.py`, `templates/timeline.html` | FastAPI timeline behind HTTP Basic auth; read-only except `POST /routine`. |
+| `dashboard/control.py` | Who may press the routine buttons (throttle, own-address and same-origin checks) and how a press reaches root. |
 | `chrome_extension/` | MV3 extension (`background.js`, `rules.js`, `blocked.html/js`, `schema.json`, `manifest.json`). |
 | `defaults/*.yaml` | Bundled defaults (messaging apps, games, brands, domains, extras, example policy). |
 
@@ -71,10 +73,12 @@ root (system units, everything)
   notify-tick (1 min) -> notify.send_as -> kid's session; notified.json / warned.json
   enforce apply (hourly) : policy.yaml + grants.json -> timekpra
   enforce chargeback (5 min) : captures.db (read-only) -> timekpra --setplaytimeleft
-  enforce web-block (1 min) : schedule.yaml -> Chrome policy file -> extension; process sweep
+  enforce web-block (1 min) : schedule.yaml + routines.json -> Chrome policy file -> extension; process sweep
+  routine apply-requests (on a file in requests/) : validate -> routines.json -> timekpr (bedtime), web-block tick
 
 familymon user (dashboard unit, sandboxed)
-  dashboard -> reads captures.db (read-only) + schedule.yaml, group access only (metadata only)
+  dashboard -> reads captures.db (read-only) + schedule.yaml + routines.json, group access only (metadata only)
+            -> writes one request file into requests/
 ```
 
 Capture to dashboard:
@@ -88,17 +92,17 @@ Capture to dashboard:
 Capture to enforcement:
 
 - The reconcilers do not consume classifications directly, except `chargeback`. It reads the capture DB (read-only) and joins `capture` to `classification`, so it only sees captures that `classify` has already labelled `games`, where `game_running` is false and the active window is a browser. It runs only if `policy.yaml` has `games.enabled` and `games.charge_browser_games` set, and it records an audit `Event`. If its stored watermark is above the DB's newest capture id (DB replaced, recovered or migrated), it resets for today instead of never charging again.
-- `enforce apply` converts `policy.yaml` (plus active grants) into a minimal ordered list of `timekpra` calls. Allowed-hours changes go last.
+- `enforce apply` converts `policy.yaml` (plus active grants, then a manual bedtime) into a minimal ordered list of `timekpra` calls. Allowed-hours changes go last.
 - `enforce web-block` (needs `web_block.enabled: true` in `policy.yaml`) takes the schedule's current `school` block (`/var/lib/familymon/schedule.yaml`) and writes `/etc/opt/chrome/policies/managed/familymon.json`. During a lesson the document carries `URLBlocklist`; outside lessons the file is kept with the always-on base keys and the extension entry but no `URLBlocklist`. The force-installed extension reads that policy via managed storage and redirects matching tabs. During a lesson the same tick also closes forbidden processes of the kid, writes `web_block` and `lesson_close` events, and notifies the kid.
 
 ## Process and privilege boundaries
 
 | Runs as | Components |
 |---|---|
-| Root (systemd system units) | `capture-supervise`, `classify`, `heartbeat-once`, `schedule notify-tick`, `enforce apply`, `enforce chargeback`, `enforce web-block`, plus every manual operator command (`schedule import/refresh`, `enforce grant/revoke`, `health`, `events`). State is `/var/lib/familymon` (root:`familymon` 0750). |
+| Root (systemd system units) | `capture-supervise`, `classify`, `heartbeat-once`, `schedule notify-tick`, `enforce apply`, `enforce chargeback`, `enforce web-block`, plus every manual operator command (`schedule import/refresh`, `enforce grant/revoke`, `routine start/stop`, `health`, `events`), and `routine apply-requests` (`familymon-routine.service`). State is `/var/lib/familymon` (root:`familymon` 0750). |
 | The kid, one tick at a time | `capture-probe`, started by the supervisor through `setpriv --reuid=<uid> --regid=<gid> --init-groups --no-new-privs -- env -i ... python -I -m familymon.cli capture-probe`. It is the only familymon code that runs in the kid's session. It writes no state and is non-dumpable. |
 | Root, per SSH session | `familymonctl mcp`: the MCP server, started by the parent's agent as `ssh kid-laptop sudo -n familymonctl mcp` (allowed without a password for the `familymon-admin` group by `/etc/sudoers.d/familymon-mcp`). Speaks the protocol on stdin/stdout, listens on nothing, lives only as long as the SSH session, and runs the same `ops.py` functions as the operator commands. |
-| `familymon` system user | `dashboard`, read-only: group access to the DB and the schedule, nothing else, with systemd sandboxing. |
+| `familymon` system user | `dashboard`: group read access to the DB, the schedule and `routines.json`, write access to `requests/` only, with systemd sandboxing. |
 | Inside Chrome | The extension; no root. |
 
 Boundary rules:

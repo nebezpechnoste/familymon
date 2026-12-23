@@ -30,11 +30,12 @@ READ_ONLY = {
     "enforce_plan",
     "grants_list",
     "games_list",
+    "routine_show",
 }
 WRITES = {"schedule_import", "schedule_refresh", "games_forget"}
 # Files that can do harm on their own (retention, user, the privacy contract).
 SENSITIVE = {"policy_set", "config_set"}
-ENFORCING = {"enforce_apply", "grant", "grant_revoke"}
+ENFORCING = {"enforce_apply", "grant", "grant_revoke", "routine_start", "routine_stop"}
 
 
 @pytest.fixture

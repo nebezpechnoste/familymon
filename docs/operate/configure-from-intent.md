@@ -88,6 +88,10 @@ Ask about **whole-hour limits** explicitly. `allowed_hours` works in whole hours
 | Half-term or holiday | `schedule_extras.yaml` | `breaks` then `schedule refresh` | `schedule show` | edit: yes |
 | One-off later bedtime tonight | grants | `enforce grant kid --until HH:MM` | `enforce grants`, `enforce show kid` after | yes |
 | Extra game minutes today | grants | `enforce grant kid --playtime 20m` | none (see example 9) | yes |
+| School time now, whatever the timetable says | manual routine | `routine start school [--until HH:MM]` | `routine show` (example 15) | yes |
+| No lesson block for now or for today | manual routine | `routine start free [--until HH:MM]` | `routine show` | yes |
+| Bedtime now | manual routine | `routine start bedtime [--until HH:MM]` | `routine show` | yes |
+| Back to normal | manual routine | `routine stop` | `routine show` | yes |
 | Warn but do not block | `policy.yaml` | leave the category out of `web_block.categories` (live warnings still fire) | `enforce web-block --dry-run` | yes |
 | Evening privacy: no screenshots or titles after a given hour, game time still counts | `policy.yaml` | `personal_time.<default\|monday..sunday>.{from, until}` | `personal-time` | yes |
 | Show the parent what happened | CLI | `sudo familymonctl conflicts [--day YYYY-MM-DD]` (reads the schedule and capture DB in `/var/lib/familymon`), dashboard | read-only | no |
@@ -442,6 +446,52 @@ personal_time:
 From `from` until that day's bedtime lock (the end of `allowed_hours`, plus any grant made with `enforce grant --until`), the capture takes no screenshots, and the dashboard shows only categories and durations for the period: no app names, no titles. Classification and the browser-game chargeback keep running on those captures, so the game budget behaves exactly as before. Add `until: "21:00"` to end it before bedtime. Lesson blocking and warnings are unaffected; the window is meant for after lessons.
 
 Preview: `sudo familymonctl personal-time` prints the window and whether it is in effect now; an unusable section is reported there, and monitoring continues in full. Verify the next evening with the checks in [verify-and-health.md](verify-and-health.md) ("Personal time"): the note and grey tags on the dashboard, the hidden-capture count, and the kid's one "Personal time" notification. Undo: remove the section; the supervisor picks that up within a minute. Tell the parent plainly: window titles are still recorded in the root-only database because they drive classification; what changes is that no screenshots exist for the period and that the dashboard and API do not show the details.
+
+### Example 15: School time, free time or bedtime by hand
+
+These are for today and for now. Do not edit `policy.yaml` or the schedule for them: a routine ends by itself and leaves both files alone. With the MCP server use `routine_show`, `routine_start` and `routine_stop`. Start a routine only on the parent's word. If the kid asks, relay it.
+
+Look first. It shows what applies now and why:
+
+```bash
+sudo familymonctl routine show
+```
+
+Parent: "School time now until 15:00."
+
+```bash
+sudo familymonctl routine start school --until 15:00
+```
+
+The lesson block goes up at once. Other browsers and `forbid_apps` matches are closed, so tell the parent that open work in them is lost. Native games are closed only if `forbid_apps` matches them. It needs `web_block.enabled: true`.
+
+Parent: "Let them off for today."
+
+```bash
+sudo familymonctl routine start free --note "half day"
+```
+
+No lesson block and no conflicts until midnight. The game budget, total time and bedtime stay. If the parent meant those too, ask: that is a grant (examples 9 and 10).
+
+Parent: "Bedtime now."
+
+```bash
+sudo familymonctl routine start bedtime
+```
+
+The laptop locks after a notice of two to three minutes and stays locked until midnight. Add `--until HH:MM` for an earlier end; it must fall in a later clock hour than the start. Once the bedtime has begun, `start bedtime --until` moves its end to any later time.
+
+Parent: "Back to normal."
+
+```bash
+sudo familymonctl routine stop
+```
+
+This ends only what was switched on by hand. To lift a lesson from the timetable, use `start free`.
+
+Verify: `sudo familymonctl routine show`. For `school` and `free` also `sudo familymonctl enforce web-block --dry-run` (`change needed: no`). For `bedtime` also `sudo familymonctl enforce show kid`. Undo: `routine stop`. It does not bring back a routine that was replaced.
+
+The parent can also press the buttons on the dashboard, from another device, if it runs on a port below 1024 ([install.md](install.md#8-dashboard-access)). See [../reference/cli.md](../reference/cli.md#dashboard).
 
 ## 5. Rules for the agent
 

@@ -36,7 +36,7 @@ State directory, first match wins:
 2. `/var/lib/familymon` when the effective uid is 0 (production)
 3. `${XDG_STATE_HOME:-~/.local/state}/familymon` (dev runs only)
 
-Under it: `captures.db`, `screenshots/`, `schedule.yaml`, `policy.yaml` (and `policy.yaml.prev`, the copy `policy set` keeps). The `enforce` commands also use `grants.json`, `playtime_charges.json` and `known_games.json`; `schedule notify-tick` uses `notified.json` and `warned.json`.
+Under it: `captures.db`, `screenshots/`, `schedule.yaml`, `routines.json`, `requests/`, `policy.yaml` (and `policy.yaml.prev`, the copy `policy set` keeps). The `enforce` commands also use `grants.json`, `playtime_charges.json` and `known_games.json`; `schedule notify-tick` uses `notified.json` and `warned.json`.
 
 The monitored account is `$FAMILYMON_USER`, else the `user:` key of `policy.yaml`. Only `migrate-state` still looks at the kid's home (`<home of kid>/.local/state/familymon`, where releases before the root deployment kept their data).
 
@@ -45,18 +45,19 @@ Config files (`schedule_extras.yaml`, `domains_starter.yaml`, ...) resolve in or
 | Variable | Default | Used by |
 |---|---|---|
 | `FAMILYMON_STATE_DIR` | see above | all |
-| `FAMILYMON_CONFIG_DIR` | unset | config lookup; `config set` target |
+| `FAMILYMON_CONFIG_DIR` | unset | config lookup; `config set` target; the dashboard certificate |
 | `FAMILYMON_USER` | `user:` in `policy.yaml` | `capture-supervise`, `heartbeat-once`, `migrate-state`, `schedule notify-tick` (the monitored account) |
 | `FAMILYMON_INTERVAL` | `60` (seconds) | `capture-run`, `capture-supervise`, `conflicts` (duration estimate) |
 | `FAMILYMON_DASH_USER`, `FAMILYMON_DASH_PASS` | none, both required | `dashboard` |
 | `FAMILYMON_DASH_BIND` | `127.0.0.1` | `dashboard` |
 | `FAMILYMON_DASH_PORT` | `8765` | `dashboard` |
+| `FAMILYMON_DASH_TLS` | off | `dashboard`, `dashboard-cert --if-enabled` |
 
 Safety: a non-root run uses `~/.local/state/familymon`, which is a separate DB from `/var/lib/familymon`. Run production commands with `sudo`; a non-root run silently reports on a dev state dir.
 
 ## JSON output
 
-`--json` is accepted by `status`, `health`, `events`, `personal-time`, `schedule show`, `enforce show`, `enforce plan`, `enforce grants`, `enforce games` (the listing; ignored with `--forget`), `policy get` and `policy validate`. It prints the return value of the function in `familymon/ops.py` that the command calls, verbatim, through `familymon.ops.to_json` (indent 1, sorted keys). The matching MCP tool returns the same object ([mcp.md](mcp.md)). Exit codes are the same as without `--json`: `health --json` still exits 2 or 4, `policy validate --json` exits 1 when the document is invalid. Errors are not JSON: they are click errors on stderr, exit 1.
+`--json` is accepted by `status`, `health`, `events`, `personal-time`, `schedule show`, `enforce show`, `enforce plan`, `enforce grants`, `enforce games` (the listing; ignored with `--forget`), `routine show`, `policy get` and `policy validate`. It prints the return value of the function in `familymon/ops.py` that the command calls, verbatim, through `familymon.ops.to_json` (indent 1, sorted keys). The matching MCP tool returns the same object ([mcp.md](mcp.md)). Exit codes are the same as without `--json`: `health --json` still exits 2 or 4, `policy validate --json` exits 1 when the document is invalid. Errors are not JSON: they are click errors on stderr, exit 1.
 
 ## Index
 
@@ -89,6 +90,10 @@ Safety: a non-root run uses `~/.local/state/familymon`, which is a separate DB f
 | [`enforce games`](#enforce-games) | READ-ONLY, or WRITES-STATE with `--forget` | yes in practice | itself |
 | [`enforce revoke`](#enforce-revoke) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none |
 | [`enforce web-block`](#enforce-web-block) | TOUCHES-PROCESSES, WRITES-STATE | yes for a real run | `--dry-run` |
+| [`routine show`](#routine-show) | READ-ONLY | yes in practice | itself |
+| [`routine start`](#routine-start) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none (`routine show` for what applies now) |
+| [`routine stop`](#routine-stop) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none |
+| `routine apply-requests` (hidden, internal) | TOUCHES-PROCESSES, WRITES-STATE | yes (run by `familymon-routine.service`) | none |
 | [`policy get`](#policy-get) | READ-ONLY | yes in practice | itself |
 | [`policy validate`](#policy-validate) | READ-ONLY | yes in practice for the live policy | itself |
 | [`policy set`](#policy-set) | WRITES-STATE | yes in practice | `policy validate` |
@@ -107,12 +112,13 @@ familymonctl [-v]
   mcp
   schedule  {import, refresh, show, notify-tick}
   enforce   {show, plan, apply, chargeback, grant, grants, games, revoke, web-block}
+  routine   {show, start, stop, apply-requests (hidden)}
   policy    {get, validate, set}
   config    {list, get, set}
   extension {build}
 
 --json on: status, health, events, personal-time, schedule show,
-           enforce {show, plan, grants, games}, policy {get, validate}
+           enforce {show, plan, grants, games}, routine show, policy {get, validate}
 ```
 
 ## Exit codes
@@ -126,6 +132,7 @@ familymonctl [-v]
 | `health` | 2 | privacy violation (stderr message) |
 | `health` | 4 | DB integrity not `ok` (stderr message) |
 | `enforce apply` | 3 | refused: would cut off an active session, no `--force` |
+| `routine start` | 3 | bedtime refused: the current minute would be excluded while a session is active; nothing switched |
 | `policy validate` | 1 | the document is invalid (one `! <error>` line per failing section on stderr; with `--json` the result on stdout) |
 | `policy set`, `config set` | 1 | rejected by validation; nothing written |
 | `mcp` | 0 | the client closed stdin (the server runs until then) |
@@ -385,19 +392,38 @@ familymonctl dashboard [--bind TEXT] [--port INTEGER]
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `--bind` | text | `$FAMILYMON_DASH_BIND`, else `127.0.0.1` | Interface to bind. Use `0.0.0.0` for LAN exposure. |
-| `--port` | int | `$FAMILYMON_DASH_PORT`, else `8765` | Port. `--port 0` is treated as unset. |
+| `--port` | int | `$FAMILYMON_DASH_PORT`, else `8765` | Port. `--port 0` is treated as unset. The routine buttons need a port below 1024 (443 recommended). |
 
 - Root: no, and in production it deliberately does not run as root: the unit runs it as the `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`. Class: TOUCHES-PROCESSES (long-running network server). It serves the state dir's DB (opened read-only) and `schedule.yaml`. The banner reads the newest heartbeat event and a red line summarises the day's `capture_failed` and `capture_tamper` events.
-- Auth: HTTP Basic, one shared user and password from the two env vars. The app raises `RuntimeError` at startup if either is unset or empty.
-- No TLS is configured. The bind address is the only exposure control.
-- Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`. Metadata only; no screenshot bytes are served.
-- Prints `familymon dashboard binding HOST:PORT`, then runs uvicorn.
-- Safety: binding beyond `127.0.0.1` exposes the kid's activity timeline over plain HTTP to the network. Parent decides.
+- Auth: HTTP Basic, one shared user and password from the two env vars. The app raises `RuntimeError` at startup if either is unset or empty. After 10 wrong passwords from one address within 15 minutes that address gets 429, even with the right password.
+- `FAMILYMON_DASH_TLS=on` serves HTTPS with the certificate of [`dashboard-cert`](#dashboard-cert). Without a certificate, or with any value but on or off, the command exits 1; it never falls back to HTTP.
+- Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `POST /routine`. Metadata only; no screenshot bytes are served.
+- Routine buttons (today's page): School time, Free time, Bedtime, Back to schedule, with an optional end time. `POST /routine` only leaves a request file in `requests/`; root validates and applies it (`familymon-routine.path`). They need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
+- After a press the page says "Switched. The block follows within a few seconds." or "The laptop is still working on it." and reloads once by itself. "The laptop did not pick the request up. Nothing was switched." means the request was taken back unapplied. A refusal shows as "Not switched: ...".
+- uvicorn runs with `proxy_headers=False`: `X-Forwarded-For` is ignored.
+- Prints `familymon dashboard binding SCHEME://HOST:PORT`, then runs uvicorn.
+- Safety: binding beyond `127.0.0.1` exposes the kid's activity timeline to the network, in clear unless `FAMILYMON_DASH_TLS=on`. Parent decides.
 - Normally run by the system unit `familymon-dashboard.service`, which reads `/etc/familymon/dashboard.env` (root:root 0600) and is skipped if that file is missing.
 
 ```bash
 FAMILYMON_DASH_USER=parent FAMILYMON_DASH_PASS='change-me' familymonctl dashboard --port 8765
 ```
+
+## dashboard-cert
+
+Make the dashboard's self-signed certificate if there is none, or if it expires within 30 days, and print its SHA-256 fingerprint.
+
+```
+familymonctl dashboard-cert [--renew] [--if-enabled]
+```
+
+| Option | Meaning |
+|---|---|
+| `--renew` | Make a new one even if the current one is good. Every browser warns again. Restart `familymon-dashboard.service` afterwards. |
+| `--if-enabled` | Do nothing unless `FAMILYMON_DASH_TLS` is on. Used by the unit's `ExecStartPre`. |
+
+- Root: yes in production. Writes `dashboard-tls.crt` (0644) and `dashboard-tls.key` (root:`familymon` 0640) in `$FAMILYMON_CONFIG_DIR`, else `/etc/familymon`. Needs `openssl`.
+- The certificate names the host name, `<host>.local` and the addresses the laptop has at that moment. After an address change it still works; browsers warn again.
 
 ---
 
@@ -561,6 +587,7 @@ familymonctl enforce apply [--force]
 
 - Root or `timekpr` group (help text). Class: TOUCHES-PROCESSES (changes are made by running `timekpra`, one call per change, aborting on the first failure). When it applied something and the DB exists it writes a `policy_applied` event (`user`, `changes` as setting names, `forced`); nothing when up to date or refused.
 - No changes: prints `nothing to do`, exit 0.
+- A window that excludes the current time is not unsafe when the live hours already exclude it, unless the change brings in a `terminate`, `kill` or `shutdown` lockout. This lets the hourly run converge at night, after a manual bedtime or an expired grant.
 - Unsafe without `--force`: prints reasons to stderr and exits 3 (`refusing to apply — it would cut off an active session`).
 - Otherwise prints the changes, applies them and prints `applied N change(s) to <user>`.
 - Safety: narrowing allowed hours to exclude the current hour while the kid is logged in ends the session. Do not pass `--force` unless the parent said so; otherwise wait for logout. `familymon-enforce.service` runs this hourly and will show failed on exit 3.
@@ -684,7 +711,7 @@ sudo familymonctl enforce games --forget /home/kid/.local/share/Steam/steamapps/
 
 ### enforce web-block
 
-Reconcile Chrome's managed policy to lesson-time web blocking. One tick (`familymon-webblock.timer`, every minute): while a school block is in progress, `URLBlocklist` is the configured distraction domains; otherwise the key is dropped. Idempotent; writes only on change.
+Reconcile Chrome's managed policy to lesson-time web blocking. One tick (`familymon-webblock.timer`, every minute): while a school block is in progress, `URLBlocklist` is the configured distraction domains; otherwise the key is dropped. A routine switched on by hand goes first: `school` raises the block, `free` keeps it down ([`routine`](#routine)). When the sweep closes apps during school time switched on by hand with no lesson on, the kid's notice says "School time — switched on by your parent". Idempotent; writes only on change.
 
 ```
 familymonctl enforce web-block [--dry-run] [--schedule FILE]
@@ -708,6 +735,65 @@ familymonctl enforce web-block [--dry-run] [--schedule FILE]
 ```bash
 sudo familymonctl enforce web-block --dry-run
 ```
+
+---
+
+## routine
+
+Switch a routine on by hand, over the schedule. See [../concepts.md](../concepts.md) for what each routine does and what it overrides.
+
+| Routine | Effect while it holds |
+|---|---|
+| `school` | The lesson block is up (Chrome policy, browser sweep, `forbid_apps`). Needs `web_block.enabled: true`. |
+| `free` | No lesson block. Lessons it covers are not warned about and are not conflicts. Game budget, bedtime and total limits are unchanged. |
+| `bedtime` | Today's allowed hours are cut, so timekpr locks the session. Starts after a notice of two to three minutes. The lockout is `lock` meanwhile. |
+
+One routine at a time: a new one replaces the one that is on. It ends at `--until` (today, exclusive), else at midnight, or at `routine stop`.
+
+### routine show
+
+```
+familymonctl routine show [--json]
+```
+
+- Prints what is on by hand (or that the schedule applies), the web-block decision for this moment, and today's manual routines with their source (`cli`, `mcp`, `dashboard`).
+- `--json` keys: `now`, `manual` (`routine`, `label`, `start`, `end`, `until`, `source`, `note`, or null; `until` is null for the rest of the day), `school_block` (bool), `web_block` (the same sentence as the `web-block` dry run, null without `policy.yaml`), `today` (list of periods).
+- `school_block` is computed from the policy, schedule and clock. It does not say that Chrome already has the file; for that see `enforce web-block --dry-run`.
+
+### routine start
+
+```
+familymonctl routine start {school|free|bedtime} [--until HH:MM] [--note TEXT]
+```
+
+| Option | Type | Default | Meaning |
+|---|---|---|---|
+| `--until` | `HH:MM` | end of the day | End, today, exclusive. Must be later than the start. |
+| `--note` | text | empty | Kept with the routine. |
+
+- Needs `policy.yaml` with a `user`. Writes `routines.json` and a `routine_start` event, starts a web-block tick at once, and sends the kid a desktop notice.
+- `bedtime` also writes today's allowed hours and the lockout to timekpr, and nothing else. Other pending policy changes stay pending.
+- `bedtime` is refused when the day ends before the notice does, and when `--until` falls in the same clock hour as the start of a bedtime that has not begun (timekpr holds one minute range per hour).
+- Starting `bedtime` while a bedtime is on only changes its end. There is no second notice. Once it has begun, any later time than now is accepted, the same clock hour as the start included.
+- When timekpr does not take a bedtime, nothing is recorded (the same for `routine stop` ending one).
+- Safety: `school` closes other browsers and `forbid_apps` matches at the next tick. `bedtime` locks the session. Parent decides.
+
+```bash
+sudo familymonctl routine start school --until 15:00
+sudo familymonctl routine start free
+sudo familymonctl routine start bedtime
+sudo familymonctl routine show
+```
+
+### routine stop
+
+```
+familymonctl routine stop
+```
+
+- Ends the routine that is on; the schedule applies again. With nothing on it prints `nothing was switched on by hand`, exit 0. It does not stop a lesson from the timetable or a bedtime from `allowed_hours`; use `start free` or a grant for those.
+- Ending a bedtime puts today's allowed hours and the lockout back. If that would cut the active session (stopped during the notice while the policy itself excludes the current time), timekpr is left alone and the hourly reconciler converges.
+- Writes a `routine_stop` event.
 
 ---
 

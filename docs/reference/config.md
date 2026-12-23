@@ -64,7 +64,8 @@ Consequences:
 | `FAMILYMON_DASH_USER` | none, required | Dashboard basic-auth user. The dashboard raises `RuntimeError` if user or password is empty. |
 | `FAMILYMON_DASH_PASS` | none, required | Dashboard password. |
 | `FAMILYMON_DASH_BIND` | `127.0.0.1` | Dashboard bind address. `--bind` overrides. |
-| `FAMILYMON_DASH_PORT` | `8765` | Dashboard port. `--port` overrides. |
+| `FAMILYMON_DASH_PORT` | `8765` | Dashboard port. `--port` overrides. The routine buttons need a port below 1024 (443 recommended). |
+| `FAMILYMON_DASH_TLS` | off | `on` serves HTTPS with a self-signed certificate made on the laptop (`dashboard-tls.crt` and `.key` in the config dir). Any value but on or off is an error; it never falls back to HTTP. |
 | `FAMILYMON_APT_HOST` | none | Developer-side only (`scripts/publish-deb.sh`). Irrelevant to operators. |
 
 ### 1.5 dpkg conffiles
@@ -136,8 +137,8 @@ Loading:
 | Key | Type | Allowed / default | Effect | Applied by |
 |---|---|---|---|---|
 | `user` | str | Required. Missing, empty or non-str raises `policy needs a 'user'`. | Account to govern. The account must exist or `enforce` fails with `policy user ... does not exist`. | all `enforce` commands |
-| `lockout` | str | `lock`, `suspend`, `suspendwake`, `terminate`, `kill`, `shutdown`. Default `lock`. Case-insensitive. | timekpr lockout type when time or hours run out. | `enforce apply` |
-| `allowed_hours` | per-day map of `{start, end}` | Required. See 3.3. | timekpr allowed hours. | `enforce apply` |
+| `lockout` | str | `lock`, `suspend`, `suspendwake`, `terminate`, `kill`, `shutdown`. Default `lock`. Case-insensitive. | timekpr lockout type when time or hours run out. While a bedtime switched on by hand holds, `lock` is used instead. | `enforce apply` |
+| `allowed_hours` | per-day map of `{start, end}` | Required. See 3.3. | timekpr allowed hours. Widened by today's grants, then cut by a bedtime switched on by hand. | `enforce apply` |
 | `daily_limits` | per-day map of durations | Required. See 3.2, 3.4. | timekpr daily time budget. | `enforce apply` |
 | `games` | mapping | Optional (`null` becomes `{}`). Non-mapping raises. See 3.5. | PlayTime (game time) enforcement and browser-game chargeback. | `enforce apply`, `enforce chargeback` |
 | `web_block` | mapping | Optional. Absent means disabled. See 3.6. | Lesson-time web blocking. | `enforce web-block` |
@@ -189,7 +190,7 @@ Notes:
 
 ### 3.6 `web_block`
 
-Applies during a lesson, which is a `school` block in `schedule.yaml` (breaks suspend blocks), in the `lead_minutes` before one, and under the `morning` rule from the start of the day until the first lesson has ended. Outside that there is no `URLBlocklist`; the base policy, the extension entries and (with `block_private: always`) the private-window policies remain.
+Applies during a lesson, which is a `school` block in `schedule.yaml` (breaks suspend blocks), in the `lead_minutes` before one, and under the `morning` rule from the start of the day until the first lesson has ended. Outside that there is no `URLBlocklist`; the base policy, the extension entries and (with `block_private: always`) the private-window policies remain. A routine switched on by hand goes first (see [cli.md](cli.md#routine)): `school` raises the block now, lesson or not (refused while `enabled` is false; on a school-break day without lessons `morning.break_allow_domains` stay open), and `free` keeps it down, lead window and morning rule included.
 
 | Key | Type | Default | Validation and effect |
 |---|---|---|---|
@@ -251,7 +252,7 @@ The same steps exist as MCP tools (`policy_get`, `policy_validate`, `policy_set`
 
 Root: timekpr's admin surface needs root or `timekpr` group membership (same for `enforce grant`, `grants`, `revoke`). A non-root run uses its own `state_dir()`, so it reads a different `policy.yaml` and `grants.json` unless `FAMILYMON_STATE_DIR` is set.
 
-Safety guard: while `kid` has a logind session, `apply` refuses (exit code 3) if today's new window excludes the current time, or if today's daily limit would be lower than the live one. `--force` overrides. The limit check is conservative and ignores time already spent. If loginctl fails, a session is assumed. Apply during hours that stay allowed, or when `kid` is logged out. Do not use `--force` without the parent's decision.
+Safety guard: while `kid` has a logind session, `apply` refuses (exit code 3) if today's new window excludes the current time, or if today's daily limit would be lower than the live one. The window check is skipped when the live hours already exclude the current time and the change does not bring in a `terminate`, `kill` or `shutdown` lockout. `--force` overrides. The limit check is conservative and ignores time already spent. If loginctl fails, a session is assumed. Apply during hours that stay allowed, or when `kid` is logged out. Do not use `--force` without the parent's decision.
 
 One-off extensions: use grants (`familymonctl enforce grant ...`), never raw `timekpra --setallowedhours`. Grants are date-bound, stored in `grants.json`, widen only today's hours, and expire on their own. The hourly reconciler reverts manual edits.
 
@@ -455,7 +456,10 @@ FAMILYMON_DASH_USER=parent
 FAMILYMON_DASH_PASS=change-me
 FAMILYMON_DASH_BIND=192.0.2.10
 FAMILYMON_DASH_PORT=8765
+FAMILYMON_DASH_TLS=on
 ```
+
+For the routine buttons on the dashboard set `FAMILYMON_DASH_PORT=443`, `FAMILYMON_DASH_TLS=on` and a LAN or VPN bind, then open `https://192.0.2.10/` from another device. On a port from 1024 up the page is view-only ([cli.md](cli.md#dashboard)).
 
 Safety: the default bind is `127.0.0.1`. Binding to `0.0.0.0` or a LAN address exposes captured activity to that network behind basic auth only. Parent decides. Apply: `sudo systemctl restart familymon-dashboard.service`.
 

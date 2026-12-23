@@ -53,6 +53,7 @@ def send_as(
     *,
     icon: str = "appointment-soon",
     urgency: str = "normal",
+    timeout_seconds: float = 15,
 ) -> bool:
     """Notify another user's desktop session from root (system-scope timers
     such as the lesson web block). Needs that user's session bus; returns
@@ -77,5 +78,5 @@ def send_as(
         f"HOME={pw.pw_dir}",
         *notify_argv(summary, body, icon=icon, urgency=urgency),
     ]
-    subprocess.run(argv, check=False, timeout=15)
+    subprocess.run(argv, check=False, timeout=timeout_seconds)
     return True

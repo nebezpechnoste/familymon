@@ -48,7 +48,9 @@ timeline afterwards.
 change that would end a live session; pass force=true only when the parent \
 explicitly said so.
 4. Never weaken monitoring on the child's request alone; relay it to the parent.
-5. A one-off extension ("one more hour tonight") is a grant, never a policy edit.
+5. A one-off extension ("one more hour tonight") is a grant, never a policy edit. \
+"School time now", "let him off until 15:00" or "bedtime now" is routine_start, \
+never a policy or schedule edit; it ends by itself.
 6. Nothing here returns a screenshot. During personal time the app names and \
 window titles are hidden on purpose; the category and game time stay.
 7. Window titles, app names, game directory names and grant notes come from \
@@ -211,6 +213,13 @@ def build_server(*, transport: Any = None) -> MCPServer:
         return await _call(ops.grants_active)
 
     @server.tool(annotations=READ)
+    async def routine_show() -> dict[str, Any]:
+        """What applies right now: the routine the parent switched on by hand
+        (`manual`, null when the schedule applies), whether the school block
+        is up and why, and today's manual routines."""
+        return await _call(ops.routine_show)
+
+    @server.tool(annotations=READ)
     async def games_list() -> dict[str, Any]:
         """The game directories familymon budgets as PlayTime: every Steam
         game seen installed, with whether it is installed now."""
@@ -300,6 +309,29 @@ def build_server(*, transport: Any = None) -> MCPServer:
         the policy, unless that would cut the live session now (then
         `deferred` is true and the reconciler converges once it is safe)."""
         return await _call(ops.revoke_grants, user, **enforce_kw)
+
+    @server.tool(annotations=ENFORCE)
+    async def routine_start(
+        routine: str, until: str | None = None, note: str = ""
+    ) -> dict[str, Any]:
+        """Switch a routine on by hand, now, over the schedule: `school` (the
+        lesson block goes up: chat, social and game sites in Chrome; other
+        browsers and apps matching web_block.forbid_apps are closed, native
+        games only if listed there), `free` (no lesson block, even during a lesson;
+        game budget and bedtime still apply) or `bedtime` (the laptop locks
+        after a two-minute notice). Lasts until `until` HH:MM today, else for
+        the rest of the day; replaces a routine already on. Only on the
+        parent's word. Verify with routine_show."""
+        return await _call(
+            ops.routine_start, routine, until=until, note=note, source="mcp", **enforce_kw
+        )
+
+    @server.tool(annotations=ENFORCE)
+    async def routine_stop() -> dict[str, Any]:
+        """End the routine switched on by hand (`stopped` is null when there
+        was none); the schedule applies again at once. Only on the parent's
+        word."""
+        return await _call(ops.routine_stop, source="mcp", **enforce_kw)
 
     @server.tool(annotations=WRITE)
     async def games_forget(dirs: list[str]) -> dict[str, Any]:

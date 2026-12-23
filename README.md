@@ -31,6 +31,7 @@ Parents supervising their own minor children, **openly**. The child knows the la
 - **Redacts chats before anything is stored.** Messaging windows (native apps by window class, web chats by page title) are blacked out of the screenshot using the window manager's geometry, never by looking at pixels. If a chat window can't be mapped safely, the whole screenshot is dropped. Windows on other virtual desktops count as not on screen, like minimized ones.
 - **Classifies** each capture locally with cheap heuristics: application categories from desktop files, domain categories from a bundled list, brand keywords in browser titles. One primary category per capture, chosen by a priority rule over all visible windows (a focused chat can't hide a visible game), plus the full set of categories present.
 - **Knows the school timetable.** Imports the weekly schedule (Kings InterHigh student-portal JSON is the supported format), merges parent extras (subjects to ignore, custom blocks, holidays), and flags distraction during lessons: games, social media, messaging, and streaming video from known platforms. Plain browsing is not flagged, because lessons run in the browser.
+- **Lets the parent override the day.** School time, free time or bedtime can be switched on at any moment, over the schedule, from the CLI, the MCP tools or buttons on the dashboard (from another device, with the dashboard on a port below 1024), and ends by itself.
 - **Shows** a per-day timeline, the lesson conflicts and capture health on a LAN dashboard, and pops desktop notifications when a block starts and when a distraction is seen during a lesson.
 - **Enforces** through [timekpr-next](https://github.com/polesapart/timekpr-next): allowed hours, daily budgets, and game budgets for games detected from the installed Steam library plus a parent list. A policy file is reconciled every hour, with a guard that refuses to cut a live session; one-off grants extend a day without being reverted; browser-game minutes, which timekpr can't see, are charged to the same budget.
 - **Blocks during lessons** with Chrome's managed policy: a URL blocklist by category, a force-installed extension that closes tabs already open on blocked sites, private windows off. Other browsers and listed apps are closed while a lesson runs.
@@ -46,8 +47,8 @@ What the code does:
 - Messaging windows are redacted at capture time. `familymonctl health` fails if a screenshot with a chat present ever reaches disk unredacted.
 - Screenshots are deleted after 90 days by a daily job (`retention.screenshots_days` in `policy.yaml`; `0` keeps them). Capture rows and classifications stay, so the timeline keeps its history without the images.
 - Personal time: from an evening hour the parent picks (`personal_time` in `policy.yaml`) until the bedtime lock, no screenshots are taken and the dashboard shows only categories and durations, no app names or titles. Game time still counts.
-- Window titles of everything on screen are recorded; they are the classification signal. They live in a database only root and the read-only dashboard can open. Logs carry capture ids, states and errors.
-- The dashboard binds to localhost unless configured otherwise, uses HTTP basic auth, and has no TLS: expose it on a trusted LAN or over a VPN such as Tailscale, never on the internet.
+- Window titles of everything on screen are recorded; they are the classification signal. They live in a database that only root and the unprivileged dashboard account can open; the dashboard opens it read-only. Logs carry capture ids, states and errors.
+- The dashboard binds to localhost unless configured otherwise, uses HTTP basic auth (the routine buttons need a LAN or VPN bind), and serves HTTPS with a self-signed certificate if told to (`FAMILYMON_DASH_TLS=on`): expose it on a trusted LAN or over a VPN such as Tailscale, never on the internet.
 
 What the host should do: encrypt the disk; keep swap off or encrypted, because screenshot bytes pass through memory; exclude `/var/lib/familymon/screenshots` from backups.
 
@@ -83,7 +84,7 @@ Familymon is in daily use in one household. Gaps, deliberate for now:
 - The lesson rule flags known entertainment video and allows everything else. The planned inversion (allow only class platforms during lessons) is not built.
 - Classification is heuristic only. The OCR, keyword and local vision-model stages of the original plan are still planned, not built; their dependencies are not shipped until they are.
 - The live lesson warning only sees captures that the 5-minute classification pass has labelled, so a short distraction can escape the warning. It still shows in the timeline.
-- The dashboard has no TLS.
+- The dashboard's HTTPS is off by default and uses a self-signed certificate.
 
 ## Contributing and security
 

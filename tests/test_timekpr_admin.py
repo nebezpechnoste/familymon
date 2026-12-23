@@ -45,13 +45,14 @@ def test_normalize_hours_from_dbus_shape():
         # days 3-7 absent entirely
     }
     hours = _normalize_hours(config)
-    assert hours[0] == (HourWindow(7), HourWindow(8), HourWindow(21, 0, 45))
+    assert hours[0] == (HourWindow(7), HourWindow(8), HourWindow(21, 0, 44))
     assert hours[1] == ()
     assert hours[6] == ()
 
 
 def test_normalize_hours_real_dbus_shape_with_partial_hour():
-    # Exactly what getUserInformation returned after a 22[00-14] grant.
+    # Exactly what getUserInformation returned after 22[00-14] was set. The end is
+    # exclusive: 22:13 is the last allowed minute.
     config = {
         "ALLOWED_HOURS_5": {
             "7": {"STARTMIN": 0, "ENDMIN": 60, "UACC": 0},
@@ -59,7 +60,7 @@ def test_normalize_hours_real_dbus_shape_with_partial_hour():
         }
     }
     hours = _normalize_hours(config)
-    assert hours[4] == (HourWindow(7), HourWindow(22, 0, 14))
+    assert hours[4] == (HourWindow(7), HourWindow(22, 0, 13))
     assert [w.cli() for w in hours[4]] == ["7", "22[00-14]"]
 
 

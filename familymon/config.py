@@ -33,6 +33,16 @@ def schedule_path() -> Path:
     return state_dir() / "schedule.yaml"
 
 
+def routines_path() -> Path:
+    """Manual routine periods (policy/routines.py)."""
+    return state_dir() / "routines.json"
+
+
+def routine_requests_dir() -> Path:
+    """Where the unprivileged dashboard leaves routine requests for root."""
+    return state_dir() / "requests"
+
+
 def policy_path() -> Path:
     """Parent-editable enforcement policy driving timekpr-next."""
     return state_dir() / "policy.yaml"

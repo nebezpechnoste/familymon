@@ -78,13 +78,13 @@ def _normalize_hours(config: dict) -> tuple[tuple[HourWindow, ...], ...]:
     for day in _ALL_DAYS:
         raw = config.get(f"ALLOWED_HOURS_{day}") or {}
         # Value shape: {"22": {"STARTMIN": 0, "ENDMIN": 14, "UACC": 0}, ...}.
-        # ENDMIN is 60 for a whole hour, else the last allowed minute.
+        # ENDMIN is exclusive; 60 is the end of the hour (see HourWindow).
         windows = []
         for h, spec in raw.items():
             spec = spec or {}
             smin = int(spec.get("STARTMIN", 0) or 0)
             emin = int(spec.get("ENDMIN", 60) if spec.get("ENDMIN") is not None else 60)
-            windows.append(HourWindow(int(h), smin, 59 if emin >= 60 else emin))
+            windows.append(HourWindow(int(h), smin, min(emin, 60) - 1))
         out.append(tuple(sorted(windows)))
     return tuple(out)
 

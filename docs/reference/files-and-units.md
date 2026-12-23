@@ -26,7 +26,7 @@ A command run as your own login user (dev or inspection) sees your own `~/.local
 
 Owner root, group `familymon`, mode 0750, created by the postinst. Written only by root jobs (capture supervisor, classify, heartbeat, notify, enforce, chargeback, web-block) and root operator commands (`policy set`, `schedule import`, ..., directly or through `familymonctl mcp`). The monitored user cannot open it. `storage/perms.py` applies the modes below whenever root creates or opens the files.
 
-Group-readable by `familymon` (the read-only dashboard's group): dirs 0750, files 0640, owner root.
+Group-readable by `familymon` (the dashboard's group): dirs 0750, files 0640, owner root.
 
 | Path | Written by | Contents |
 |---|---|---|
@@ -34,6 +34,13 @@ Group-readable by `familymon` (the read-only dashboard's group): dirs 0750, file
 | `captures.db.corrupt-<YYYYmmdd-HHMMSS>` | DB self-recovery | the damaged original, kept, never deleted; `-journal`, `-wal`, `-shm` siblings are renamed with it |
 | `screenshots/<YYYY-MM-DD>/<capture_id>.png` | capture supervisor | one PNG per persisted capture; the DB stores only the path. Root-only: day directories 0700, files 0600. Day directories dated older than `retention.screenshots_days` (default 90) are deleted by `familymon-retention.timer` |
 | `schedule.yaml` | `schedule import`, `schedule refresh`, or by hand | keys `timezone`, `blocks`, optional `breaks`. Read by every consumer. `schedule import` and `schedule refresh` leave it root:`familymon` 0640 so the dashboard can read it; a hand-written file needs the same mode. Written through a temp file and a rename (atomic) |
+| `routines.json` | `routine start`, `routine stop`, MCP `routine_start` / `routine_stop`, `familymon-routine.service` | `{"periods": [{routine, start, end, source, note}], "last_request": {id, ok, error, at}}`. Manual routines of the last 400 days, local time, `end` exclusive; past ones are kept so that lessons lifted by the parent do not turn into conflicts later. `last_request` is the outcome of the last dashboard request. Written through a temp file and a rename. An unreadable file means no manual routine applies (a warning is logged) |
+
+One directory is writable by the group:
+
+| Path | Mode | Contents |
+|---|---|---|
+| `requests/` | root:`familymon` 0730 (write and enter, no listing) | routine requests left by the dashboard, `<16 hex digits>.json` with `action`, `routine`, `until`. Created by the postinst. Root consumes and deletes every file, valid or not. A request older than 60 s is refused |
 
 Root only (0600, owner root):
 
@@ -41,6 +48,7 @@ Root only (0600, owner root):
 |---|---|---|
 | `policy.yaml` | `policy set` (CLI or the `policy_set` MCP tool), or the parent by hand | enforcement policy and monitored `user:`, see [config.md](config.md). `policy set` writes it verbatim, comments kept, through a temp file and a rename. If missing, `enforce` fails and points to `policy set` and `/usr/share/familymon/policy_example.yaml`, and the capture, notify, enforce, chargeback, webblock and retention units skip themselves (`ConditionPathExists`) |
 | `policy.yaml.prev` | `policy set` | the policy as it was before the last `policy set`; one level of undo (`sudo familymonctl policy set /var/lib/familymon/policy.yaml.prev`). Absent until the first `policy set` that replaced an existing file |
+| `.routines.lock` | `routine` commands and tools | empty lock file, so that the CLI, the MCP server and the request unit change `routines.json` one at a time |
 | `schedule.yaml.prev` | `schedule import`, `schedule refresh` | the schedule as it was before the last import or refresh; one level of undo (copy it back over `schedule.yaml` as root, keeping root:`familymon` 0640) |
 | `known_games.json.prev` | `enforce games --forget` | the remembered-games list before the last `--forget`; copy it back by hand as root |
 | `grants.json` | `enforce grant`, `enforce revoke` | `{"grants":[{user, day, start, end, created_at, note}]}`. Expired or other-day grants are pruned when active grants are evaluated (`GrantStore.active`) and when one is added; `enforce revoke` rewrites the file without the user's grants for today. Written through a temp file and a rename (atomic) |
@@ -94,13 +102,14 @@ Not shipped: `/etc/familymon/dashboard.env` (you create it; section 3.4) and `po
 1. Creates the `familymon` system user and group (`adduser --system --group --no-create-home`) if missing, and the system group `familymon-admin` (`addgroup --system`) if missing. `familymon-admin` is left empty: the parent adds their own account (`sudo usermod -aG familymon-admin parent`, effective at their next login). The kid's account must never be a member.
 2. Forces `/etc/familymon/dashboard.env`, if present, to root:root 0600.
 3. Makes `/var/lib/familymon` root:`familymon` 0750.
-4. Retires per-user units of earlier releases: stops them in every running user manager, kills old `familymon.cli capture-run|dashboard` processes, and deletes `familymon-*` symlinks (enable and mask links) under every home's `~/.config/systemd/user` with `find -delete`, which does not follow symlinks.
-5. Runs `familymonctl migrate-state` if `/var/lib/familymon/policy.yaml` exists (prints a re-run hint on failure).
-6. `systemctl daemon-reload`, enables `familymon-capture.service`, `familymon-dashboard.service` and the seven timers (classify, heartbeat, notify, enforce, chargeback, webblock, retention), restarts the two services and starts the timers.
+4. Creates `/var/lib/familymon/requests` root:`familymon` 0730.
+5. Retires per-user units of earlier releases: stops them in every running user manager, kills old `familymon.cli capture-run|dashboard` processes, and deletes `familymon-*` symlinks (enable and mask links) under every home's `~/.config/systemd/user` with `find -delete`, which does not follow symlinks.
+6. Runs `familymonctl migrate-state` if `/var/lib/familymon/policy.yaml` exists (prints a re-run hint on failure).
+7. `systemctl daemon-reload`, enables `familymon-capture.service`, `familymon-dashboard.service`, `familymon-routine.path` and the seven timers (classify, heartbeat, notify, enforce, chargeback, webblock, retention), restarts the path unit and the two services and starts the timers.
 
 The dpkg conffiles are `/etc/familymon/messaging_apps.yaml`, `/etc/familymon/game_apps.yaml`, `/etc/familymon/schedule_extras.yaml` and `/etc/sudoers.d/familymon-mcp`; dpkg keeps local edits to them on upgrade.
 
-**prerm** (on `remove` only): `systemctl disable --now` for the two services and seven timers. There is no postrm or preinst. `Depends` includes `adduser`, `util-linux` (for `runuser`), `procps` and `findutils`.
+**prerm** (on `remove` only): `systemctl disable --now` for the two services, `familymon-routine.path` and the seven timers. There is no postrm or preinst. `Depends` includes `adduser`, `util-linux` (for `runuser`), `procps` and `findutils`.
 
 ### 2.5 Other paths
 
@@ -110,7 +119,8 @@ The dpkg conffiles are `/etc/familymon/messaging_apps.yaml`, `/etc/familymon/gam
 | `/etc/familymon/<name>.prev` | the previous override, kept by `config set <name>` (one level of undo), mode as the override (0644). In `$FAMILYMON_CONFIG_DIR` instead when that is set |
 | `/etc/sudoers.d/familymon-mcp` | shipped by the deb (0440, conffile): lets members of `familymon-admin` start exactly `/usr/bin/familymonctl mcp` as root without a password. Nothing else is granted |
 | group `familymon-admin` | system group created empty by the postinst and left in place on purge (Debian convention for system groups); its members (the parent only) may start the MCP server through the rule above. Check with `getent group familymon-admin` |
-| `/etc/familymon/dashboard.env` | env file with `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS` (and optionally bind and port); root:root 0600, read by systemd as root. The dashboard unit is skipped if it is missing |
+| `/etc/familymon/dashboard.env` | env file with `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS` (and optionally bind, port and TLS); root:root 0600, read by systemd as root. The dashboard unit is skipped if it is missing |
+| `/etc/familymon/dashboard-tls.crt`, `dashboard-tls.key` | the dashboard's self-signed certificate (0644) and key (root:`familymon` 0640), made by `dashboard-cert` when `FAMILYMON_DASH_TLS=on`. Not in the package; survive upgrades |
 | `/run/familymon/kwin/winlist-<random>.js` (temp) | the supervisor's per-tick KWin enumeration script, deleted after the tick (dev `capture-run` uses `familymon_winlist_*.js` in `/tmp`) |
 | `familymon_shot_*.png` (temp) | per-tick spectacle output, in the capture unit's private `/tmp`, deleted after reading |
 | `${XDG_STATE_HOME:-~/.local/state}/familymon-deps-up.log` | dev-machine nightly dependency-upgrade log, trimmed to last 1000 lines |
@@ -130,6 +140,7 @@ Safety: the extension signing key is generated per deployment (`openssl genrsa 2
 | `FAMILYMON_INTERVAL` | capture interval in seconds, default 60 |
 | `FAMILYMON_DASH_USER`, `FAMILYMON_DASH_PASS` | required dashboard credentials (HTTP Basic, realm `familymon`); the app refuses to start if either is unset or empty |
 | `FAMILYMON_DASH_BIND`, `FAMILYMON_DASH_PORT` | dashboard bind (default `127.0.0.1`) and port (default `8765`); `--bind` and `--port` override |
+| `FAMILYMON_DASH_TLS` | `on` serves HTTPS with a self-signed certificate (default off) |
 | `FAMILYMON_APT_HOST` | dev-machine publish target for `scripts/publish-deb.sh` |
 | `FAMILYMON_DENYLIST` | pre-push hook denylist path |
 
@@ -150,13 +161,15 @@ All run as root except the dashboard.
 | `familymon-heartbeat.service` | oneshot; non-zero exit marks the unit failed | `familymonctl heartbeat-once` |
 | `familymon-notify.timer` | `OnCalendar=*-*-* *:*:05` (every minute, 5 s past), `AccuracySec=5s`, `Persistent=false` | triggers `familymon-notify.service` |
 | `familymon-notify.service` | oneshot, `ConditionPathExists` policy; delivers into the kid's session through `runuser` | `familymonctl schedule notify-tick` |
-| `familymon-dashboard.service` | `User=familymon`, `Group=familymon`, `EnvironmentFile=/etc/familymon/dashboard.env`, `Environment=FAMILYMON_STATE_DIR=/var/lib/familymon`, `ConditionPathExists=/etc/familymon/dashboard.env`, `Restart=on-failure`, `RestartSec=10`, sandboxed (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `RestrictSUIDSGID`), `WantedBy=multi-user.target` | `familymonctl dashboard` |
+| `familymon-dashboard.service` | `User=familymon`, `Group=familymon`, `EnvironmentFile=/etc/familymon/dashboard.env`, `Environment=FAMILYMON_STATE_DIR=/var/lib/familymon`, `ConditionPathExists=/etc/familymon/dashboard.env`, `Restart=on-failure`, `RestartSec=10`, sandboxed (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `RestrictSUIDSGID`), `ReadWritePaths=-/var/lib/familymon/requests`, `AmbientCapabilities=CAP_NET_BIND_SERVICE`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`, `ExecStartPre=+familymonctl dashboard-cert --if-enabled` (as root), `WantedBy=multi-user.target` | `familymonctl dashboard` |
 | `familymon-enforce.timer` | `OnActiveSec=5min`, `OnUnitActiveSec=1h`, `RandomizedDelaySec=5min`, `Persistent=true` | triggers `familymon-enforce.service` |
 | `familymon-enforce.service` | oneshot, `After=timekpr.service`, `ConditionPathExists` policy; exit 3 means the apply guard refused (unit shows failed) | `familymonctl enforce apply` |
 | `familymon-chargeback.timer` | `OnActiveSec=3min`, `OnUnitActiveSec=5min`, `Persistent=true` | triggers `familymon-chargeback.service` |
 | `familymon-chargeback.service` | oneshot, `After=timekpr.service`, `ConditionPathExists` policy | `familymonctl enforce chargeback` |
 | `familymon-webblock.timer` | `OnCalendar=*-*-* *:*:00` (every minute), `AccuracySec=5s`, `Persistent=false` | triggers `familymon-webblock.service` |
 | `familymon-webblock.service` | oneshot, `ConditionPathExists` policy | `familymonctl enforce web-block` |
+| `familymon-routine.path` | `PathExistsGlob=/var/lib/familymon/requests/*.json`, `WantedBy=multi-user.target` | triggers `familymon-routine.service` |
+| `familymon-routine.service` | oneshot, `StartLimitIntervalSec=0` | `familymonctl routine apply-requests` |
 | `familymon-retention.timer` | `OnCalendar=*-*-* 03:00:00`, `RandomizedDelaySec=1h`, `Persistent=true` | triggers `familymon-retention.service` |
 | `familymon-retention.service` | oneshot, `ConditionPathExists` policy, `Nice=15`, `IOSchedulingClass=idle` | `familymonctl retention` |
 
@@ -185,7 +198,7 @@ dpkg-query -W -f='${Version}\n' familymon
 
 ### 3.4 Dashboard notes
 
-`familymon-dashboard.service` runs as the unprivileged `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`. It opens the DB read-only and reads the schedule through group access (it never reads screenshot files); it cannot read `policy.yaml` or anything else root-only. It needs `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS` from `/etc/familymon/dashboard.env` (root:root 0600, read by systemd before privileges drop). Auth is HTTP Basic with no TLS; the only exposure control is the bind address (default `127.0.0.1`). Routes: `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`. It serves metadata only, never image bytes.
+`familymon-dashboard.service` runs as the unprivileged `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`. It opens the DB read-only and reads the schedule through group access (it never reads screenshot files); it cannot read `policy.yaml` or anything else root-only. It needs `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS` from `/etc/familymon/dashboard.env` (root:root 0600, read by systemd before privileges drop). Auth is HTTP Basic with no TLS; the only exposure control is the bind address (default `127.0.0.1`). Routes: `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `POST /routine`. It serves metadata only, never image bytes. Its one writable directory is `requests/`; it also reads `routines.json` (group) and the world-readable Chrome policy file, to show whether the school block is up. Today's page has the routine buttons (only on a port below 1024, and not for a client on the laptop itself); a day's page lists the routines switched on by hand that day. See [cli.md](cli.md#dashboard).
 
 The status banner reads the newest `heartbeat` event (falling back to plain capture freshness when there is none): OK, stale, "Capture DOWN" (with "while the session is <state>" when known), "Not logged in" (`idle`), "Heartbeat watcher not running" (newest heartbeat older than 5 minutes), or no captures yet. A red line under it appears when the day has `capture_failed` or `capture_tamper` events: "N capture(s) failed while the session was open; M forged window-list attempt(s) rejected", pointing at `sudo familymonctl events --day YYYY-MM-DD`. Captures flagged `personal_time` keep their category pill, show a grey "personal time" tag instead of the app, and carry no title; a note above the timeline gives the span ("Personal time 20:00–21:59: no screenshots; app names and titles hidden").
 
@@ -286,10 +299,12 @@ The only code paths that insert `event` rows are the ones below. The operator fu
 | `screenshots_pruned` | `retention` | the DB | `keep_days`, `cutoff`, `files`, `bytes`, `dirs`, `rows`, `first_day`, `last_day` | Screenshot files older than the retention age were deleted and the affected rows' `screenshot_path` cleared. Written only when something was deleted. |
 | `grant_hours` | `enforce grant` (`--until`), MCP `grant` (`until`) | the DB | `user`, `day`, `start`, `end`, `note` | A date-bound extension of allowed hours was granted. |
 | `grant_playtime` | `enforce grant` (`--playtime`), MCP `grant` (`playtime`) | the DB | `user`, `seconds`, `note` | Extra PlayTime was granted. |
+| `routine_start` | `routine start`, MCP `routine_start`, a dashboard request | the DB, if it exists | `user`, `routine`, `label`, `start`, `end`, `until`, `source`, `note` | A routine was switched on by hand. `source` is `cli`, `mcp` or `dashboard`; `until` is null for the rest of the day. |
+| `routine_stop` | `routine stop`, MCP `routine_stop`, a dashboard request | the DB, if it exists | `user`, `source`, `routine` | The routine that was on was ended by hand. Not written when nothing was on, or when a routine simply ran out or was replaced. |
 | `policy_changed` | `policy set`, MCP `policy_set` | the DB, if it exists | `changed`, `previous` | `policy.yaml` was replaced. `changed` lists the top-level keys that differ from the old file; `previous` is the path of the kept copy (`policy.yaml.prev`), or null when there was no policy before. Nothing was applied. |
 | `config_changed` | `config set`, MCP `config_set` | the DB, if it exists | `name`, `previous` | A config override was written. `previous` is the path of `<name>.prev`, or null when there was no override before. |
 | `policy_applied` | `enforce apply` (hourly `familymon-enforce.timer`, by hand, or MCP `enforce_apply`) | the DB, if it exists | `user`, `changes`, `forced` | The policy was applied to timekpr and something changed. `changes` lists the setting names; `forced` is true when `--force` (or `force=true`) was given. Not written when nothing changed or when apply refused. Grants and revokes do not write it. |
-| `web_block` | `enforce web-block` | the DB | `user`, `active`, `upcoming`, `morning`, `subject`, `domains` | The Chrome policy file was changed on disk by this run (for example a lesson started or ended, or the config changed). `active` is true while the block is up; `upcoming` is true when it went up ahead of the lesson (`web_block.lead_minutes`); `morning` is true when the `web_block.morning` rule holds it (`subject` is then "Morning quiet time"); `short_break` is true when a break shorter than `web_block.min_break_minutes` holds it (`subject` is then the next lesson); `domains` is the blocklist size (0 when inactive). |
+| `web_block` | `enforce web-block` | the DB | `user`, `active`, `upcoming`, `morning`, `short_break`, `manual`, `subject`, `domains` | The Chrome policy file was changed on disk by this run (for example a lesson started or ended, or the config changed). `active` is true while the block is up; `upcoming` is true when it went up ahead of the lesson (`web_block.lead_minutes`); `morning` is true when the `web_block.morning` rule holds it (`subject` is then "Morning quiet time"); `short_break` is true when a break shorter than `web_block.min_break_minutes` holds it (`subject` is then the next lesson); `manual` is `school` or `free` when a routine switched on by hand decided the state, else null; `domains` is the blocklist size (0 when inactive). |
 | `lesson_close` | `enforce web-block` sweep | the DB | `user`, `subject`, `apps`, `pids`, `forced` | During a lesson, forbidden processes were closed (SIGTERM, then SIGKILL after a 3 s grace). `apps` are rule names, `pids` all closed pids, `forced` the subset of pids that survived SIGTERM and got SIGKILL. Forbidden means other browsers, Chrome started with `--disable-extensions`, or `web_block.forbid_apps` matches. |
 
 `heartbeat-once` exit codes: `ok` 0, `idle` 0, `stale` 1, `dead` 2, `never` 3. `health` exit codes: 2 on a privacy violation, 4 if DB integrity is not ok (the privacy check runs first).
@@ -316,6 +331,7 @@ The only code paths that insert `event` rows are the ones below. The operator fu
 | Which config override is in effect | `familymonctl config list`; `/etc/familymon/<name>` and `<name>.prev`; `config_changed` events |
 | Who may start the MCP server | `/etc/sudoers.d/familymon-mcp`; `getent group familymon-admin` |
 | One-off extensions | `/var/lib/familymon/grants.json`; audit in the `grant_hours` / `grant_playtime` events |
+| Manual routines | `/var/lib/familymon/routines.json`; `sudo familymonctl routine show`; `routine_start` / `routine_stop` events |
 | PlayTime charged today | `/var/lib/familymon/playtime_charges.json` |
 | Did a notification fire today? | `notified.json`, `warned.json` (and the desktop's notification history; never a raw screenshot) |
 | Web-block state | `/etc/opt/chrome/policies/managed/familymon.json`; `web_block` and `lesson_close` events |

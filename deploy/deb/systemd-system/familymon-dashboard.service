@@ -1,6 +1,8 @@
-# LAN dashboard, read-only. Runs as the unprivileged `familymon` system user,
-# which can read the capture DB, screenshots and schedule (group familymon)
-# and nothing else; the sandbox below makes the whole filesystem read-only.
+# LAN dashboard. Runs as the unprivileged `familymon` system user, which can
+# read the capture DB and schedule (group familymon) and nothing else; the
+# sandbox below makes the whole filesystem read-only except the directory for
+# routine requests. The routine buttons only drop a file there; root validates
+# and applies it (familymon-routine.path).
 #
 # Credentials: FAMILYMON_DASH_USER / FAMILYMON_DASH_PASS (and optionally
 # FAMILYMON_DASH_BIND=0.0.0.0 for LAN exposure) in /etc/familymon/dashboard.env,
@@ -16,11 +18,20 @@ User=familymon
 Group=familymon
 EnvironmentFile=/etc/familymon/dashboard.env
 Environment=FAMILYMON_STATE_DIR=/var/lib/familymon
+# FAMILYMON_DASH_TLS=on: make the self-signed certificate if there is none.
+# "+" runs this one step as root, outside the sandbox below.
+ExecStartPre=+/usr/bin/familymonctl dashboard-cert --if-enabled
 ExecStart=/usr/bin/familymonctl dashboard
 Restart=on-failure
 RestartSec=10
+# Allows FAMILYMON_DASH_PORT=443 (or 80). The routine buttons need a port below 1024:
+# any account could listen on a higher one while this service restarts, and
+# collect the password with a look-alike page.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
 ProtectSystem=strict
+ReadWritePaths=-/var/lib/familymon/requests
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

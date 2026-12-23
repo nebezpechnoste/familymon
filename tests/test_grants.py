@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, time
 
 import pytest
@@ -33,7 +34,7 @@ def _policy():
 
 def test_hour_window_cli_and_covers():
     assert HourWindow(22).cli() == "22"
-    assert HourWindow(22, 0, 29).cli() == "22[00-29]"
+    assert HourWindow(22, 0, 29).cli() == "22[00-30]"
     assert HourWindow(22, 0, 29).covers(time(22, 6)) and not HourWindow(22, 0, 29).covers(
         time(22, 30)
     )
@@ -78,13 +79,14 @@ def test_apply_grants_widens_only_today_and_is_safe_at_any_hour():
         active_session_count=1,
     )
     # At 22:06 with a session active: applying the widened window is safe
-    # (22:06 is inside 22[00-29]); the plan emits exactly the Monday hours.
+    # (22:06 is inside 22[00-30]); the plan emits exactly the Monday hours.
     assert plan_is_safe_now(widened, live, now=MON_2206).safe
     changes = plan_changes(widened, live)
     assert [c.setting for c in changes] == ["allowed_hours[monday]"]
-    assert changes[0].cli_args[-1].endswith(";21;22[00-29]")
-    # ...while converging back to bare policy at 22:06 would be refused.
-    assert not plan_is_safe_now(s, live, now=MON_2206).safe
+    assert changes[0].cli_args[-1].endswith(";21;22[00-30]")
+    # ...while converging back to bare policy, once it is live, is refused.
+    granted = replace(live, allowed_hours=widened.allowed_hours)
+    assert not plan_is_safe_now(s, granted, now=MON_2206).safe
 
 
 def test_reconciler_sees_no_change_while_grant_is_live(tmp_path):

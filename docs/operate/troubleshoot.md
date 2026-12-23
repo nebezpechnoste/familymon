@@ -31,6 +31,11 @@ Read this when something looks wrong on a running familymon install: stale behav
 | Chrome is running but the extension is not | [Chrome without the extension](#chrome-without-the-extension) |
 | The kid used another browser in a lesson | [Another browser used in a lesson](#another-browser-used-in-a-lesson) |
 | Dashboard does not load | [Dashboard unreachable](#dashboard-unreachable) |
+| Dashboard says "The laptop did not pick the request up" or "The laptop is still working on it." | [Routine button not picked up](#routine-button-not-picked-up) |
+| The dashboard shows no routine buttons | [Routine button refused or 429](#routine-button-refused-or-429) |
+| A routine button is refused, or the dashboard answers 429 | [Routine button refused or 429](#routine-button-refused-or-429) |
+| Bedtime and a grant do not go together | [Bedtime and grants](#bedtime-and-grants) |
+| A lesson is not blocked, or the block stays up outside lessons | `sudo familymonctl routine show`: a routine may be on by hand |
 | The agent's MCP server will not start, or the `mcp__familymon__*` tools are missing | [MCP server does not start / tools missing](#mcp-server-does-not-start--tools-missing) |
 
 ## Stale code after upgrade
@@ -389,7 +394,7 @@ At least one of `--until` or `--playtime` is required. `--from HH:MM` sets the s
 
 **Symptom.** The kid was logged out or locked mid-session, or `enforce apply` fails with exit 3 ("refusing to apply - it would cut off an active session").
 
-**Cause.** Allowed-hours changes take effect immediately. If the new window excludes the current hour, timekpr applies the lockout type. The apply guard refuses when a user session exists and either no desired window covers now, or today's desired daily limit is lower than today's live limit. The limit check is a conservative approximation and does not track time already spent. The guard counts all logind sessions for the user and assumes one session if `loginctl` fails.
+**Cause.** Allowed-hours changes take effect immediately. If the new window excludes the current hour, timekpr applies the lockout type. The apply guard refuses when a user session exists and either no desired window covers now, or today's desired daily limit is lower than today's live limit. The window check is skipped when the live hours already exclude now and the change does not bring in a `terminate`, `kill` or `shutdown` lockout. The limit check is a conservative approximation and does not track time already spent. The guard counts all logind sessions for the user and assumes one session if `loginctl` fails.
 
 **Diagnose (read-only).**
 
@@ -497,16 +502,16 @@ The dry run scans processes read-only and kills nothing.
 systemctl status familymon-dashboard.service
 journalctl -u familymon-dashboard.service -n 30 --no-pager
 ls -l /etc/familymon/dashboard.env
-ss -ltn | grep 8765
+ss -ltnp | grep familymonctl   # or grep for the configured port, default 8765
 ```
 
 Check:
 
 1. **Credentials.** The app raises `RuntimeError` at startup if `FAMILYMON_DASH_USER` or `FAMILYMON_DASH_PASS` is unset or empty. The unit reads them from `/etc/familymon/dashboard.env` (not shipped; systemd reads it as root before dropping to the `familymon` user). Create it with both variables, owner root:root, mode 0600. If the file does not exist the unit is skipped by `ConditionPathExists` and shows as inactive, not failed.
 2. **Not started.** The package enables the unit, but it only starts once the env file exists: `sudo systemctl restart familymon-dashboard.service`.
-3. **Bind address.** Default is `127.0.0.1`, reachable only from the same machine. Set `FAMILYMON_DASH_BIND` (for example `0.0.0.0`) for LAN access, or pass `--bind`. Port is `FAMILYMON_DASH_PORT`, default 8765.
+3. **Bind address.** Default is `127.0.0.1`, reachable only from the same machine. Set `FAMILYMON_DASH_BIND` (for example `0.0.0.0`) for LAN access, or pass `--bind`. Port is `FAMILYMON_DASH_PORT`, default 8765. With the `no-loopback.conf` drop-in the laptop itself gets no answer on any address; that is its purpose.
 4. **401.** HTTP Basic, realm `familymon`, one shared user and password. All routes require it.
-5. **No TLS.** The server serves plain HTTP. **Safety:** exposing it beyond localhost sends credentials and the kid's activity metadata unencrypted. The dashboard shows metadata only. No screenshot route exists.
+5. **http or https.** With `FAMILYMON_DASH_TLS=on` only `https://` answers; plain `http://` gets an empty reply. "no certificate" in the journal: `sudo familymonctl dashboard-cert`, then restart. Without TLS, exposing the page beyond localhost sends credentials and the kid's activity metadata unencrypted. The dashboard shows metadata only. No screenshot route exists.
 6. **Wrong data or no data.** The dashboard runs as `familymon` with `FAMILYMON_STATE_DIR=/var/lib/familymon` and opens the DB read-only through group read access. If it shows nothing, check `ls -ld /var/lib/familymon` (root:`familymon` 0750) and that `captures.db` is group-readable (`sudo ls -l /var/lib/familymon/captures.db`).
 7. **Stale code** after upgrade: see [Stale code after upgrade](#stale-code-after-upgrade).
 
@@ -517,6 +522,46 @@ Check:
 ```bash
 sudo systemctl restart familymon-dashboard.service
 ```
+
+## Routine button not picked up
+
+**Symptom.** After a button press the page waits about 12 seconds and says one of two things:
+
+- "The laptop did not pick the request up. Nothing was switched." The dashboard took its request back, so it will not act later.
+- "The laptop is still working on it." Root took the request and had not answered yet (slow timekpr, for example). The page reloads once by itself. A refusal that arrives later shows as "Not switched: ..." on a later reload; otherwise check `routine show`.
+
+A successful press says "Switched. The block follows within a few seconds." and also reloads once.
+
+**Diagnose (read-only).**
+
+```bash
+sudo familymonctl routine show
+systemctl status familymon-routine.path familymon-routine.service
+journalctl -u familymon-routine.service --since '-30min'
+sudo ls -ld /var/lib/familymon/requests      # drwx-wx--- root familymon
+```
+
+- Path unit not `active`: `sudo systemctl enable --now familymon-routine.path`.
+- `requests/` missing or with another owner or mode: reinstall the package. The dashboard answers 503 "this install takes no routine requests" when it cannot write there.
+- A request refused with "too old, press the button again" waited more than 60 seconds, for example across a suspend.
+
+## Routine button refused or 429
+
+**No buttons, "Routines can be switched here only when the dashboard runs on a port below 1024 ..."** The page is view-only on a high port, the default 8765 included. Set `FAMILYMON_DASH_PORT=443`, `FAMILYMON_DASH_TLS=on` and a LAN bind in `dashboard.env` and restart the service ([install.md](install.md#8-dashboard-access)). `POST /routine` answers 403 with the same text.
+
+**"Routines cannot be switched from the laptop itself; use another device." (no buttons; 403 on a POST).** The request came from an address of the laptop itself. This is deliberate. It also happens through an SSH tunnel (`ssh -L`) and through any proxy on the laptop. Use the LAN or a VPN bind (`FAMILYMON_DASH_BIND`) from another device, or use `familymonctl routine` or the MCP tools. With the default bind `127.0.0.1` no button can work.
+
+**429 "Too many wrong passwords from this address".** Ten wrong passwords from one address within 15 minutes block every page for that address, the right password included. Wait 15 minutes, or `sudo systemctl restart familymon-dashboard.service` (the count is in memory). All of the laptop's own addresses count as one, so the kid guessing there does not lock the parent's phone out. It does lock out a parent who comes through an SSH tunnel. A run of 429 or 401 that the parent did not cause means somebody is guessing: tell the parent and rotate the password.
+
+**"not sent from the dashboard page" (403).** The `Origin` header did not match `Host`. Open the dashboard page itself and press the button there.
+
+**"Not switched: ..."** Root refused the request; the text is the reason (for example `until 09:00 is already past`, `bedtime must last into the next clock hour`, `web_block is off in policy.yaml`).
+
+## Bedtime and grants
+
+A grant of hours cannot be combined with a bedtime switched on by hand: `enforce grant --until` answers `bedtime was switched on by hand; stop that first (routine stop)` from the moment the bedtime is started until it ends. Stop it, then grant. A playtime grant is not affected, and grants made earlier stay: the bedtime cuts them too while it holds.
+
+The guard does not refuse a change only because the current time is outside the allowed hours when the live hours already exclude it, so `enforce apply` and the hourly reconciler keep converging during a bedtime and the night after it. The exception: a policy `lockout` of `terminate`, `kill` or `shutdown` waits (exit 3) until the current time is allowed again, so it is restored in the morning.
 
 ## MCP server does not start / tools missing
 

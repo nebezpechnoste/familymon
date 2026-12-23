@@ -51,7 +51,7 @@ Undo: `sudo deluser kid` (add `--remove-home` only if the parent wants the data 
 
 ## 4. Install the package
 
-The package is `familymon`, `amd64`, installed to `/opt/familymon/venv` with the wrapper `/usr/bin/familymonctl`. The postinst creates the `familymon` system user and group (it runs the read-only dashboard), enables and starts the units, and moves an older release's per-user state into `/var/lib/familymon`. The package ships system units only.
+The package is `familymon`, `amd64`, installed to `/opt/familymon/venv` with the wrapper `/usr/bin/familymonctl`. The postinst creates the `familymon` system user and group (it runs the dashboard), enables and starts the units, and moves an older release's per-user state into `/var/lib/familymon`. The package ships system units only.
 
 Option A: a local `.deb` file, root:
 
@@ -77,7 +77,7 @@ ls /usr/share/familymon/ /etc/familymon/
 
 Expected under `/etc/familymon/`: `messaging_apps.yaml`, `game_apps.yaml`, `schedule_extras.yaml` (dpkg conffiles: local edits are preserved on upgrade). `/usr/share/familymon/` holds `policy_example.yaml` and `chrome-extension/` (`familymon.crx`, `update.xml`, `id`, `version`). The deb also installs `/usr/share/applications/familymon.desktop`.
 
-Upgrades: on every `configure` the postinst makes sure the `familymon` account exists, forces `/etc/familymon/dashboard.env` to root:root 0600, makes `/var/lib/familymon` root:`familymon` 0750, retires any old per-user units (section 12), runs `daemon-reload`, enables the capture and dashboard services and the seven timers, and restarts the two services so they never keep old code in memory. Lesson: after an upgrade, if behaviour looks stale compare the unit's `ActiveEnterTimestamp` with the package install time (see [verify-and-health.md](verify-and-health.md)).
+Upgrades: on every `configure` the postinst makes sure the `familymon` account exists, forces `/etc/familymon/dashboard.env` to root:root 0600, makes `/var/lib/familymon` root:`familymon` 0750, retires any old per-user units (section 12), runs `daemon-reload`, creates `/var/lib/familymon/requests` (root:`familymon` 0730), enables the capture and dashboard services, `familymon-routine.path` and the seven timers, and restarts the two services so they never keep old code in memory. Lesson: after an upgrade, if behaviour looks stale compare the unit's `ActiveEnterTimestamp` with the package install time (see [verify-and-health.md](verify-and-health.md)).
 
 ## 5. State directory
 
@@ -114,8 +114,9 @@ sudo systemctl restart familymon-capture.service
 | `familymon-enforce.timer` | `enforce apply` hourly (first run 5 min after boot, plus up to 5 min random delay) | `sudo familymonctl enforce plan` |
 | `familymon-chargeback.timer` | `enforce chargeback` every 5 min (first run 3 min after the timer starts), needs `games.enabled` and `games.charge_browser_games` | `sudo familymonctl enforce chargeback --dry-run` |
 | `familymon-webblock.timer` | `enforce web-block` every minute, needs `web_block.enabled: true` | `sudo familymonctl enforce web-block --dry-run` |
+| `familymon-routine.path` | runs `familymon-routine.service` when the dashboard leaves a routine request | none (acts only on a button press) |
 | `familymon-retention.timer` | `retention` daily (03:00 plus up to 1 h; catches up after boot): deletes screenshots older than `retention.screenshots_days` (default 90) | `sudo familymonctl retention --dry-run` |
-| `familymon-dashboard.service` | the read-only dashboard, as the `familymon` user | none |
+| `familymon-dashboard.service` | the dashboard, as the `familymon` user: read-only apart from routine requests | none |
 
 Because the enforce, chargeback and webblock timers are enabled as soon as `policy.yaml` exists, preview the policy with `plan` and the `--dry-run` forms before you save it, or keep the relevant sections off (`games.enabled: false`, `web_block.enabled: false`) until the parent has agreed.
 
@@ -141,7 +142,7 @@ sudo familymonctl schedule show
 
 ## 8. Dashboard access
 
-The dashboard is a system unit (`familymon-dashboard.service`) running as the unprivileged `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`. It opens the capture database read-only, reads the schedule through group membership (it never reads screenshot files), and cannot read `policy.yaml` or anything else root-only. The unit is sandboxed (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges=yes`, private `/tmp` and devices).
+The dashboard is a system unit (`familymon-dashboard.service`) running as the unprivileged `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`. It opens the capture database read-only, reads the schedule through group membership (it never reads screenshot files), and cannot read `policy.yaml` or anything else root-only. The unit is sandboxed (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges=yes`, private `/tmp` and devices). Its one writable directory is `/var/lib/familymon/requests`, for the routine buttons.
 
 It refuses to start unless both credentials are set. Create `/etc/familymon/dashboard.env`, root (not shipped by the package, not a conffile). The mode is 0600 root:root: systemd reads it as root before dropping privileges, so neither the dashboard process nor the kid can read the password. The postinst forces that mode if the file already exists.
 
@@ -156,17 +157,41 @@ FAMILYMON_DASH_PASS=<long random string>
 # optional
 # FAMILYMON_DASH_PORT=8765
 # FAMILYMON_DASH_BIND=127.0.0.1
+# FAMILYMON_DASH_TLS=on
 ```
 
-HTTP Basic auth is the only control and there is no TLS. Parent decides whether that is acceptable.
+HTTP Basic auth is the only control on who reads the page. Without `FAMILYMON_DASH_TLS=on` the password crosses the network in clear.
 
 ```bash
 sudo systemctl restart familymon-dashboard.service
 ```
 
-(The unit is enabled by the package but skipped until the env file exists, so start it once after creating the file.) Defaults: bind `127.0.0.1`, port `8765`. Reach it at `http://127.0.0.1:8765/` on the laptop, or via an SSH tunnel such as `ssh -L 8765:127.0.0.1:8765 kid-laptop`. `FAMILYMON_DASH_BIND=0.0.0.0` exposes it to the LAN over plain HTTP. Do that only on a network the parent trusts. The env file is read at process start only: restart the unit after editing.
+(The unit is enabled by the package but skipped until the env file exists, so start it once after creating the file.) Defaults: bind `127.0.0.1`, port `8765`. Reach it at `http://127.0.0.1:8765/` on the laptop, or via an SSH tunnel such as `ssh -L 8765:127.0.0.1:8765 kid-laptop`. `FAMILYMON_DASH_BIND=0.0.0.0` exposes it to the LAN; set `FAMILYMON_DASH_TLS=on` with it. The env file is read at process start only: restart the unit after editing.
 
-Routes (all need auth, metadata only, no screenshot route): `GET /`, `GET /d/YYYY-MM-DD`, `GET /api/captures?day=`, `GET /api/stats?day=`. The banner shows the capture heartbeat (see [verify-and-health.md](verify-and-health.md)) and, when there were problems that day, a red line counting failed captures and rejected forged window-list pushes.
+For the routine buttons, use this instead of the optional lines:
+
+```ini
+FAMILYMON_DASH_PORT=443
+FAMILYMON_DASH_BIND=0.0.0.0
+FAMILYMON_DASH_TLS=on
+```
+
+Then keep the laptop itself away from the page. Traffic from the laptop to any of its own addresses arrives on `lo`, so this drop-in leaves the child's account no way to reach the dashboard from there, whatever address it uses:
+
+```bash
+sudo install -d /etc/systemd/system/familymon-dashboard.service.d
+printf '[Service]\nRestrictNetworkInterfaces=~lo\n' | sudo tee /etc/systemd/system/familymon-dashboard.service.d/no-loopback.conf
+sudo systemctl daemon-reload && sudo systemctl restart familymon-dashboard.service
+sudo familymonctl dashboard-cert    # prints the fingerprint
+```
+
+It also ends SSH tunnels to the page and checks with `curl` on the laptop; do not use it with the default bind. Undo: delete the file and repeat the third line.
+
+Open `https://192.0.2.10/` (the laptop's address; type the `https://`) from the parent's phone or computer. The browser warns once, because the certificate is self-signed: compare the SHA-256 fingerprint it shows with the printed one, then accept. A new warning later means a new certificate (after `dashboard-cert --renew`, or within 30 days of its expiry) or somebody in between: compare again before typing the password.
+
+The buttons need the port and the bind. The port must be below 1024, which no other account on the laptop can take over; the unit has the capability for it (`CAP_NET_BIND_SERVICE`). On the default 8765, or any port from 1024 up, the page is view-only and says why. The bind must reach the LAN or VPN, because the buttons are not shown to a client on the laptop itself, an SSH tunnel included.
+
+Routes (all need auth, metadata only, no screenshot route): `GET /`, `GET /d/YYYY-MM-DD`, `GET /api/captures?day=`, `GET /api/stats?day=`, `POST /routine`. The routine buttons are school time, free time, bedtime and back to schedule. Read [../develop/tamper-resistance.md](../develop/tamper-resistance.md) before exposing them. The banner shows the capture heartbeat (see [verify-and-health.md](verify-and-health.md)) and, when there were problems that day, a red line counting failed captures and rejected forged window-list pushes.
 
 ## 9. MCP for the parent's agent (optional)
 
@@ -194,7 +219,7 @@ The package ships `/etc/sudoers.d/familymon-mcp` (a conffile, mode 0440): `%fami
    claude mcp add --scope user familymon -- ssh kid-laptop sudo -n familymonctl mcp
    ```
 
-4. Permissions. Auto-allow the 13 read-only tools. Keep a prompt on `enforce_apply`, `grant`, `grant_revoke`, `policy_set` and `config_set` (all marked destructive: `policy.yaml` can delete screenshots or re-target monitoring, and `messaging_apps.yaml` is the privacy contract). `schedule_import`, `schedule_refresh` and `games_forget` are non-destructive and keep a `.prev` copy, so they may be auto-allowed.
+4. Permissions. Auto-allow the 14 read-only tools. Keep a prompt on `enforce_apply`, `grant`, `grant_revoke`, `routine_start`, `routine_stop`, `policy_set` and `config_set` (all marked destructive: `policy.yaml` can delete screenshots or re-target monitoring, and `messaging_apps.yaml` is the privacy contract). `schedule_import`, `schedule_refresh` and `games_forget` are non-destructive and keep a `.prev` copy, so they may be auto-allowed.
 
 If the check fails, see "MCP server does not start / tools missing" in [troubleshoot.md](troubleshoot.md).
 
@@ -220,7 +245,7 @@ Safety (screenshots): never take a raw screenshot of the monitored session for d
 sudo apt remove familymon
 ```
 
-The prerm disables and stops the capture and dashboard services and all seven timers on `remove`. There is no postrm. The `familymon-admin` group stays (Debian convention for system groups). The Chrome policy file, timekpr settings, the `familymon` system account and `/var/lib/familymon` (captures, screenshots, policy, grants) are not removed. Remove `/etc/opt/chrome/policies/managed/familymon.json` and reset timekpr by hand if the parent wants a clean state, and delete `/var/lib/familymon` only if the parent wants the data gone.
+The prerm disables and stops the capture and dashboard services, `familymon-routine.path` and all seven timers on `remove`. There is no postrm. The `familymon-admin` group stays (Debian convention for system groups). The Chrome policy file, timekpr settings, the `familymon` system account and `/var/lib/familymon` (captures, screenshots, policy, grants) are not removed. Remove `/etc/opt/chrome/policies/managed/familymon.json` and reset timekpr by hand if the parent wants a clean state, and delete `/var/lib/familymon` only if the parent wants the data gone.
 
 ## 12. Upgrading from a per-user release
 

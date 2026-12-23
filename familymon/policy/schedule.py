@@ -157,6 +157,10 @@ class Schedule:
                 return br
         return None
 
+    def in_effect(self, block: ScheduleBlock, dt: datetime) -> bool:
+        """Whether `block` counts at that moment (it need not cover it)."""
+        return self.suspended(block, dt) is None
+
     def break_on(self, when: datetime | date) -> SchoolBreak | None:
         """The break covering a date (whatever its categories), for display."""
         d = when.date() if isinstance(when, datetime) else when
@@ -175,7 +179,7 @@ class Schedule:
             if (
                 block.covers(dt)
                 and (category is None or block.category == category)
-                and self.suspended(block, dt) is None
+                and self.in_effect(block, dt)
             ):
                 return block
         return None
@@ -185,7 +189,7 @@ class Schedule:
         The tolerance absorbs timer jitter; callers dedupe per day."""
         out = []
         for b in self.blocks:
-            if not b.notify or b.day_index != dt.weekday() or self.suspended(b, dt):
+            if not b.notify or b.day_index != dt.weekday() or not self.in_effect(b, dt):
                 continue
             start = datetime.combine(dt.date(), b.start)
             delta = (dt - start).total_seconds()

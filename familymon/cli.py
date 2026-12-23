@@ -160,13 +160,61 @@ def dashboard_cmd(bind: str | None, port: int | None) -> None:
     """Start the FastAPI dashboard. Requires FAMILYMON_DASH_USER and FAMILYMON_DASH_PASS."""
     import uvicorn
 
+    from familymon.dashboard import tls
     from familymon.dashboard.app import create_app
 
+    try:
+        cert = tls.read(tls.config_dir()) if (secure := _dash_tls()) else None
+    except tls.TlsError as e:
+        raise click.ClickException(str(e)) from None
+    if secure and cert is None:
+        # Never falls back to clear text: the parent asked for TLS.
+        raise click.ClickException("no certificate: run 'familymonctl dashboard-cert' as root")
     app = create_app()
     host = bind or os.environ.get("FAMILYMON_DASH_BIND", "127.0.0.1")
     actual_port = port or int(os.environ.get("FAMILYMON_DASH_PORT", "8765"))
-    click.echo(f"familymon dashboard binding {host}:{actual_port}")
-    uvicorn.run(app, host=host, port=actual_port, log_level="info")
+    scheme = "https" if cert else "http"
+    click.echo(f"familymon dashboard binding {scheme}://{host}:{actual_port}")
+    # No proxy headers: uvicorn trusts X-Forwarded-For from 127.0.0.1 by
+    # default, which would let the child pick the client address that the
+    # routine buttons and the password limit go by.
+    uvicorn.run(
+        app,
+        host=host,
+        port=actual_port,
+        log_level="info",
+        proxy_headers=False,
+        ssl_certfile=str(cert.cert) if cert else None,
+        ssl_keyfile=str(cert.key) if cert else None,
+    )
+
+
+def _dash_tls() -> bool:
+    from familymon.dashboard import tls
+
+    try:
+        return tls.enabled(os.environ.get("FAMILYMON_DASH_TLS"))
+    except tls.TlsError as e:
+        raise click.ClickException(str(e)) from None
+
+
+@main.command("dashboard-cert")
+@click.option("--renew", is_flag=True, help="Make a new one even if the current one is good.")
+@click.option("--if-enabled", is_flag=True, help="Do nothing unless FAMILYMON_DASH_TLS is on.")
+def dashboard_cert_cmd(renew: bool, if_enabled: bool) -> None:
+    """Make the dashboard's self-signed certificate if needed and print its
+    fingerprint, to compare with what the browser shows the first time."""
+    from familymon.dashboard import tls
+
+    if if_enabled and not _dash_tls():
+        return
+    try:
+        c = tls.ensure(tls.config_dir(), renew=renew)
+    except (tls.TlsError, OSError) as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(f"certificate:         {c.cert}")
+    click.echo(f"SHA-256 fingerprint: {c.fingerprint}")
+    click.echo(f"valid until:         {c.expires}")
 
 
 @main.command("heartbeat-once")
@@ -548,7 +596,7 @@ def schedule_notify_tick(test_: bool, no_warn: bool, warn_cooldown: int | None) 
     """
     from datetime import datetime
 
-    from familymon.config import schedule_path
+    from familymon.config import routines_path, schedule_path
 
     send = _session_notifier()
     if test_:
@@ -556,14 +604,14 @@ def schedule_notify_tick(test_: bool, no_warn: bool, warn_cooldown: int | None) 
         click.echo("test notification sent" if sent else "no session to notify")
         return
 
-    from familymon.policy.schedule import Schedule
+    from familymon.policy.routines import RoutineStore, load_effective_schedule
 
     now = datetime.now()
     _notify_personal_time(now, send)
     path = schedule_path()
     if not path.exists():
         return
-    schedule = Schedule.load(path)
+    schedule = load_effective_schedule(path, RoutineStore(routines_path()))
     _notify_block_starts(schedule, now, send)
     if not no_warn:
         _warn_live_conflicts(schedule, now, warn_cooldown, send)
@@ -721,16 +769,16 @@ def conflicts_cmd(day: str | None) -> None:
 
     from sqlalchemy import select
 
-    from familymon.config import capture_interval_seconds, db_path, schedule_path
+    from familymon.config import capture_interval_seconds, db_path, routines_path, schedule_path
     from familymon.policy.conflicts import find_conflicts
-    from familymon.policy.schedule import Schedule
+    from familymon.policy.routines import RoutineStore, load_effective_schedule
     from familymon.storage.models import Capture, Classification
     from familymon.storage.session import make_engine, make_session_factory
 
     if not schedule_path().exists():
         click.echo("no schedule imported — run 'familymonctl schedule import' first")
         return
-    schedule = Schedule.load(schedule_path())
+    schedule = load_effective_schedule(schedule_path(), RoutineStore(routines_path()))
 
     target = date.fromisoformat(day) if day else date.today()
     start = datetime.combine(target, time.min)
@@ -1089,11 +1137,18 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
     from datetime import datetime
     from pathlib import Path
 
-    from familymon.config import config_file, db_path, policy_path, schedule_path
+    from familymon.config import (
+        config_file,
+        db_path,
+        policy_path,
+        routines_path,
+        schedule_path,
+    )
     from familymon.policy.crx import load_extension_ref
     from familymon.policy.enforcement import PolicyError, load_policy
-    from familymon.policy.schedule import Schedule
+    from familymon.policy.routines import RoutineStore, load_effective_schedule
     from familymon.policy.webblock import (
+        BREAK_DAY_SUBJECT,
         CHROME_POLICY_DIR,
         POLICY_FILE_NAME,
         describe,
@@ -1119,15 +1174,18 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
 
     schedule = None
     sched_path = Path(schedule_file) if schedule_file else schedule_path()
+    routines = RoutineStore(routines_path())
     if sched_path.exists():
-        schedule = Schedule.load(sched_path)
+        schedule = load_effective_schedule(sched_path, routines)
     elif cfg.enabled:
         click.echo(f"warning: no schedule at {sched_path} — nothing to block until one is imported")
 
     table = load_domain_table(config_file("domains_starter.yaml")) if cfg.enabled else {}
     now = datetime.now()
     extension = load_extension_ref() if cfg.enabled else None
-    plan = plan_web_block(cfg, schedule, now, table, extension=extension)
+    plan = plan_web_block(
+        cfg, schedule, now, table, extension=extension, routine=routines.current(now)
+    )
     path = CHROME_POLICY_DIR / POLICY_FILE_NAME
 
     # The sweep always runs while enabled: even with no other browser or app
@@ -1178,6 +1236,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
                 "upcoming": plan.upcoming,
                 "morning": plan.morning,
                 "short_break": plan.short_break,
+                "manual": plan.manual.routine if plan.manual else None,
                 "subject": plan.block.subject if plan.block else None,
                 "domains": len(plan.blocked) if plan.block else 0,
             },
@@ -1200,12 +1259,18 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
             },
         )
         b = plan.block
-        phase = f"lesson starts at {b.start:%H:%M}" if plan.upcoming else "lesson in progress"
+        hint = " Use Chrome for lessons."
+        if plan.upcoming:
+            phase = f"lesson starts at {b.start:%H:%M}"
+        elif plan.manual is not None and b.subject == BREAK_DAY_SUBJECT:
+            phase, hint = "switched on by your parent", ""
+        else:
+            phase = "lesson in progress"
         send_as(
             user,
             f"{b.subject} — {phase}",
             f"{', '.join(n.capitalize() for n in names)} isn't available during "
-            f"{b.subject} (until {b.end:%H:%M}). Use Chrome for lessons.",
+            f"{b.subject} (until {b.end:%H:%M}).{hint}",
             icon="dialog-warning",
         )
         click.echo(f"closed during {b.subject}: {', '.join(names)} ({len(closed)} process(es))")
@@ -1515,6 +1580,84 @@ def config_set(name: str, source: str) -> None:
 
 
 # ---- MCP -------------------------------------------------------------------------
+
+
+@main.group("routine")
+def routine_grp() -> None:
+    """Switch school time, free time or bedtime on by hand, over the schedule."""
+
+
+@routine_grp.command("show")
+@_JSON_FLAG
+def routine_show_cmd(as_json: bool) -> None:
+    """What applies now, by hand or by schedule, and today's manual routines."""
+    from familymon.ops import routine_show, to_json
+
+    r = _ops(routine_show)
+    if as_json:
+        click.echo(to_json(r))
+        return
+    m = r["manual"]
+    click.echo(f"by hand: {_routine_text(m) if m else 'nothing, the schedule applies'}")
+    if r["web_block"]:
+        click.echo(f"web block: {r['web_block']}")
+    for p in r["today"]:
+        click.echo(f"  today {p['start'][11:16]}-{p['end'][11:16]}  {p['label']} ({p['source']})")
+
+
+def _routine_text(p: dict) -> str:
+    until = f"until {p['until']}" if p["until"] else "for the rest of the day"
+    return f"{p['label']} from {p['start'][11:16]} {until}"
+
+
+@routine_grp.command("start")
+@click.argument("routine", type=click.Choice(["school", "free", "bedtime"]))
+@click.option("--until", "until_", default=None, help="End at HH:MM (default: end of the day).")
+@click.option("--note", default="", help="Why (kept with the routine).")
+def routine_start_cmd(routine: str, until_: str | None, note: str) -> None:
+    """Switch ROUTINE on now, whatever the schedule says.
+
+    school: the lesson block goes up. free: no lesson block, even during a
+    lesson. bedtime: the laptop locks after a two-minute notice. It ends at
+    --until, at midnight, at `routine stop`, or when another one starts.
+    """
+    from familymon.ops import UnsafeNow, routine_start
+
+    try:
+        r = _ops(routine_start, routine, until=until_, note=note)
+    except UnsafeNow as e:
+        _refuse(e, hint="nothing was switched. Check `enforce plan` for a pending policy change.")
+    click.echo(_routine_text(r))
+    if r["replaced"]:
+        click.echo(f"replaces {_routine_text(r['replaced'])}")
+    _echo_deferred(r)
+
+
+@routine_grp.command("stop")
+def routine_stop_cmd() -> None:
+    """End the routine switched on by hand; the schedule applies again."""
+    from familymon.ops import routine_stop
+
+    r = _ops(routine_stop)
+    if r["stopped"] is None:
+        click.echo("nothing was switched on by hand")
+        return
+    click.echo(f"stopped {r['stopped']['label']}; the schedule applies again")
+    _echo_deferred(r)
+
+
+def _echo_deferred(r: dict) -> None:
+    if r["hours"]["deferred"]:
+        click.echo("part of the timekpr change waits for the hourly reconciler, see enforce plan")
+
+
+@routine_grp.command("apply-requests", hidden=True)
+def routine_apply_requests_cmd() -> None:
+    """Carry out what the dashboard asked for (familymon-routine.service)."""
+    from familymon.ops import routine_requests
+
+    for r in _ops(routine_requests):
+        click.echo(f"request {r['id']}: {'done' if r['ok'] else 'refused: ' + r['error']}")
 
 
 @main.command("mcp")

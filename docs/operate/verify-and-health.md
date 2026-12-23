@@ -88,7 +88,7 @@ Interpreting units:
 
 ## 5. Events in the DB
 
-Event kinds the code writes: `heartbeat` (with `status`, `session`, `age_seconds`, `last_capture_at`), `db_recovered`, `capture_failed` (`error`, `session`), `capture_tamper` (`sink_rejected`, `session`), `playtime_chargeback`, `grant_hours`, `grant_playtime`, `web_block`, `lesson_close`. `enforce apply` and `enforce revoke` write no event.
+Event kinds the code writes: `routine_start`, `routine_stop`, `heartbeat` (with `status`, `session`, `age_seconds`, `last_capture_at`), `db_recovered`, `capture_failed` (`error`, `session`), `capture_tamper` (`sink_rejected`, `session`), `playtime_chargeback`, `grant_hours`, `grant_playtime`, `web_block`, `lesson_close`. `enforce apply` and `enforce revoke` write no event.
 
 Read them with the CLI (read-only; heartbeats are left out unless you ask):
 
@@ -124,7 +124,7 @@ sudo familymonctl enforce plan                 # must print "live state matches 
 
 - The same facts as data: `sudo familymonctl enforce plan --json` and `sudo familymonctl health --json` (MCP tools `enforce_plan` and `health`). Prefer them when the agent must compare values rather than read text.
 - `plan` exits 0 even when applying would be unsafe. It prints "!! applying NOW would be unsafe". `apply` then exits 3 unless `--force`.
-- Safety: the guard refuses when the new window for today excludes the current time or today's limit would shrink, and a session is active. Do not use `--force` to get around it without the parent's decision: it can cut off the kid mid-session. Prefer waiting for logout.
+- Safety: the guard refuses when the new window for today excludes the current time or today's limit would shrink, and a session is active. A window that already excludes the current time in timekpr is not a reason to refuse (unless the change brings in a `terminate`, `kill` or `shutdown` lockout). Do not use `--force` to get around it without the parent's decision: it can cut off the kid mid-session. Prefer waiting for logout.
 - timekpr timing (timekpr-next behaviour, observed with 0.5.10, not part of familymon's code): timekpr applies a play-time-left change on its next poll, about 3 s. Read back after a few seconds, not immediately.
 - Use `enforce show` or D-Bus for booleans. `timekpra --getuserinfo` prints enabled booleans as False because of a CLI bug.
 - PlayTime needs the global switches in `/etc/timekpr/timekpr.conf`. If limits are set but nothing happens, check those first.
@@ -154,6 +154,18 @@ sudo familymonctl enforce show kid
 
 Verify a `grant_hours` event exists in the root audit DB and the window shows in `enforce show`. Always use `enforce grant`, never raw `timekpra --setallowedhours`: the raw change is persistent and the hourly reconciler reverts it. `enforce revoke kid` drops today's hour grants and will not narrow timekpr while it would cut an active session (it says so; exit 0).
 
+### Manual routines
+
+```bash
+sudo familymonctl routine show                                  # what applies now, and why
+sudo familymonctl events --kind routine_start --kind routine_stop --kind web_block
+```
+
+- `school` and `free`: `enforce web-block --dry-run` says "school time switched on by hand" or "free time switched on by hand", and `change needed: no` once the tick has run. A switch starts a tick at once.
+- `bedtime`: `sudo familymonctl enforce show kid` lacks the cut span in today's allowed hours and shows lockout `lock`. After `routine stop` both are back. After a bedtime that ran out, the lockout returns to the policy's value at the next hourly reconcile, also during the night; a `terminate`, `kill` or `shutdown` lockout waits until the current time is allowed again.
+- The kid gets a desktop notice at start and at stop. Confirm through Plasma's notification history, never a screenshot.
+- Dashboard buttons: `systemctl is-active familymon-routine.path` must print `active`, and `sudo ls -ld /var/lib/familymon/requests` must show `drwx-wx---` root `familymon`. `journalctl -u familymon-routine.service` shows `request <id>: done` or `refused: <reason>`.
+
 ### Web blocking
 
 ```bash
@@ -161,7 +173,7 @@ sudo familymonctl enforce web-block --dry-run     # prints desired Chrome policy
 ```
 
 The dry run writes nothing and kills nothing, but it scans processes read-only. After the timer or a real run:
-- `cat /etc/opt/chrome/policies/managed/familymon.json` shows the base keys. `URLBlocklist` appears only while a school block is in progress, within `web_block.lead_minutes` before one, or while the `web_block.morning` rule holds. It is the file Chrome reads. Chrome's `chrome://policy` page shows what Chrome actually loaded.
+- `cat /etc/opt/chrome/policies/managed/familymon.json` shows the base keys. `URLBlocklist` appears only while a school block is in progress, within `web_block.lead_minutes` before one, while the `web_block.morning` rule holds, or while school time is switched on by hand. Free time switched on by hand removes it in all these cases. It is the file Chrome reads. Chrome's `chrome://policy` page shows what Chrome actually loaded.
 - A `web_block` event is written when the file changes. A `lesson_close` event is written when processes are closed.
 - Incognito and guest follow `web_block.block_private`.
 - URLBlocklist only bites on navigation. Open tabs depend on the extension. If the extension seems inactive, check `familymon.crx`, `update.xml`, `id` and `version` exist under `/usr/share/familymon/chrome-extension/`.
@@ -201,6 +213,8 @@ systemctl is-active familymon-dashboard.service
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/            # expect 401
 curl -s -o /dev/null -w '%{http_code}\n' -u 'parent:PASSWORD' http://127.0.0.1:8765/   # expect 200
 ```
+
+With `FAMILYMON_DASH_PORT=443` and `FAMILYMON_DASH_TLS=on` the URL is `https://127.0.0.1/` and curl needs `--cacert /etc/familymon/dashboard-tls.crt`; with a specific bind address use it instead of `127.0.0.1`. With the `no-loopback.conf` drop-in ([install.md](install.md#8-dashboard-access)) nothing on the laptop gets an answer: check from another device. From the laptop the page never shows routine buttons.
 
 A startup failure usually means `FAMILYMON_DASH_USER` or `FAMILYMON_DASH_PASS` is missing, or the unit was skipped because `/etc/familymon/dashboard.env` does not exist. The env file is read only at start, so restart after changes.
 

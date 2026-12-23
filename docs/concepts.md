@@ -148,6 +148,25 @@ Sources of a schedule:
 
 Caveat: `schedule refresh` keeps only `school` blocks from the existing file and rebuilds all else from the extras. Every schedule command runs as root and the one schedule file is `/var/lib/familymon/schedule.yaml`, which every consumer (web-block, notify, conflicts, dashboard) reads.
 
+### 5.1 Manual routines: the parent's override for today
+
+The schedule and the policy say what applies when. A manual routine says something else applies now. The parent starts one with `familymonctl routine start`, the MCP tool `routine_start`, or a button on the dashboard. There are three:
+
+| Routine | What it does |
+|---|---|
+| `school` | The lesson block is up: Chrome policy, extension, browser sweep and `forbid_apps`. A lesson from the timetable that is on keeps its own name and end; otherwise the block is called "School time". On a school-break day `web_block.morning.break_allow_domains` stay open. Nothing seen during it is warned about or flagged as a conflict unless a timetable lesson is on as well. Needs `web_block.enabled`. |
+| `free` | No lesson block. Lessons it covers do not count: no block, no lead window, no morning rule, no start notice, no live warning, no conflict. Game budget, total limits and bedtime are unchanged. |
+| `bedtime` | Today's allowed hours are cut for the period, so timekpr locks the session. It starts after a notice of two to three minutes. The lockout is `lock` meanwhile, whatever the policy says, because a suspended laptop could not be told to stop. |
+
+Precedence:
+
+- A manual routine goes before the timetable, breaks, the lead window, short breaks and the morning rule.
+- A manual bedtime is applied after grants: it cuts a grant's hours too, and no new grant of hours is accepted while it holds. It never widens anything.
+- `school` and `free` change nothing in timekpr.
+- Only one routine is on at a time. A new one replaces it. Bedtime replaces school time, so the block comes down during the bedtime notice unless a lesson is on.
+
+A routine ends at the given time, else at midnight, when the parent stops it, or when another replaces it. Then the schedule applies again by itself. Nothing in `policy.yaml` or `schedule.yaml` changes. Past periods stay on record (`routines.json`), so a lesson the parent lifted does not show as a conflict later. The kid gets a desktop notice, saying the parent switched it on, when a routine starts, and another when it is stopped by hand.
+
 ## 6. What is enforced by whom
 
 | Concern | Enforced by | Mechanism | Runs as | Cadence |
@@ -159,6 +178,8 @@ Caveat: `schedule refresh` keeps only `school` blocks from the existing file and
 | Tabs already open when a lesson starts | Chrome extension | Force-installed MV3 extension redirects matching tabs to a local "blocked" page, titled `<host> — blocked during the lesson` (classified as `browsing_other`, so a block never counts as a conflict). `web_block.lead_minutes` raises the block early so this has happened by the first second of class | inside Chrome, no root | on policy change, tab update, and a 1-minute alarm |
 | Other browsers, Chrome with `--disable-extensions`, `forbid_apps` | Process sweep | SIGTERM, 3 s grace, then SIGKILL, only during a lesson, with a notice to the kid | root | same tick as web-block |
 | Warning about distraction the web layer cannot stop (native game, streaming video, chat) | Live warnings | Desktop notification, "This is logged." | root, delivered into the kid's session | `familymon-notify.timer` (every minute) |
+
+A manual routine (section 5.1) goes before these.
 
 Ordering inside the web-block tick: the Chrome policy file is reconciled, then the sweep runs if a lesson is active.
 
@@ -174,20 +195,20 @@ Points to keep straight:
 
 ### Safety rules for enforcement
 
-- **Safety:** changing allowed hours so the current hour is excluded while the kid is logged in would end the session. `enforce apply` refuses (exit 3) unless `--force`, if a session exists and either today's window excludes now or today's limit would shrink. Window changes are applied last in the plan for that reason.
+- **Safety:** changing allowed hours so the current hour is excluded while the kid is logged in would end the session. `enforce apply` refuses (exit 3) unless `--force`, if a session exists and either today's window excludes now or today's limit would shrink. The window check is skipped when the live hours already exclude now (unless the change brings in a `terminate`, `kill` or `shutdown` lockout). Window changes are applied last in the plan for that reason.
 - One-off extensions use date-bound grants (`enforce grant`), never raw `timekpra --setallowedhours`. Raw changes are persistent and the hourly reconciler reverts them. Grants only widen today's hours and expire on their own; they run the same live-session guard as `enforce apply`.
 - The `timekpra --getuserinfo` command prints enabled booleans as `False` (a CLI bug in the version in use), so familymon reads via D-Bus.
 - timekpr PlayTime does nothing until the global PlayTime switches in `/etc/timekpr/timekpr.conf` (including the enhanced activity monitor) are enabled. Per-user settings are silently masked until then. Familymon does not edit that file; it is a manual prerequisite.
 - PlayTime masks are effectively full-match against process path and command line. The driver wraps bare `games.extra_masks` entries as `.*mask.*`. Flatpak apps appear as their `bwrap` wrapper.
 - timekpr-next behaviour observed with 0.5.10 (not familymon code): timekpr applies a play-time-left change on its next poll (about 3 s), so read back after a few seconds; and suspend and lock lockouts are only enforced while the session is active.
-- After a package upgrade, long-running units may still run old code. The deb's postinst runs `daemon-reload`, then enables and restarts `familymon-capture.service` and `familymon-dashboard.service` and starts all seven timers; the timer-driven services pick up new code by themselves. If behaviour looks stale, compare the unit's `ActiveEnterTimestamp` with the package install time.
-- The package enables everything itself (capture, dashboard, and the classify, heartbeat, notify, enforce, chargeback and webblock timers). Units that need configuration skip themselves until it exists: capture, notify, enforce, chargeback and webblock wait for `/var/lib/familymon/policy.yaml`, and the dashboard waits for `/etc/familymon/dashboard.env`.
+- After a package upgrade, long-running units may still run old code. The deb's postinst runs `daemon-reload`, then enables and restarts `familymon-capture.service`, `familymon-dashboard.service` and `familymon-routine.path` and starts all seven timers; the timer-driven services pick up new code by themselves. If behaviour looks stale, compare the unit's `ActiveEnterTimestamp` with the package install time.
+- The package enables everything itself (capture, dashboard, the routine request path unit, and the classify, heartbeat, notify, enforce, chargeback, webblock and retention timers). Units that need configuration skip themselves until it exists: capture, notify, enforce, chargeback and webblock wait for `/var/lib/familymon/policy.yaml`, and the dashboard waits for `/etc/familymon/dashboard.env`.
 
 Details: [operate/configure-from-intent.md](operate/configure-from-intent.md), [reference/config.md](reference/config.md).
 
 ## 7. Conflicts and live warnings
 
-A conflict is a capture that falls inside a `school` block and whose activity is a distraction.
+A conflict is a capture that falls inside a `school` block and whose activity is a distraction. A lesson covered by a manual `free` routine does not count.
 
 - Default distraction categories: `games`, `social`, `messaging`.
 - `video` counts only when the window title contains a known streaming brand (for example youtube, netflix, twitch). A bare `video` category does not.
@@ -206,7 +227,7 @@ Live warnings (`schedule notify-tick`) apply the same rules to the lesson in pro
 - A screenshot per tick when visually novel, stored as a PNG under `/var/lib/familymon/screenshots` (root-only: directories 0700, files 0600; the dashboard shows whether a screenshot exists, never the image). The DB stores only the file path. The DB is root-owned and group-readable by `familymon`; the state directory itself is root:`familymon` 0750, so the kid cannot open any of it.
 - Classification, events (heartbeat, DB recovery, grants, chargebacks, web blocks, lesson closes, `capture_failed`, `capture_tamper`, `screenshots_pruned`).
 - During the parent's personal-time window (`personal_time` in `policy.yaml`, typically from an evening hour until the bedtime lock) no screenshot is taken. Window class and title are still recorded, because they drive classification and game-time billing, but the dashboard and API show only the category and duration for that period.
-- Everything stays on the laptop. The dashboard binds to `127.0.0.1` by default, requires HTTP Basic credentials from `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS`, and refuses to start without them.
+- Everything stays on the laptop. The dashboard binds to `127.0.0.1` by default, requires HTTP Basic credentials from `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS`, and refuses to start without them. It reads the data read-only; the one thing it can ask for is a manual routine (section 5.1), which root validates.
 
 ### 8.2 Messaging redaction
 
@@ -257,6 +278,7 @@ Other incident-derived behaviours: Plasma may only show popups for apps with a d
 | Grants | `<root state>/grants.json` | |
 | Chargeback watermark | `<root state>/playtime_charges.json` | |
 | Known games | `<root state>/known_games.json` | Game dirs seen installed; `enforce games` |
+| Manual routines | `<state>/routines.json` | Group-readable. Dashboard requests arrive in `<state>/requests/` |
 | Chrome policy | `/etc/opt/chrome/policies/managed/familymon.json` | Written only by `enforce web-block`, deleted when `web_block.enabled` is false |
 | Bundled configs | `/etc/familymon/{messaging_apps,game_apps,schedule_extras}.yaml` (dpkg conffiles) | `domains_starter.yaml`, `title_brands.yaml` and `app_categories.yaml` are overridden by creating the file in `/etc/familymon/` |
 
@@ -285,6 +307,7 @@ Full tables: [reference/files-and-units.md](reference/files-and-units.md), [refe
 | Hybrid / multi-label | The planned upgrade to the single-category rule. |
 | Lesson | A `school` block in progress now. |
 | Lockout type | What timekpr does at limit: `lock`, `suspend`, `suspendwake`, `terminate`, `kill`, `shutdown`. |
+| Manual routine | School time, free time or bedtime switched on by hand, over the schedule, until a time today or midnight. |
 | Messaging redaction | Blacking out messaging windows in a screenshot, or dropping the screenshot. |
 | PlayTime | timekpr's per-process-mask game time budget. |
 | Present categories | All distinct categories among visible windows, winner first. |

@@ -192,14 +192,14 @@ def annotate_conflicts(
     boundary. Each timeline block that overlaps a conflict episode of its
     category is tagged with `conflict_subject` for the red row. No-op if no
     schedule has been imported."""
-    from familymon.config import schedule_path
+    from familymon.config import routines_path, schedule_path
     from familymon.policy.conflicts import find_conflicts
-    from familymon.policy.schedule import Schedule
+    from familymon.policy.routines import RoutineStore, load_effective_schedule
 
     path = schedule_path()
     if not path.exists():
         return []
-    schedule = Schedule.load(path)
+    schedule = load_effective_schedule(path, RoutineStore(routines_path()))
 
     episodes = find_conflicts(
         schedule,
@@ -232,9 +232,28 @@ def annotate_conflicts(
     ]
 
 
+def manual_routines(target: date) -> list[dict[str, str]]:
+    """The routines the parent switched on by hand that day. A lesson one of
+    them lifted has no conflicts, and this is the reason."""
+    from familymon.config import routines_path
+    from familymon.policy.routines import RoutineStore
+
+    return [
+        {
+            "routine": p.routine,
+            "label": p.label,
+            "start": p.start.isoformat(timespec="seconds"),
+            "end": p.end.isoformat(timespec="seconds"),
+        }
+        for p in RoutineStore(routines_path()).periods()
+        if p.start.date() == target
+    ]
+
+
 def day_summary(sessions: sessionmaker, target: date, default_interval: float) -> dict[str, Any]:
     """Everything the timeline page shows for one day, as data: masked blocks,
     totals per category, conflicts, personal-time spans, the school break,
+    the routines switched on by hand,
     the watcher's verdict and the day's capture problems."""
     from familymon.heartbeat import capture_problems, check_capture_freshness, latest_heartbeat
 
@@ -253,6 +272,7 @@ def day_summary(sessions: sessionmaker, target: date, default_interval: float) -
         "conflicts": conflicts,
         "personal_time_spans": personal_time_spans(blocks),
         "school_break": school_break_label(target),
+        "routines": manual_routines(target),
         "heartbeat": {
             "status": heartbeat.status,
             "session": heartbeat.session,
