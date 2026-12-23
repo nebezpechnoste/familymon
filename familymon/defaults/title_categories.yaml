@@ -1,0 +1,18 @@
+# Parent-set categories for browser windows, by window title.
+#
+# These come on top of title_brands.yaml and are asked first, so a page that
+# only your family knows (a tutor's meeting room, a course page) can be counted
+# as what it is without copying the whole bundled list. A site that is named by
+# its address in the title is still decided by domains_starter.yaml.
+#
+# Shape: category -> list of texts, found anywhere in the title, upper and
+# lower case alike. An entry that starts with "re:" is a regular expression.
+# Categories: school, homework, games, social, messaging, video, code, music,
+# productivity, browsing_other.
+#
+# Install an override with `sudo familymonctl config set title_categories.yaml FILE`.
+#
+# school:
+#   - example tutoring portal
+# homework:
+#   - 're:^week \d+ '

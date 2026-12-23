@@ -7,7 +7,7 @@
 # the dashboard (the grey app name on each row).
 #
 # Shape: category -> list of window classes. Categories: school, homework,
-# games, social, messaging, video, code, productivity, browsing_other.
+# games, social, messaging, video, code, music, productivity, browsing_other.
 # Browser windows are classified by their title, never by this file.
 #
 # Install an override with `sudo familymonctl config set app_categories.yaml FILE`.

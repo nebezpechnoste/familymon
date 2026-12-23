@@ -34,3 +34,12 @@ def test_ide_classified_as_code():
 def test_unknown_categories_return_none():
     assert freedesktop_to_familymon(["KDE", "Qt", "FooBar"]) is None
     assert freedesktop_to_familymon([]) is None
+
+
+def test_sound_apps_are_music_and_video_players_video():
+    assert freedesktop_to_familymon(["AudioVideo", "Audio", "AudioVideoEditing"]) is Category.MUSIC
+    assert (
+        freedesktop_to_familymon(["Qt", "KDE", "AudioVideo", "Audio", "Player"]) is Category.MUSIC
+    )
+    assert freedesktop_to_familymon(["AudioVideo", "Audio", "Video", "Player"]) is Category.VIDEO
+    assert freedesktop_to_familymon(["AudioVideo", "Player", "Recorder"]) is Category.VIDEO

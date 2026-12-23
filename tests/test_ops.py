@@ -613,5 +613,8 @@ def test_config_write_app_categories(state: Path):
         ops.config_write("app_categories.yaml", "homewrk:\n  - com.example.Chatbot\n")
     out = ops.config_write("app_categories.yaml", "homework:\n  - com.example.Chatbot\n")
     assert "classify" in out["takes_effect"]
+    with pytest.raises(ops.OpsError, match="not a valid pattern"):
+        ops.config_write("title_categories.yaml", "school: ['re:(']\n")
+    assert ops.config_write("title_categories.yaml", "school: [tutor room]\n")["path"]
     read = ops.config_read("app_categories.yaml")
     assert read["overridden"] and "com.example.Chatbot" in read["text"]

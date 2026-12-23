@@ -74,7 +74,7 @@ A screenshot is saved only when image bytes exist and the capture is not `same_a
 2. `/etc/familymon/<name>`
 3. The bundled default in the package (`familymon/defaults/`)
 
-Bundled defaults: `messaging_apps.yaml`, `game_apps.yaml`, `schedule_extras.yaml`, `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml`, `policy_example.yaml`. Only the first three are installed to `/etc/familymon/` by the deb; the others are used from the bundle unless you place an override in `/etc/familymon/` or `$FAMILYMON_CONFIG_DIR`.
+Bundled defaults: `messaging_apps.yaml`, `game_apps.yaml`, `schedule_extras.yaml`, `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml`, `title_categories.yaml`, `policy_example.yaml`. Only the first three are installed to `/etc/familymon/` by the deb; the others are used from the bundle unless you place an override in `/etc/familymon/` or `$FAMILYMON_CONFIG_DIR`.
 
 `familymonctl config set <name>` (or the `config_set` MCP tool) writes the override for the first six names (all but `policy_example.yaml`): to `$FAMILYMON_CONFIG_DIR/<name>` when that variable is set, else `/etc/familymon/<name>`, mode 0644 (the capture probe runs as the kid and reads `messaging_apps.yaml`). Before writing it copies the previous override to `<name>.prev` in the same directory (one level of undo) and, during validation only, creates and deletes a temporary `.<name>.validate` there. `config list` shows which file is in effect for each name; `config get <name>` prints it.
 
@@ -240,7 +240,7 @@ Privacy invariant: a capture with `messaging_present` true must not have a saved
 
 Composite index `ix_classification_category_created` on (`category`, `created_at`).
 
-Categories: `school`, `homework`, `games`, `social`, `messaging`, `video`, `code`, `productivity`, `browsing_other`, `idle`, `unknown`. Priority when several windows are visible (lowest wins): games, video, social, school, homework, code, productivity, messaging, browsing_other, idle, unknown. Nothing in the defaults assigns `homework`. An error while classifying one row writes `unknown` with confidence 0.0 and evidence `classifier error: ...`.
+Categories: `school`, `homework`, `games`, `social`, `messaging`, `video`, `code`, `music`, `productivity`, `browsing_other`, `idle`, `unknown`. Priority when several windows are visible (lowest wins): games, video, social, school, homework, code, productivity, messaging, music, browsing_other, idle, unknown. Nothing in the defaults assigns `homework`. An error while classifying one row writes `unknown` with confidence 0.0 and evidence `classifier error: ...`.
 
 `source` values: `phash`, `heuristic`, `domain`, `game_process`, `ocr_kw`, `local_vlm`, `claude_code_bootstrap`. Only `heuristic`, `domain` and `game_process` are produced today; the others are reserved. `classify --redo` deletes only rows whose source is `heuristic`, `domain` or `game_process` and recomputes them.
 

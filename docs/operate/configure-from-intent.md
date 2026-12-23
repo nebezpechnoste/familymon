@@ -452,7 +452,7 @@ With the MCP server connected, a change of the rules is: `policy_get`, edit the 
 | Parent's additions to it | `/etc/familymon/schedule_extras.yaml` |
 | Which windows are blacked out as chats | `/etc/familymon/messaging_apps.yaml` |
 | Extra programs recognised as games when recording. It does not feed the game budget: use `games.extra_masks` | `/etc/familymon/game_apps.yaml` |
-| Category of a site, a title or an app | `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml`: bundled, override with `config set` |
+| Category of a site, a title or an app | `title_categories.yaml` (page titles) and `app_categories.yaml` (apps) for this family; `domains_starter.yaml` and `title_brands.yaml` are the bundled lists. Set with `config set` |
 
 - What makes a change take effect: [Which change needs what](../reference/config.md#2-which-change-needs-what). In short: hours, limits, lockout and game budgets need `enforce plan`, then `enforce apply`. The other rules act by themselves; `retention` deletes screenshots, which cannot be undone.
 - `policy.yaml` and `schedule.yaml` are not read from `/etc/familymon`.

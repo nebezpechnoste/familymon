@@ -322,3 +322,18 @@ def test_every_category_has_a_priority():
     from familymon.analyze.heuristics import _PRIORITY
 
     assert sorted(_PRIORITY) == sorted(Category)
+
+
+def test_music_never_hides_a_chat_or_a_video():
+    c = _classifier(
+        brands=[
+            ("whatsapp", Category.MESSAGING),
+            ("songsterr", Category.MUSIC),
+            ("youtube", Category.VIDEO),
+        ]
+    )
+    music = _win("google-chrome", "Some Tab | Songsterr", active=True)
+    assert c.classify(1, [music]).category is Category.MUSIC
+    for title, expected in (("WhatsApp", Category.MESSAGING), ("X - YouTube", Category.VIDEO)):
+        r = c.classify(1, [music, _win("google-chrome", title)])
+        assert r.category is expected and Category.MUSIC in r.present_categories

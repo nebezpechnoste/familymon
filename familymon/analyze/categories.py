@@ -9,6 +9,7 @@ class Category(StrEnum):
     MESSAGING = "messaging"
     VIDEO = "video"
     CODE = "code"
+    MUSIC = "music"
     PRODUCTIVITY = "productivity"
     BROWSING_OTHER = "browsing_other"
     IDLE = "idle"

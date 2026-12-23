@@ -589,7 +589,7 @@ def _validate_string_lists(name: str, keys: tuple[str, ...]):
 
 
 def _validate_category_table(name: str):
-    """domains_starter.yaml / title_brands.yaml / app_categories.yaml:
+    """domains_starter.yaml / title_brands.yaml and the parent's two *_categories.yaml:
     category -> list of strings.
 
     Stricter than the loaders on purpose: they skip a category they do not
@@ -618,6 +618,10 @@ def _validate_category_table(name: str):
                 from familymon.categorize.apps import AppCategoryLookup
 
                 AppCategoryLookup().load_overrides(path)
+            elif name == "title_categories.yaml":
+                from familymon.categorize.brands import BrandTitleLookup
+
+                BrandTitleLookup().load_parent(path)
             else:
                 from familymon.categorize.brands import BrandTitleLookup
 
@@ -654,6 +658,11 @@ CONFIG_FILES: dict[str, tuple[str, Any]] = {
         "new captures at the next classify run (every few minutes) and the next "
         "live-warning tick; already classified captures keep their label",
         _validate_category_table("app_categories.yaml"),
+    ),
+    "title_categories.yaml": (
+        "new captures at the next classify run (every few minutes) and the next "
+        "live-warning tick; already classified captures keep their label",
+        _validate_category_table("title_categories.yaml"),
     ),
 }
 

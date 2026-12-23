@@ -66,11 +66,12 @@ Captures that the classifier has not reached have no classification row; the das
 
 ### 4.1 Categories
 
-Eleven values: `school`, `homework`, `games`, `social`, `messaging`, `video`, `code`, `productivity`, `browsing_other`, `idle`, `unknown`.
+Twelve values: `school`, `homework`, `games`, `social`, `messaging`, `video`, `code`, `music`, `productivity`, `browsing_other`, `idle`, `unknown`.
 
 - `idle` is assigned when the session is locked or inactive (confidence 0.9).
 - `unknown` means no visible window gave any signal (confidence 0.1), or the classifier raised an error on that row (confidence 0.0).
-- `homework` is a valid category and has a priority slot, but no default app mapping, brand or domain assigns it. A parent can assign it to an app in `app_categories.yaml`.
+- `homework` is a valid category and has a priority slot, but no default app mapping, brand or domain assigns it. A parent can assign it to an app in `app_categories.yaml` or to a page in `title_categories.yaml`.
+- `music` is making, practising and playing music: tab and studio sites, sound editors, music players. It is never a lesson-time distraction. A music video on a video site stays `video`.
 
 ### 4.2 One category per capture
 
@@ -86,9 +87,10 @@ Priority, highest first:
 6. `code`
 7. `productivity`
 8. `messaging`
-9. `browsing_other`
-10. `idle`
-11. `unknown`
+9. `music`
+10. `browsing_other`
+11. `idle`
+12. `unknown`
 
 Consequences:
 
@@ -103,7 +105,7 @@ Parent decides: the priority order is policy. The agreed future direction is a h
 | Window type | Signal order | Confidence |
 |---|---|---|
 | Browser | 1. a domain-looking token in the title found in the domain table | 0.7, source `domain` |
-|  | 2. a brand substring in the title | 0.6, source `heuristic` |
+|  | 2. an entry of the parent's `title_categories.yaml`, then a brand in the title | 0.6, source `heuristic` |
 |  | 3. otherwise `browsing_other` | 0.5, source `heuristic` |
 | Non-browser | window class looked up in installed `.desktop` entries | 0.85, source `heuristic` |
 | Any, with `game_running` | installed game process | 0.95, source `game_process` |
@@ -111,11 +113,11 @@ Parent decides: the priority order is policy. The agreed future direction is a h
 Rules of thumb:
 
 - App lookup scans only root-owned system `.desktop` directories (plus any `XDG_DATA_DIRS` entries that are not under the kid's home). The per-user `~/.local/share/applications` is excluded because `Categories=` there is forgeable by the kid. User-space-only apps therefore classify as `unknown`; games are detected separately.
-- Brand matching is a case-insensitive substring match, first match in file order wins. The `games` brands are deliberately last so a YouTube or Wikipedia page about games keeps its video or school label.
+- Brand matching is a case-insensitive substring match (or a regular expression, for an entry that starts with `re:`), first match in file order wins. The `games` brands are deliberately last so a YouTube or Wikipedia page about games keeps its video or school label.
 - The schedule's lesson group codes are appended as `school` brands at classify time. Subject names are not used.
 - Domain matching is apex-suffix: `m.youtube.com` matches `youtube.com`.
 - Only heuristics are built. `ocr_kw`, `local_vlm` and `claude_code_bootstrap` exist as reserved source names and are not implemented.
-- The defaults live in `messaging_apps.yaml`, `game_apps.yaml`, `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml` (the parent's categories for native apps, empty by default). Resolution order for an override is `$FAMILYMON_CONFIG_DIR/<name>`, then `/etc/familymon/<name>`, then the bundled copy. See [reference/config.md](reference/config.md).
+- The defaults live in `messaging_apps.yaml`, `game_apps.yaml`, `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml` and `title_categories.yaml` (the parent's categories for native apps and for page titles, empty by default). Resolution order for an override is `$FAMILYMON_CONFIG_DIR/<name>`, then `/etc/familymon/<name>`, then the bundled copy. See [reference/config.md](reference/config.md).
 
 ## 5. Schedule: blocks, categories, breaks
 

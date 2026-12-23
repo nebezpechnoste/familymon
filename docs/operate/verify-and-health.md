@@ -198,7 +198,7 @@ sudo familymonctl conflicts            # optionally --day YYYY-MM-DD
 
 ### Classification and capture YAML (apps, games, messaging, domains, brands)
 
-- `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml`: the package does not install these under `/etc/familymon/`; the bundled copies are used unless you place an override there. Overrides are read on each `classify` run (both files) and each web-block tick (`domains_starter.yaml` only). Run `classify --redo` for history, then compare `health` category counts.
+- `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml`, `title_categories.yaml`: the package does not install these under `/etc/familymon/`; the bundled copies are used unless you place an override there. Overrides are read on each `classify` run (both files) and each web-block tick (`domains_starter.yaml` only). Run `classify --redo` for history, then compare `health` category counts.
 - `messaging_apps.yaml`, `game_apps.yaml`: the messaging list is built when each capture probe starts its backend (so it applies on the next tick); the game library is scanned when the supervisor starts and every 30 minutes. Restart `familymon-capture.service` (`sudo systemctl restart ...`) to apply a game list change at once.
 - Policy change versus bug: before changing a category rule, list the affected captures, show the parent examples, and state which rule matched (the `evidence_text` column). Do not edit rules from one data point.
 

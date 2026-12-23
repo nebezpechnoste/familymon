@@ -866,7 +866,7 @@ sudo familymonctl enforce plan
 
 ## config
 
-Read and replace the parent-editable config files: `schedule_extras.yaml`, `messaging_apps.yaml`, `game_apps.yaml`, `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml`. Keys are in [config.md](config.md) sections 5 to 8. Any other name is an error, exit 1 (`unknown config file '<name>'; one of [...]`).
+Read and replace the parent-editable config files: `schedule_extras.yaml`, `messaging_apps.yaml`, `game_apps.yaml`, `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml`, `title_categories.yaml`. Keys are in [config.md](config.md) sections 5 to 8. Any other name is an error, exit 1 (`unknown config file '<name>'; one of [...]`).
 
 ### config list
 
@@ -907,7 +907,7 @@ familymonctl config set NAME SOURCE
 | `SOURCE` | path, or `-` for stdin | required | The whole new file. An override replaces the bundled file entirely, so start from `config get`. |
 
 - Root: yes in practice. Class: WRITES-STATE.
-- Validation, before anything is written: the text must be a YAML mapping; then `schedule_extras.yaml` goes through the schedule extras loader, `messaging_apps.yaml` through the capture redaction loader (an empty document, unknown keys, and a document with no window classes and no title patterns are rejected: the last would capture messaging windows to image), `game_apps.yaml` may only have `window_classes` and `binaries` as lists of strings, and `domains_starter.yaml`, `title_brands.yaml` and `app_categories.yaml` may only have known category names as keys, each a list of strings. This is stricter than the loaders on purpose: they skip unknown keys and categories silently, so a typo would drop a whole section unnoticed. The real loader runs as well. A rejection: exit 1 with the loader's message; nothing is written.
+- Validation, before anything is written: the text must be a YAML mapping; then `schedule_extras.yaml` goes through the schedule extras loader, `messaging_apps.yaml` through the capture redaction loader (an empty document, unknown keys, and a document with no window classes and no title patterns are rejected: the last would capture messaging windows to image), `game_apps.yaml` may only have `window_classes` and `binaries` as lists of strings, and `domains_starter.yaml`, `title_brands.yaml`, `app_categories.yaml` and `title_categories.yaml` may only have known category names as keys, each a list of strings. This is stricter than the loaders on purpose: they skip unknown keys and categories silently, so a typo would drop a whole section unnoticed. The real loader runs as well. A rejection: exit 1 with the loader's message; nothing is written.
 - Writes to `$FAMILYMON_CONFIG_DIR/<name>` when that variable is set, else `/etc/familymon/<name>`, through a temp file and a rename, mode 0644 (world-readable on purpose: the capture probe runs as the monitored user and reads `messaging_apps.yaml`). The previous override is copied to `<name>.prev` first, unless the new text is identical to the current override: then the existing `.prev` is kept. Writes a `config_changed` event (`name`, `previous` path) when the DB exists.
 - Output: `wrote <path> (previous kept at <path>.prev)` and `  takes effect: <text>`. For `schedule_extras.yaml` the text says to run [`schedule refresh`](#schedule-refresh).
 - The three files the deb ships to `/etc/familymon` are dpkg conffiles; an override written here is a local edit that dpkg keeps on upgrade.

@@ -1,3 +1,5 @@
+import pytest
+
 from familymon.analyze.categories import Category
 from familymon.categorize.brands import BrandTitleLookup
 
@@ -59,3 +61,38 @@ def test_anime_streaming_title_without_domain_is_video():
     assert b.lookup("Watch My Hero Academia (2016) — Atlantic - Google Chrome")[0] is Category.VIDEO
     hit = b.lookup("The Case for Reading - The Atlantic - Google Chrome")
     assert hit is None or hit[0] is not Category.VIDEO
+
+
+def test_bundled_music_meetings_and_canvas_quizzes():
+    b = BrandTitleLookup.from_yaml()
+    for title, category in {
+        "Some Song Tab by Some Band | Songsterr Tabs with Rhythm": Category.MUSIC,
+        "New Project by kid | BandLab": Category.MUSIC,
+        "How to use BandLab - YouTube": Category.VIDEO,
+        "Meet - abc-defg-hij - Google Chrome": Category.MESSAGING,
+        "Google Meet": Category.MESSAGING,
+        "Quizzes - Take": Category.SCHOOL,
+    }.items():
+        assert b.lookup(title)[0] is category, title
+    for title in ("Meet - the team", "Nice to meet you", "pre-made-abc"):
+        assert b.lookup(title) is None, title
+
+
+def test_parent_titles_come_first_and_a_broken_file_is_ignored(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAMILYMON_CONFIG_DIR", str(tmp_path))
+    own = tmp_path / "title_categories.yaml"
+    own.write_text(
+        "homework: ['re:^week \\d+ ', youtube for school]\nschool: [Tutor Room]\nvideo:\n"
+    )
+    b = BrandTitleLookup.from_yaml()
+    assert b.lookup("Week 9 Maths.pdf") == (Category.HOMEWORK, "re:^week \\d+ ")
+    assert b.lookup("My week 9 plan") is None
+    assert b.lookup("The TUTOR room")[0] is Category.SCHOOL
+    assert b.lookup("YouTube for School")[0] is Category.HOMEWORK
+    assert b.lookup("X - YouTube")[0] is Category.VIDEO  # the bundled list still applies
+    for bad in ("nonsense: [x]\n", "school: x\n", "- x\n", "school: ['re:(']\n"):
+        own.write_text(bad)
+        with pytest.raises(ValueError):
+            BrandTitleLookup().load_parent(own)
+        b = BrandTitleLookup.from_yaml()
+        assert b.lookup("x") is None and b.lookup("X - YouTube")[0] is Category.VIDEO

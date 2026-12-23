@@ -69,6 +69,7 @@ _PRIORITY: tuple[Category, ...] = (
     Category.CODE,
     Category.PRODUCTIVITY,
     Category.MESSAGING,
+    Category.MUSIC,  # below messaging: a tab editor behind a chat must not hide it
     Category.BROWSING_OTHER,
     Category.IDLE,
     Category.UNKNOWN,

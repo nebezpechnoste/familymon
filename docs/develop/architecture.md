@@ -143,7 +143,7 @@ Required:
    - `familymon/defaults/domains_starter.yaml` (domains in browser titles);
    - `familymon/defaults/title_brands.yaml` (words in browser titles);
    - `familymon/categorize/freedesktop.py`, `_PRIORITY` (the `Categories=` of native apps);
-   - `app_categories.yaml` on the laptop (one app, by window class; no code). Add the name to the list in the comment of `familymon/defaults/app_categories.yaml`.
+   - `app_categories.yaml` on the laptop (one app, by window class; no code) or `title_categories.yaml` (page titles). Add the name to the list in the comment of both files in `familymon/defaults/`.
 4. `familymon/dashboard/templates/timeline.html`: add a `.cat-<name>` colour, or the label on the dashboard has none.
 
 Only if the parent wants it:

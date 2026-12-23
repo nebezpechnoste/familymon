@@ -7,6 +7,12 @@
 # order. Confidence is lower than a real domain match — substrings can false-
 # positive (a blog titled "How YouTube Works"). Avoid ambiguous short brands
 # like bare "X" (Twitter).
+#
+# An entry that starts with "re:" is a regular expression (case-insensitive,
+# found anywhere in the title unless anchored).
+#
+# For a title that only matters in your family, use title_categories.yaml: it
+# is added on top of this list, so you keep getting updates to this one.
 
 video:
   - youtube
@@ -38,6 +44,9 @@ messaging:
   - telegram
   - messenger
   - slack
+  # Google Meet titles a call "Meet - abc-defg-hij".
+  - 're:^meet [-–] [a-z]{3}-[a-z]{4}-[a-z]{3}\b'
+  - 're:^google meet\b'
 
 code:
   - github
@@ -55,6 +64,8 @@ school:
   - quizlet
   - wolfram
   - google classroom
+  - quizzes - take     # Canvas
+  - quizzes - results
 
 productivity:
   - google docs
@@ -62,6 +73,14 @@ productivity:
   - google slides
   - notion
   - trello
+
+# Making and practising music. A video about music stays video (see the order).
+music:
+  - songsterr
+  - ultimate guitar
+  - bandlab
+  - soundtrap
+  - musescore
 
 # Browser-game portals. Most don't put their domain in the tab title ("Subway
 # Surfers - Play on Poki"), so the domain lookup misses them; the brand does

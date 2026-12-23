@@ -253,3 +253,13 @@ Dated decisions with the reasoning, newest last. Each entry says what was decide
 **Rejected:** more cross-links in the old layout: pages already opened with a paragraph of links, and the reader still had to guess which page holds a task. Moving all pages to a new tree: links that are already published would break, so existing paths and anchors stay.
 
 **Consequences:** `tests/test_docs_links.py` checks every relative link and heading, that the index names every page under `docs/`, and that pages named in the code exist. A new page needs an entry in the index, and a renamed heading keeps its old anchor.
+
+## 2026-12-23 · Music is a category, and the parent can set a page's category
+
+**Decided:** a twelfth category, `music`, for making, practising and playing music. It is never a lesson-time distraction, and it ranks below `messaging` and above `browsing_other`. Google Meet calls count as `messaging`. A second parent file, `title_categories.yaml` (category -> texts in the window title, empty by default), is asked before the bundled `title_brands.yaml` and does not replace it. An entry in either file may be a regular expression, marked `re:`.
+
+**Why:** a review of three months of captures. A sound editor was counted as `video`, because its `.desktop` file says `AudioVideo` like every player's, and hours of tab reading and recording were plain browsing. The parent chose a category of its own over `productivity`, so that the time is visible. Course pages, a tutor's meeting room and similar pages can only be named by the family, and those names must not be in this repository.
+
+**Rejected:** ranking `music` with `code` and `productivity`, above `messaging`: in the captures with both on screen, the chat was the front window nine times out of ten, so music would have hidden it. A full override of `title_brands.yaml` for family pages: it freezes the bundled list. Letting the parent's titles win over a known address: a page can choose its title, and a game site must not pass as school.
+
+**Consequences:** `Category.MUSIC`; `freedesktop.py` asks for `Video`/`TV`, then for `Audio`/`Music`, then for the general `AudioVideo`; `BrandTitleLookup.load_parent()`; `title_categories.yaml` in `config get/set`. Captures classified before keep their label until `classify --redo`.

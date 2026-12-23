@@ -46,7 +46,7 @@ You can do everything here yourself, or say it to your AI agent in your own word
 - [Add self-study time](operate/configure-from-intent.md#self-study-blocks), or [leave out a subject the child does not attend](operate/configure-from-intent.md#a-subject-the-kid-does-not-attend)
 - [Enter next week's holidays](operate/configure-from-intent.md#school-holidays-and-breaks) - school breaks, with their own game time if you like
 - [Give the child private time in the evening](operate/configure-from-intent.md#private-evening-time) - no pictures, no titles on the dashboard
-- [Change how an app or site is counted](reference/config.md#8-domains_starteryaml-title_brandsyaml-and-app_categoriesyaml) - for example a chat program used for homework
+- [Change how an app or site is counted](reference/config.md#8-domains_starteryaml-title_brandsyaml-and-app_categoriesyaml) - for example a chat program used for homework, or a tutor's meeting room
 - [Black out another chat in the pictures](reference/config.md#6-messaging_appsyaml-privacy-contract) - only listed apps and sites are blacked out
 - [Keep the pictures for a shorter or longer time](reference/config.md#39-retention) - 90 days by default
 

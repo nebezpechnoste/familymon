@@ -28,10 +28,11 @@ _PRIORITY: list[tuple[Category, frozenset[str]]] = [
     ),
     (Category.CODE, frozenset({"IDE", "Development", "Debugger", "RevisionControl"})),
     (Category.SCHOOL, frozenset({"Education", "Languages", "Literature", "Science"})),
-    (
-        Category.VIDEO,
-        frozenset({"Player", "Video", "TV", "VideoConference", "AudioVideo", "Music"}),
-    ),
+    # Every sound editor and music player also lists "AudioVideo", so what the
+    # app is about has to be asked first: video, then sound, then the rest.
+    (Category.VIDEO, frozenset({"Video", "TV"})),
+    (Category.MUSIC, frozenset({"Music", "Audio", "Midi", "Sequencer"})),
+    (Category.VIDEO, frozenset({"Player", "AudioVideo"})),
     (
         Category.PRODUCTIVITY,
         frozenset(
