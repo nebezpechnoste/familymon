@@ -13,6 +13,7 @@ Find what you see. Commands run on the kid's laptop, for example over SSH; only 
 | "Not switched: …" or "Not given: …" | [The page says Not switched](#the-page-says-not-switched) |
 | No figures of the day, or no "+… min games" buttons | [Figures or game buttons are missing](#figures-or-game-buttons-are-missing) |
 | Old or missing data | [The page shows an old state](#the-page-shows-an-old-state) |
+| A message in the app on your phone | [What the app says when something is wrong](../../android/README.md#what-the-app-says-when-something-is-wrong) |
 | "Capture stale", "Capture DOWN", something red | [Is it recording?](README.md#is-it-recording) |
 
 ## The page does not open
@@ -137,7 +138,7 @@ sudo ls -ld /var/lib/familymon/requests
 
 ## The page says Not switched
 
-The laptop refused, and the text gives the reason. "Not switched" is about a routine, "Not given" about extra time.
+The laptop refused, and the text gives the reason. "Not switched" is about a routine, "Not given" about extra time. The app says "Not done" for both, with the same reasons.
 
 | "Not switched: …" | Meaning |
 |---|---|

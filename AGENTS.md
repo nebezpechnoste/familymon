@@ -15,7 +15,7 @@ Familymon is local-first parental-control software for a Linux laptop (KDE Plasm
 | Turn a lasting wish (bedtime, game time, lesson blocking, a timetable) into config | [docs/operate/configure-from-intent.md](docs/operate/configure-from-intent.md) |
 | Enter holidays or a school break | [School holidays and breaks](docs/operate/configure-from-intent.md#school-holidays-and-breaks) |
 | Explain the dashboard, or what its buttons do | [docs/dashboard/README.md](docs/dashboard/README.md) |
-| Set up or explain the parent's phone app | [android/README.md](android/README.md), [pairing and the phone code](docs/dashboard/certificate.md#phones-and-tablets) |
+| Put the app on a parent's phone, update it, or explain it | [android/README.md](android/README.md): [install](android/README.md#put-it-on-a-phone), [pair](android/README.md#pair-a-laptop), [messages](android/README.md#what-the-app-says-when-something-is-wrong). Ask before you change anything on a phone, name it by its serial number, and let the parent type the password |
 | Read the dashboard from another program | [docs/reference/dashboard-api.md](docs/reference/dashboard-api.md) |
 | Set the dashboard up: port 443, HTTPS, password | [docs/dashboard/setup.md](docs/dashboard/setup.md), [change the password](docs/dashboard/setup.md#change-the-password) |
 | Stop the browser's certificate warning ("not private") | [docs/dashboard/certificate.md](docs/dashboard/certificate.md) |

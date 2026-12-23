@@ -14,7 +14,7 @@ HTML_ANCHOR = re.compile(r"<a (?:id|name)=\"([^\"]+)\"")
 
 
 def _pages() -> list[Path]:
-    pages = list(ROOT.glob("*.md"))
+    pages = [*ROOT.glob("*.md"), ROOT / "android" / "README.md"]
     return sorted([*pages, *(ROOT / "docs").rglob("*.md")])
 
 

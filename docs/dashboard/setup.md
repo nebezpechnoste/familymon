@@ -132,7 +132,7 @@ Do this when somebody else may know it. On the laptop:
    sudo systemctl restart familymon-dashboard.service
    ```
 
-3. Open the page. The browser asks again; type the new password. In the app, change the password of this laptop. Do the same on every other device, and replace the password where a browser has saved it: ten wrong tries [lock that device out](troubleshoot.md#too-many-wrong-passwords) for 15 minutes.
+3. Open the page. The browser asks again; type the new password. In the app, press **Enter the password** on this laptop's card. Do the same on every other device, and replace the password where a browser has saved it: ten wrong tries [lock that device out](troubleshoot.md#too-many-wrong-passwords) for 15 minutes.
 
 Forgot it? `sudo cat /etc/familymon/dashboard.env` shows it. The user name is in the same file.
 

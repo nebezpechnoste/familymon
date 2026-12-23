@@ -30,7 +30,7 @@ Familymon has no settings UI. An AI agent acting for the parent (for example Cla
 - [Open the dashboard](docs/dashboard/README.md#open-it) and [switch school time, free time, bedtime or a break on](docs/dashboard/README.md#switch-a-routine)
 - [Stop the browser's certificate warning](docs/dashboard/certificate.md) ("Your connection is not private")
 - [Give one more hour tonight](docs/operate/today.md#one-more-hour-tonight), or [more game time today](docs/operate/today.md#more-game-time-today)
-- [Use the phone app](android/README.md)
+- [Put the app on your Android phone](android/README.md#put-it-on-a-phone) and [pair a laptop](android/README.md#pair-a-laptop)
 - [Read what your child sees, and what is recorded](docs/what-your-child-sees.md)
 - [Install familymon](docs/operate/install.md), or [update it](docs/operate/install.md#update-familymon)
 
@@ -44,8 +44,8 @@ Parents supervising their own minor children, **openly**. The child knows the la
 - **Redacts the chats it knows before anything is stored.** The windows of the apps and sites listed in `messaging_apps.yaml` (native apps by window class, web chats by page title) are blacked out of the screenshot using the window manager's geometry, never by looking at pixels. If such a window can't be mapped safely, the whole screenshot is dropped. Web chats are recognised by the tab's title only, so some are missed ([what is and is not covered](docs/concepts.md#82-messaging-redaction)). Windows on other virtual desktops count as not on screen, like minimized ones.
 - **Classifies** each capture locally with cheap heuristics: application categories from desktop files, domain categories from a bundled list, brand keywords in browser titles. One primary category per capture, chosen by a priority rule over all visible windows (a focused chat can't hide a visible game), plus the full set of categories present.
 - **Knows the school timetable.** Imports the weekly schedule (Kings InterHigh student-portal JSON is the supported format), merges parent extras (subjects to ignore, custom blocks, holidays), and flags distraction during lessons: games, social media, messaging, and streaming video from known platforms. Plain browsing is not flagged, because lessons run in the browser.
-- **Lets the parent override the day.** School time, free time, bedtime or a break from the screen can be switched on at any moment, over the schedule, from the CLI, the MCP tools or buttons on the dashboard (from another device, with the dashboard on a port below 1024), and ends by itself.
-- **Gives extra time for today** from the same page: more minutes of games, or a later closing time ([how](docs/dashboard/README.md#extra-time-today)).
+- **Lets the parent override the day.** School time, free time, bedtime or a break from the screen can be switched on at any moment, over the schedule, from the CLI, the MCP tools or buttons on the dashboard and in the app (from another device, with the dashboard on a port below 1024), and ends by itself.
+- **Gives extra time for today** from the same places: more minutes of games, or a later closing time ([how](docs/dashboard/README.md#extra-time-today)).
 - **Has an Android app for the parent** ([android/](android/README.md)). At home, over your own network, it shows and switches several children's laptops in one place, with no server in between.
 - **Shows** a per-day timeline, the lesson conflicts and capture health on a LAN dashboard, and pops desktop notifications when a block starts and when a distraction is seen during a lesson.
 - **Enforces** through [timekpr-next](https://github.com/polesapart/timekpr-next): allowed hours, daily budgets, and game budgets for games detected from the installed Steam library plus a parent list. A policy file is reconciled every hour, with a guard that refuses to cut a live session; one-off grants extend a day without being reverted; browser-game minutes, which timekpr can't see, are charged to the same budget.

@@ -201,11 +201,15 @@ Do it again when the timetable changes, usually each term, and enter the [holida
 
 ## 8. Dashboard access
 
-Optional. The dashboard is a web page that shows the day and has buttons for school time, free time, bedtime, a break and extra time for today. An [Android app](../../android/README.md) uses the same laptop. It stays off until you give it a password: [Set up the dashboard](../dashboard/setup.md). How to use it: [Use the dashboard](../dashboard/README.md).
+Optional. The dashboard is a web page that shows the day and has buttons for school time, free time, bedtime, a break and extra time for today. It stays off until you give it a password: [Set up the dashboard](../dashboard/setup.md). How to use it: [Use the dashboard](../dashboard/README.md).
 
 ### Trust the certificate on the parent's computers
 
 Moved to [Stop the browser's certificate warning](../dashboard/certificate.md).
+
+### The app on the parents' phones
+
+Optional, for Android. It shows one or several laptops and has the dashboard's buttons. It needs the dashboard with HTTPS on port 443. [Put it on a phone](../../android/README.md#put-it-on-a-phone), then [pair the laptop](../../android/README.md#pair-a-laptop).
 
 ## 9. MCP for the parent's agent (optional)
 
@@ -328,6 +332,7 @@ What stays:
 - `/etc/sudoers.d/familymon-mcp`, the rule for your AI agent's access. `sudo apt purge familymon` removes it, together with the three shipped files in `/etc/familymon`.
 - With the apt repository: `/srv/familymon-apt` and `/etc/apt/sources.list.d/familymon.sources.list`.
 - The accounts and groups `familymon` and `familymon-admin`, and the package `timekpr-next`.
+- The app on the parents' phones, where the laptop shows as not reachable: [remove it](../../android/README.md#remove-it).
 
 **Undo:** install the package again. With `/var/lib/familymon` still there, it goes on with the old data and the rules you saved last. To go back to an older version only, see [Update familymon](#update-familymon).
 

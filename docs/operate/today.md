@@ -14,7 +14,13 @@ One-off changes that end by themselves, at the latest at midnight. The timetable
 | More minutes for games | **+15**, **+30** or **+60 min games**: [more](#more-game-time-today) |
 | To end a routine | **Back to schedule**, or **End the break** |
 
-The [phone app](../../android/README.md) has the same buttons.
+**On your phone:** the [Android app](../../android/README.md) has the same buttons on each laptop's card. Where this page says "on the dashboard", you can use it too. It differs in this:
+
+| On the dashboard | In the app |
+|---|---|
+| Fill in "until", then press the button | Press the button, choose **Until a time**, then **Start** |
+| **+15**, **+30**, **+60 min games** | **+15 min**, **+30 min**, **+60 min** under "More game time today", then **Give** |
+| "open until", then **Keep open** | **Laptop open until…**, then **Set** |
 
 **Without a button**, through your agent or with a command:
 

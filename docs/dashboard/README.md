@@ -9,7 +9,7 @@ Not set up yet? [Set up the dashboard](setup.md). Something wrong? [Dashboard pr
 1. Take your own phone or computer, in the same network as the laptop. Not the kid's laptop: with the recommended setup it gets no answer there.
 2. Type the laptop's address with `https://` in front, for example `https://192.0.2.10/`. The laptop must be on and awake.
 3. The browser may say the connection is not private. That is expected: [stop the browser's certificate warning](certificate.md).
-4. Log in. There is one user name and password for all parents. Whoever has them can also press the buttons, so never type them on the kid's laptop.
+4. Log in. There is one user name and password for all parents. Whoever has them can also press the buttons, so never type them on the kid's laptop. If a phone or computer that knows them is lost, [change the password](setup.md#change-the-password).
 
 With HTTPS on, the foot of the page shows the **phone code**. You [compare it](certificate.md#phones-and-tablets) when you add the laptop to the app.
 

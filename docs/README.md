@@ -18,14 +18,23 @@ You can do everything here yourself, or say it to your AI agent in your own word
 - [Turn on HTTPS](dashboard/setup.md#recommended-setup-home-network-port-443-https) - so that the password is encrypted on its way
 - [Put the dashboard on port 443](dashboard/setup.md#recommended-setup-home-network-port-443-https) - on a high port such as 8765 there are no buttons
 - [Stop the browser's certificate warning](dashboard/certificate.md) - "Your connection is not private": trust the certificate in Chrome, Brave or Firefox
-- [Use the app on an Android phone](../android/README.md) - several laptops in one place, at home, with no certificate warning
-- [Add a laptop to the app: compare the phone code](dashboard/certificate.md#phones-and-tablets)
 - [Deal with the certificate warning in a browser on a phone or tablet](dashboard/certificate.md#phones-and-tablets) - what is possible there and what is not
 - [Change the dashboard password](dashboard/setup.md#change-the-password) - also when the child may know it
 - [See what happened today or on another day](dashboard/README.md#read-the-day) - time by category, conflicts, timeline
 - [Know if it is recording right now](dashboard/README.md#is-it-recording) - "OK", "stale", "DOWN", "Not logged in", and what a red line or box means
 
+### The app on my phone
+
+- [See what the Android app does](../android/README.md) - several laptops in one place, at home, with no certificate warning
+- [Put it on my phone](../android/README.md#put-it-on-a-phone), or [on a second one](../android/README.md#a-second-phone)
+- [Add a laptop](../android/README.md#pair-a-laptop) - and [compare the phone code](dashboard/certificate.md#phones-and-tablets)
+- [Update the app](../android/README.md#update-the-app), or [remove it](../android/README.md#remove-it)
+- [Know what to do when the phone is lost](../android/README.md#a-phone-is-lost)
+- [Understand a message of the app](../android/README.md#what-the-app-says-when-something-is-wrong)
+
 ### Today
+
+The buttons are on the dashboard and [in the app](../android/README.md).
 
 - [Start school time right now](dashboard/README.md#switch-a-routine) - with a button; [or without the dashboard](operate/today.md#school-time-free-time-or-bedtime-now)
 - [Let the child play, there are no lessons today](dashboard/README.md#switch-a-routine) - the "Free time" button; it adds no game time
@@ -95,7 +104,7 @@ Start with [AGENTS.md](../AGENTS.md): it has the rules that are never optional.
 - [How the parts fit together](concepts.md) - read this first
 - [Code layout and data flow](develop/architecture.md)
 - [The dashboard's API](reference/dashboard-api.md) - the contract with the app
-- [Build the Android app](../android/README.md)
+- [Build the Android app](../android/README.md#put-it-on-a-phone), and [test it](../android/README.md#test)
 - [Add a category](develop/architecture.md#add-a-category)
 - [Why the child can't switch it off](develop/tamper-resistance.md) - read it before you touch capture, units, state or permissions
 - [Run the tests](develop/testing-and-shipping.md#running-tests)
