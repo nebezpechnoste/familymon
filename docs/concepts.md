@@ -214,6 +214,7 @@ Live warnings (`schedule notify-tick`) apply the same rules to the lesson in pro
 ### 8.2 Messaging redaction
 
 - Any visible, non-minimized messaging window (the `window_classes` list or a `title_patterns` match, for example WhatsApp Web in any browser) is filled with black in the screenshot before it is saved. Rectangles come from KWin geometry only; pixels are never analysed.
+- The window list is read twice, before and after the picture. A window that is a chat in either list is blacked out, so switching to a chat while the picture is taken does not leave it under the old title. If the second list does not arrive, the picture is dropped (`window_list_unavailable`); if the screen layout changed in between while a chat was open, it is dropped too (`messaging_app`).
 - Windows overlapping a messaging window are also blacked out (bounding-box over-redaction).
 - If redaction cannot be done safely (scale mismatch, unreadable image, zero-size window), the screenshot is dropped entirely with reason `messaging_app`. Window metadata is still recorded, so titles of other windows are still in the DB.
 - `messaging_present` is recorded per capture. `familymonctl health` fails with exit 2 if any capture has `messaging_present`, a stored screenshot, and `screenshot_redacted` false (the privacy invariant). This check covers all time, not 24 hours.

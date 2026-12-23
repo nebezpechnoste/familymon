@@ -8,6 +8,7 @@ integration by the smoke script.
 
 import io
 import json
+import re
 from unittest.mock import AsyncMock
 
 import pytest
@@ -428,3 +429,32 @@ def test_parse_reads_the_stacking_position():
     }
     stacks = [w.stack for w in _parse_window_list(raw).windows]
     assert stacks == [4, None, None, None, None]
+
+
+def _browser(title: str, **at) -> WindowSnapshot:
+    geometry = {"x": 0, "y": 0, "width": 50, "height": 100, **at}
+    return WindowSnapshot(wm_class="google-chrome", title=title, active=True, **geometry)
+
+
+@pytest.mark.parametrize("titles", [("Sign out", "WhatsApp"), ("WhatsApp", "Sign out")])
+async def test_a_switch_to_or_from_a_chat_during_the_picture_is_blacked_out(titles):
+    skip = MessagingSkipList(frozenset(), (re.compile("^WhatsApp"),))
+    backend = _make_backend(skip)
+    backend._enumerate_windows.side_effect = [_winlist([_browser(t)]) for t in titles]
+    backend._spectacle.return_value = _png(100, 100)
+    result = await backend.snapshot()
+    assert result.messaging_present and result.screenshot_redacted
+    img = Image.open(io.BytesIO(result.screenshot_bytes)).convert("RGB")
+    assert img.getpixel((10, 50)) == (0, 0, 0) and img.getpixel((75, 50)) != (0, 0, 0)
+
+
+async def test_no_picture_when_the_second_look_fails_or_the_screens_changed():
+    skip = MessagingSkipList(frozenset(), (re.compile("^WhatsApp"),))
+    failed = _WindowList(windows=[], logical_size=(0.0, 0.0), screen_count=0, ok=False)
+    moved = _winlist([_browser("WhatsApp")], logical=(200.0, 200.0))
+    for second, reason in ((failed, "window_list_unavailable"), (moved, "messaging_app")):
+        backend = _make_backend(skip)
+        backend._enumerate_windows.side_effect = [_winlist([_browser("Maths")]), second]
+        backend._spectacle.return_value = _png(100, 100)
+        result = await backend.snapshot()
+        assert result.screenshot_bytes is None and result.screenshot_skipped_reason == reason

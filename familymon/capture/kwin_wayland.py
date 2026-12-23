@@ -431,6 +431,11 @@ class KWinWaylandBackend:
         rejected = self.take_sink_rejected()
         return result.model_copy(update={"sink_rejected": rejected}) if rejected else result
 
+    def _shows_chat(self, windows: list[WindowSnapshot]) -> bool:
+        return any(
+            not w.hidden and self._skip_list.should_skip(w.wm_class, w.title) for w in windows
+        )
+
     async def _snapshot(self, suppress_screenshot_reason: str | None) -> CaptureResult:
         wl = await self._enumerate_windows()
         windows = wl.windows
@@ -438,9 +443,7 @@ class KWinWaylandBackend:
         others = tuple(w for w in windows if not w.active)
         captured_at = datetime.now().astimezone()
 
-        messaging_present = any(
-            not w.hidden and self._skip_list.should_skip(w.wm_class, w.title) for w in windows
-        )
+        messaging_present = self._shows_chat(windows)
 
         common = {
             "captured_at": captured_at,
@@ -473,13 +476,28 @@ class KWinWaylandBackend:
         if not screenshot:
             return CaptureResult(**common, screenshot_bytes=None)
 
-        if messaging_present:
-            redacted = redact_messaging_regions(
-                screenshot,
-                windows,
-                wl.logical_size,
-                self._skip_list,
+        # The picture is taken a moment after the list, and a switch to a chat
+        # in between would show it under the old title (seen on a real laptop).
+        # So look again: what is a chat before OR after is blacked out, where
+        # it was and where it is.
+        after = await self._enumerate_windows()
+        if not after.ok:
+            return CaptureResult(
+                **common,
+                screenshot_bytes=None,
+                screenshot_skipped_reason="window_list_unavailable",
             )
+        common["messaging_present"] = messaging_present or self._shows_chat(after.windows)
+
+        if common["messaging_present"]:
+            redacted = None
+            if after.logical_size == wl.logical_size:  # else: which one fits the picture?
+                redacted = redact_messaging_regions(
+                    screenshot,
+                    [*windows, *after.windows],
+                    wl.logical_size,
+                    self._skip_list,
+                )
             if redacted is None:
                 # Non-uniform image scale (can't map safely). Never leak:
                 # fall back to a full skip.
