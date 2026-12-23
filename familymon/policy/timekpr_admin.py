@@ -17,6 +17,7 @@ import configparser
 import contextlib
 import fcntl
 import logging
+import re
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -179,6 +180,22 @@ def _timekpra(what: str, args: list[str]) -> None:
         )
 
 
+def _every_hour(hours: str) -> str:
+    """`hours`, and the last minute of every other hour of the day.
+
+    timekpr 0.5.11 keeps the end minute of an hour that is taken away
+    (adjustLimitsFromConfig). With 22[00-30] gone it still finds "ends at 30"
+    there, and when the hour before is not open to its end, getTimeLimits
+    fails on it: "open until 22:30", then bedtime at 20:00. Such a write goes
+    through first, for a moment, and leaves every end minute at 60."""
+    windows = {
+        int(re.match(r"!?(\d+)", w)[1]): w
+        for w in hours.split(";")
+        if w[:1].isdigit() or w[:1] == "!"
+    }
+    return ";".join(windows.get(h, f"{h}[59-60]") for h in range(24))
+
+
 def _normalize_day_aligned(
     allowed_days: list, limits: list, what: str
 ) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -313,4 +330,14 @@ class LiveTimekpr:
         """Execute changes in order; abort on the first failure (the order is
         chosen so an interrupted apply leaves the least dangerous state)."""
         for change in changes:
-            _timekpra(f"apply {change.setting}", list(change.cli_args))
+            what, args = f"apply {change.setting}", list(change.cli_args)
+            try:
+                _timekpra(what, args)
+            except TimekprUnclear:
+                raise
+            except TimekprError:
+                if args[0] != "--setallowedhours":
+                    raise
+                # A leftover minute in timekpr's memory? See _every_hour.
+                _timekpra(f"{what}, clear old minutes", [*args[:3], _every_hour(args[3])])
+                _timekpra(what, args)

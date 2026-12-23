@@ -1,8 +1,10 @@
+import re
 from dataclasses import replace
 from datetime import datetime
 
 import pytest
 
+from familymon.policy import timekpr_admin
 from familymon.policy.enforcement import (
     Change,
     LiveState,
@@ -16,6 +18,7 @@ from familymon.policy.enforcement import (
     steam_masks,
     whole_hours,
 )
+from familymon.policy.timekpr_admin import TimekprError
 
 # ---------------------------------------------------------------------------
 # Duration parsing
@@ -387,3 +390,74 @@ def test_apply_break_limits_sets_each_weekday_for_its_next_date():
     assert apply_break_limits(s, None, in_break, date(2027, 1, 6)) == s
     off = replace(s, playtime_enabled=False)
     assert apply_break_limits(off, on_breaks, in_break, date(2027, 1, 6)) == off
+
+
+class HoursInMemory:
+    """What timekpr 0.5.11 does with the hours of a day: the minutes of an hour
+    that is taken away stay behind, and working out the intervals can fail on
+    them after the change was saved."""
+
+    def __init__(self):
+        self.hours = {h: [False, 0, 60] for h in range(24)}  # open, from, to
+        self.saved = ""
+
+    def timekpra(self, what, args):
+        self.saved = args[3]
+        wanted = {}
+        for w in args[3].split(";"):
+            m = re.fullmatch(r"(\d+)(?:\[(\d+)-(\d+)\])?", w)
+            wanted[int(m[1])] = (int(m[2] or 0), int(m[3] or 60))
+        begun = False
+        failed = False
+        for h, hour in self.hours.items():
+            hour[0] = h in wanted
+            if hour[0]:
+                hour[1:] = wanted[h]
+            if begun and hour[1] != 0:
+                begun = False
+            begun = begun or hour[0]
+            if (not hour[0] and begun) or hour[2] != 60:
+                failed = failed or not begun
+                begun = False
+        if failed:
+            raise TimekprError(f"{what}: Unexpected ERROR updating configuration")
+
+
+def _hours(text):
+    args = ("--setallowedhours", "kid", "3", text)
+    return [Change("allowed_hours[wednesday]", "", text, args)]
+
+
+def test_an_hour_that_was_open_in_part_can_go(monkeypatch):
+    kpr = HoursInMemory()
+    monkeypatch.setattr(timekpr_admin, "_timekpra", kpr.timekpra)
+    for before, after in (
+        ("20;21;22[00-30]", "20;21[00-56]"),  # open until 22:30, then bedtime
+        ("20;21;22;23[00-30]", "20;21"),  # open until 23:30, withdrawn
+        ("20;21[00-30]", "20[00-10]"),
+    ):
+        kpr.timekpra("before", _hours(before)[0].cli_args)
+        with pytest.raises(TimekprError):  # what it was like
+            kpr.timekpra("after", _hours(after)[0].cli_args)
+        timekpr_admin.LiveTimekpr().apply(_hours(after))
+        assert kpr.saved == after
+
+
+def test_another_failure_is_passed_on(monkeypatch):
+    calls = []
+
+    def down(what, args):
+        calls.append(args[0])
+        raise error
+
+    monkeypatch.setattr(timekpr_admin, "_timekpra", down)
+    lockout = [Change("lockout", "", "lock", ("--setlockouttype", "kid", "lock"))]
+    for error, changes, n in (
+        (TimekprError("down"), _hours("20"), 2),
+        (timekpr_admin.TimekprUnclear("no answer"), _hours("20"), 1),
+        (TimekprError("down"), lockout, 1),
+    ):
+        calls.clear()
+        with pytest.raises(type(error)):
+            timekpr_admin.LiveTimekpr().apply(changes)
+        assert len(calls) == n
