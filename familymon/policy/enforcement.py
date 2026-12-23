@@ -544,26 +544,37 @@ def apply_break_limits(
 
 
 def cut_hours(
-    settings: TimekprUserSettings, start: datetime, end: datetime, *, lockout: str
+    settings: TimekprUserSettings,
+    start: datetime,
+    end: datetime,
+    *,
+    lockout: str,
+    now: datetime | None = None,
 ) -> TimekprUserSettings:
     """Take [start, end) out of the allowed hours of start's day and use
-    `lockout` meanwhile: a bedtime started by hand (policy/routines.py).
+    `lockout` meanwhile: a bedtime or a break started by hand
+    (policy/routines.py).
 
     timekpr allows one minute range per hour. When a cut leaves a piece of an
-    hour on both sides, the later one is kept: the earlier is already past
-    whenever this can happen (`new_period` refuses a cut that short). A day
+    hour on both sides, `now` decides: before `start` the earlier one is kept,
+    or the laptop would lock during the notice; from then on (or without
+    `now`) the later one, or it would stay locked until the next hour. A day
     with nothing left gets the minute 00:00, because timekpr takes no empty
     hour list."""
     idx = start.weekday()
     first = start.hour * 60 + start.minute
     last = end.hour * 60 + end.minute if end.date() == start.date() else 24 * 60
+    ahead = now is not None and now < start
     kept: list[HourWindow] = []
     for w in settings.allowed_hours[idx]:
         a, b = w.hour * 60 + w.start_min, w.hour * 60 + w.end_min
+        before = after = None
+        if a <= min(b, first - 1):
+            before = HourWindow(w.hour, w.start_min, min(b, first - 1) % 60)
         if max(a, last) <= b:
-            kept.append(HourWindow(w.hour, max(a, last) % 60, w.end_min))
-        elif a <= min(b, first - 1):
-            kept.append(HourWindow(w.hour, w.start_min, min(b, first - 1) % 60))
+            after = HourWindow(w.hour, max(a, last) % 60, w.end_min)
+        if piece := (before or after) if ahead else (after or before):
+            kept.append(piece)
     hours = list(settings.allowed_hours)
     hours[idx] = tuple(kept) or (HourWindow(0, 0, 0),)
     return replace(settings, allowed_hours=tuple(hours), lockout=lockout)

@@ -38,16 +38,16 @@ The [rules that are never optional](../../AGENTS.md#rules-that-are-never-optiona
 
 ## The kid was locked or logged out
 
-Parent: the usual causes are bedtime (the normal hours, or switched on by hand: the dashboard then says so under [the notes on the day](../dashboard/README.md#read-the-day)), used-up daily time, or extra time that ran out. Ask your agent "why was the laptop locked at HH:MM?", or follow the steps below.
+Parent: the usual causes are a break that you switched on, bedtime (the normal hours, or switched on by hand: the dashboard then says so under [the notes on the day](../dashboard/README.md#read-the-day)), used-up daily time, or extra time that ran out. Ask your agent "why was the laptop locked at HH:MM?", or follow the steps below.
 
-**What happened to the programs** depends on the lockout type (`sudo familymonctl enforce show kid`, line `lockout:`). `lock`, `suspend` and `suspendwake` leave programs running. `terminate`, `kill` and `shutdown` end them, and unsaved work is lost. A bedtime switched on by hand always uses `lock`.
+**What happened to the programs** depends on the lockout type (`sudo familymonctl enforce show kid`, line `lockout:`). `lock`, `suspend` and `suspendwake` leave programs running. `terminate`, `kill` and `shutdown` end them, and unsaved work is lost. A bedtime or a break switched on by hand always uses `lock`.
 
 **Not a lockout:** used-up game time closes games, not the session (timekpr-next behaviour). A lesson block closes other browsers and listed apps, not the session.
 
 **Diagnose (read-only).**
 
 ```bash
-sudo familymonctl routine show                 # bedtime switched on by hand, now or earlier today
+sudo familymonctl routine show                 # bedtime or a break by hand, now or earlier today
 sudo familymonctl enforce show kid             # lockout type; today's allowed hours and limit=
 sudo familymonctl events --kind routine_start --kind routine_stop --kind grant_hours \
   --kind policy_changed --kind policy_applied  # add --day YYYY-MM-DD for an earlier day
@@ -61,7 +61,7 @@ sudo timekpra --getuserinfo kid                # timekpr's own count of time spe
 |---|---|---|
 | Allowed hours are over | The time is outside today's hours in `enforce show` (`07:00-21:59` allows up to 21:59). A `policy_applied` event shortly before means they were just changed: without `--force` the current minute stays allowed, but the end can move closer | A one-off: `enforce grant kid --until HH:MM`. A rule change: edit `policy.yaml`, then plan and apply |
 | Daily time is used up | Today's `limit=` is not `unlimited`, the hour is inside the allowed hours, and timekpr shows no time left. familymon writes no event for this | `sudo familymonctl enforce grant kid --total-time 1h` adds time for today ([how](today.md#more-total-time-today)); `--until` and `--playtime` do not raise this limit |
-| Bedtime switched on by hand | `routine show` says `by hand: Bedtime ...`, or lists it under today. The `routine_start` event has `source` `dashboard`, `cli` or `mcp` | It is the parent's decision. On their word: `sudo familymonctl routine stop` |
+| Bedtime or a break switched on by hand | `routine show` says `by hand: Bedtime ...` or `by hand: Break ...`, or lists it under today. The `routine_start` event has `source` `dashboard`, `cli` or `mcp` | It is the parent's decision. On their word: `sudo familymonctl routine stop` |
 | A grant ended | A `grant_hours` event whose `end` is just before the lockout. `enforce grants` no longer lists it | A new grant, on the parent's word |
 | A change applied with `--force` | A `policy_applied` event with `"forced": true` at that time (`--force`, or MCP `force=true`). `policy_changed` shows which keys changed | Restore the values, then plan and apply ([undo](verify-and-health.md#8-undo-reference)) |
 | None of these | Inside the allowed hours, time left, no routine, no events | Probably not familymon: the desktop's own idle lock, sleep or lid, a log-out or restart. timekpr writes its own log (`/var/log/timekpr.log`, timekpr's file, not named in familymon's code) |
@@ -536,7 +536,7 @@ See [There are no buttons](../dashboard/troubleshoot.md#there-are-no-buttons) an
 
 ## Bedtime and grants
 
-A grant of hours cannot be combined with a bedtime switched on by hand: `enforce grant --until` answers `bedtime was switched on by hand; stop that first (routine stop)` from the moment the bedtime is started until it ends. Stop it, then grant. A playtime grant is not affected, and grants made earlier stay: the bedtime cuts them too while it holds.
+A grant of hours cannot be combined with a bedtime or a break switched on by hand: `enforce grant --until` answers `bedtime was switched on by hand; stop that first (routine stop)` from the moment the bedtime is started until it ends. Stop it, then grant. A playtime grant is not affected, and grants made earlier stay: the bedtime cuts them too while it holds.
 
 The guard does not refuse a change only because the current time is outside the allowed hours when the live hours already exclude it, so `enforce apply` and the hourly reconciler keep converging during a bedtime and the night after it. The exception: a policy `lockout` of `terminate`, `kill` or `shutdown` waits (exit 3) until the current time is allowed again, so it is restored in the morning.
 

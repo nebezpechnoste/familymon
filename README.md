@@ -1,3 +1,5 @@
+<img src="familymon/dashboard/logo.svg" alt="" width="72" height="72">
+
 # familymon
 
 [![tests](https://github.com/nebezpechnoste/familymon/actions/workflows/tests.yml/badge.svg)](https://github.com/nebezpechnoste/familymon/actions/workflows/tests.yml)
@@ -19,13 +21,13 @@
 
 Parental-control software for a child's Linux laptop (KDE Plasma 6 on Wayland). It records what is on screen, classifies the activity on the device, compares it with the school timetable, and enforces time, game and lesson-time limits. There is no cloud account and nothing is uploaded; who gets to see what is under [Privacy](#privacy).
 
-Familymon has no settings UI. An AI agent acting for the parent (for example Claude Code) is the interface: the parent says what they want, in words or by pasting a timetable, and the agent turns that into configuration, previews it, applies it, verifies it and explains it back. For the day itself the parent needs no agent: the dashboard shows what happened and has buttons for school time, free time and bedtime ([how to use it](docs/dashboard/README.md)). If you are that agent, start at [`AGENTS.md`](AGENTS.md).
+Familymon has no settings UI. An AI agent acting for the parent (for example Claude Code) is the interface: the parent says what they want, in words or by pasting a timetable, and the agent turns that into configuration, previews it, applies it, verifies it and explains it back. For the day itself the parent needs no agent: the dashboard shows what happened and has buttons for school time, free time, bedtime and a break ([how to use it](docs/dashboard/README.md)). If you are that agent, start at [`AGENTS.md`](AGENTS.md).
 
 ## Documentation
 
 **[docs/README.md](docs/README.md) is the index: it lists the tasks in plain words and links to the exact place.** The most common ones:
 
-- [Open the dashboard](docs/dashboard/README.md#open-it) and [switch school time, free time or bedtime on](docs/dashboard/README.md#switch-a-routine)
+- [Open the dashboard](docs/dashboard/README.md#open-it) and [switch school time, free time, bedtime or a break on](docs/dashboard/README.md#switch-a-routine)
 - [Stop the browser's certificate warning](docs/dashboard/certificate.md) ("Your connection is not private")
 - [Give one more hour tonight](docs/operate/today.md#one-more-hour-tonight), or [more game time today](docs/operate/today.md#more-game-time-today)
 - [Read what your child sees, and what is recorded](docs/what-your-child-sees.md)
@@ -41,7 +43,7 @@ Parents supervising their own minor children, **openly**. The child knows the la
 - **Redacts the chats it knows before anything is stored.** The windows of the apps and sites listed in `messaging_apps.yaml` (native apps by window class, web chats by page title) are blacked out of the screenshot using the window manager's geometry, never by looking at pixels. If such a window can't be mapped safely, the whole screenshot is dropped. Web chats are recognised by the tab's title only, so some are missed ([what is and is not covered](docs/concepts.md#82-messaging-redaction)). Windows on other virtual desktops count as not on screen, like minimized ones.
 - **Classifies** each capture locally with cheap heuristics: application categories from desktop files, domain categories from a bundled list, brand keywords in browser titles. One primary category per capture, chosen by a priority rule over all visible windows (a focused chat can't hide a visible game), plus the full set of categories present.
 - **Knows the school timetable.** Imports the weekly schedule (Kings InterHigh student-portal JSON is the supported format), merges parent extras (subjects to ignore, custom blocks, holidays), and flags distraction during lessons: games, social media, messaging, and streaming video from known platforms. Plain browsing is not flagged, because lessons run in the browser.
-- **Lets the parent override the day.** School time, free time or bedtime can be switched on at any moment, over the schedule, from the CLI, the MCP tools or buttons on the dashboard (from another device, with the dashboard on a port below 1024), and ends by itself.
+- **Lets the parent override the day.** School time, free time, bedtime or a break from the screen can be switched on at any moment, over the schedule, from the CLI, the MCP tools or buttons on the dashboard (from another device, with the dashboard on a port below 1024), and ends by itself.
 - **Shows** a per-day timeline, the lesson conflicts and capture health on a LAN dashboard, and pops desktop notifications when a block starts and when a distraction is seen during a lesson.
 - **Enforces** through [timekpr-next](https://github.com/polesapart/timekpr-next): allowed hours, daily budgets, and game budgets for games detected from the installed Steam library plus a parent list. A policy file is reconciled every hour, with a guard that refuses to cut a live session; one-off grants extend a day without being reverted; browser-game minutes, which timekpr can't see, are charged to the same budget.
 - **Blocks during lessons** with Chrome's managed policy: a URL blocklist by category, a force-installed extension that moves tabs already open on blocked sites to a "blocked" page, private windows off. Other browsers and listed apps are closed while a lesson runs.

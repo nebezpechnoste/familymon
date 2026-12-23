@@ -21,6 +21,7 @@ Routes:
 
 import os
 import secrets
+from base64 import b64encode
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -47,7 +48,7 @@ from familymon.dashboard.control import (
     same_origin,
     submit,
 )
-from familymon.policy.routines import ROUTINES, Period, RoutineStore
+from familymon.policy.routines import BREAK, BREAK_MINUTES, ROUTINES, Period, RoutineStore
 from familymon.policy.webblock import CHROME_POLICY_DIR, POLICY_FILE_NAME, read_document
 from familymon.storage.session import make_readonly_engine, make_session_factory
 from familymon.timeline import (
@@ -62,6 +63,7 @@ from familymon.timeline import (
 )
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
+LOGO = Path(__file__).parent / "logo.svg"
 
 
 def _make_auth_dependency(user: str, pwd: str, throttle: Throttle) -> Callable[..., str]:
@@ -144,6 +146,10 @@ def create_app(
 
     app = FastAPI(title="familymon", docs_url=None, redoc_url=None)
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+    # Inside the page, so that it needs no route and no second login.
+    templates.env.globals["logo"] = "data:image/svg+xml;base64," + b64encode(
+        LOGO.read_bytes()
+    ).decode("ascii")
     auth = _make_auth_dependency(user, pwd, Throttle())
 
     @app.middleware("http")
@@ -189,6 +195,8 @@ def create_app(
         routine, until = form.get("routine", ""), form.get("until") or None
         if routine == "schedule":
             action, routine, until = "stop", None, None
+        elif routine == "end-break":  # never what lies under it
+            action, routine, until = "stop", BREAK, None
         elif routine in ROUTINES:
             action = "start"
         else:
@@ -278,6 +286,8 @@ def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) ->
     policy.yaml is not the dashboard's to see."""
     store = RoutineStore(routines_path())
     manual = store.current(now)
+    on_break = manual is not None and manual.routine == BREAK
+    under = store.under_break(now) if on_break else None
     doc = read_document(CHROME_POLICY_DIR / POLICY_FILE_NAME) or {}
     block = next(iter((doc.get("3rdparty") or {}).get("extensions", {}).values()), {})
     last = store.last_request()
@@ -299,6 +309,8 @@ def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) ->
     return {
         "manual": _period_text(manual) if manual else None,
         "active": manual.routine if manual else "schedule",
+        "then": _period_text(under) if under and under.end > manual.end else None,
+        "break_minutes": BREAK_MINUTES,
         "blocked": bool(doc.get("URLBlocklist")),
         "subject": block.get("subject") or "",
         "until": block.get("until") or "",

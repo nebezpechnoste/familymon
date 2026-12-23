@@ -137,7 +137,7 @@ The dashboard stays unprivileged and applies nothing. `POST /routine` writes a s
 Root (`policy/routines.py`) treats the directory as hostile input:
 
 - It opens each file without following symlinks, and accepts only a regular file of at most 1024 bytes and at most 60 seconds old.
-- It accepts only the fields `action`, `routine` and `until`: `start` or `stop`, one of `school`, `free`, `bedtime`, and a time.
+- It accepts only the fields `action`, `routine` and `until`: `start` or `stop`, one of `school`, `free`, `bedtime`, `break`, and a time.
 - It removes every file it looked at, valid or not, renaming it out of the way first.
 - A request the dashboard has already taken back after waiting too long is not applied: whoever removes the file decides.
 
@@ -179,5 +179,5 @@ Without the drop-in the app's check can be beaten by a child who has the passwor
 - New periodic work belongs in a **system** unit running as root. Never add a user unit or anything that stays running in the child's session.
 - New state goes in `state_dir()`, secured with `storage/perms.secure()`. Mark it `shared=True` only if the dashboard must read it.
 - Anything read from the child's home or session is untrusted input: parse defensively, never follow symlinks as root, and prefer remembering facts over re-deriving them from files the child can delete.
-- Never add a way for the monitored account to reach root-privileged control: no listener (socket, HTTP) for operator tools, and nobody but the parent's accounts in `familymon-admin`. The MCP server is stdio over SSH for that reason. There is exactly one exception: the dashboard's `POST /routine`, which can request only `start` or `stop` of `school`, `free` or `bedtime` with an end time, through a file that root validates, and which refuses the laptop's own addresses. Do not widen it (no new action, field or route that writes) without the parent's decision and a new entry in the decision log.
+- Never add a way for the monitored account to reach root-privileged control: no listener (socket, HTTP) for operator tools, and nobody but the parent's accounts in `familymon-admin`. The MCP server is stdio over SSH for that reason. There is exactly one exception: the dashboard's `POST /routine`, which can request only `start` or `stop` of `school`, `free`, `bedtime` or `break` with an end time, through a file that root validates, and which refuses the laptop's own addresses. Do not widen it (no new action, field or route that writes) without the parent's decision and a new entry in the decision log.
 - If a tick can fail because of the child, record an event. Silence must never look like "nothing happened".

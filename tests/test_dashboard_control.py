@@ -1,6 +1,8 @@
 """The dashboard's routine buttons: who may press them and what a press does."""
 
+import base64
 import errno
+import re
 import socket
 import threading
 import time
@@ -203,6 +205,51 @@ def test_bad_forms(state, sessions):  # noqa: F811
     )
     assert "<button" not in c.get("/", auth=AUTH).text
     assert "<button" not in c.get("/d/2026-10-12", auth=AUTH).text
+
+
+def test_the_tab_has_the_logo(state, sessions):  # noqa: F811
+    page = _client(sessions).get("/", auth=AUTH).text
+    [href] = re.findall(r'<link rel="icon"[^>]* href="data:image/svg\+xml;base64,([^"]+)"', page)
+    assert base64.b64decode(href).startswith(b"<svg ")
+
+
+def test_a_break_from_the_page(state, sessions, monkeypatch):  # noqa: F811
+    """The button starts it, the page names it and what goes on after it, and
+    the last button ends the break alone."""
+    from tests.test_ops import FakeTimekpr, _open_live
+
+    noon = datetime(2026, 10, 12, 12, 0, 5)
+    store = RoutineStore(state / "routines.json")
+    fake = FakeTimekpr(_open_live(sessions=1))
+    c = _client(sessions)
+    page = c.get("/", auth=AUTH).text
+    assert 'value="break"' in page and "a break 30 minutes" in page
+    assert "Lock the laptop for a break" in page and "Back to schedule" in page
+    ops.routine_start("free", transport=fake, now=noon)
+    ops.routine_start("break", until="13:00", transport=fake, now=noon)
+
+    class Noon(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return noon
+
+    monkeypatch.setattr(app_module, "datetime", Noon)
+    page = c.get("/", auth=AUTH).text
+    assert "<strong>Break" in page and "Then on with Free time" in page
+    assert (
+        'value="end-break"' in page
+        and "Back to schedule" not in page
+        and "Lock the laptop for a break" not in page
+    )
+    assert store.current(noon).routine == "break"
+
+
+def test_a_break_request_is_accepted(state):
+    from familymon.policy.routines import Request, take_requests, write_request
+
+    write_request(state / "requests", "start", routine="break", until="17:30")
+    [(_, request)] = take_requests(state / "requests", time.time())
+    assert isinstance(request, Request) and request.routine == "break"
 
 
 def test_pages_cannot_be_framed(state, sessions):  # noqa: F811

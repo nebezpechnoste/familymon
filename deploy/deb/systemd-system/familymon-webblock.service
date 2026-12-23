@@ -1,6 +1,7 @@
 # Lesson-time web blocking: reconcile Chrome's managed policy to the school
 # schedule (URLBlocklist during a lesson, dropped otherwise). One tick; driven
 # by familymon-webblock.timer. Root: writes /etc/opt/chrome/policies/managed.
+# The same tick looks after a break started by hand (ops.routine_tick).
 [Unit]
 Description=familymon lesson-time web block (Chrome managed policy)
 ConditionPathExists=/var/lib/familymon/policy.yaml

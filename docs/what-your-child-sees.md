@@ -11,8 +11,8 @@ These messages pop up on the child's screen, under the name "familymon":
 | A timetable entry begins, if you asked for a reminder | "Maths: 09:00–09:45, time for Maths" |
 | A game, chat, social media or a known video site is seen during a lesson | "Maths, lesson in progress: A game seen at 09:12 during Maths (until 09:45). This is logged." At most every five minutes for the same kind. |
 | Another browser or a listed app is closed during a lesson | "Firefox isn't available during Maths (until 09:45). Use Chrome for lessons." |
-| You switch school time, free time or bedtime on by hand | "Switched on by your parent until 18:00." When you stop it, a message says so too. |
-| Bedtime is switched on by hand | "The laptop locks at 20:03 … Save your work now." This is two to three minutes ahead. |
+| You switch school time or free time on by hand | "Switched on by your parent until 18:00." When you stop it, a message says so too. |
+| You switch bedtime or a break on by hand | "The laptop locks at 20:03 … Save your work now." This is two to three minutes ahead. When you end it early, a message says so too. |
 | Private evening time begins, if you set one | Until when no pictures are taken, and that game time still counts. |
 
 An app that is closed gets three seconds to finish. Work that was not saved in it is lost.
@@ -23,6 +23,8 @@ In Chrome, while the school block is up:
 - A blocked site that is opened new shows Chrome's own page for blocked sites.
 - Private windows (Incognito) and guest windows are off, unless you changed that.
 - The extension "familymon lesson block" is in Chrome's list of extensions at all times. It cannot be removed there.
+
+During a break the laptop shows the lock screen. The child can enter the password, but it locks again within seconds until the break is over. No message says that a break has run out by itself.
 
 When the normal bedtime comes or the time is used up, the laptop locks, or does what you chose instead. Familymon sends no message of its own for that; the program that keeps the hours, timekpr-next, has its own.
 

@@ -75,7 +75,8 @@ root (system units, everything)
   enforce apply (hourly) : policy.yaml + grants.json -> timekpra
   enforce chargeback (5 min) : captures.db (read-only) -> timekpra --setplaytimeleft
   enforce web-block (1 min) : schedule.yaml + routines.json -> Chrome policy file -> extension; process sweep
-  routine apply-requests (on a file in requests/) : validate -> routines.json -> timekpr (bedtime), web-block tick
+                              a manual break: hours after it -> timekpra, sleep inhibitor (ops.routine_tick)
+  routine apply-requests (on a file in requests/) : validate -> routines.json -> timekpr (bedtime, break), web-block tick
 
 familymon user (dashboard unit, sandboxed)
   dashboard -> reads captures.db (read-only) + schedule.yaml + routines.json, group access only (metadata only)
@@ -87,13 +88,13 @@ Capture to dashboard:
 1. `capture-supervise` ticks every `FAMILYMON_INTERVAL` seconds (default 60). Per tick it asks logind whether the kid has a graphical session (none: the tick is skipped and nothing is recorded), then runs the probe as the kid. The probe enumerates windows, drops windows that are both skipPager and skipTaskbar, takes a screenshot with `spectacle`, redacts messaging windows, and returns the result. Root then computes pHash, drops duplicates of the last 8 hashes (Hamming distance under 4), checks for a running game, and persists.
 2. A `Capture` row is written whenever the window list arrived. If it did not, no screenshot is taken (`window_list_unavailable`) and a `capture_failed` event is written instead. The PNG is written only if bytes exist and the frame is not a duplicate. The DB stores the path, never image bytes.
 3. If the session is locked or inactive, window metadata is recorded and the screenshot is skipped (`screenshot_skipped_reason`: `session_locked` or `session_inactive`).
-4. `classify` writes one `Classification` per capture. Exactly one category is chosen across the windows on screen: minimized windows, windows on another desktop or activity, and windows completely covered by one above them are left out (the focused window always counts). Priority, highest first: games, video, social, school, homework, code, productivity, messaging, browsing_other, idle, unknown. Ties break on confidence. `present_categories` records the others. Overlap-aware time stats are not built.
+4. `classify` writes one `Classification` per capture. Exactly one category is chosen across the windows on screen: minimized windows, windows on another desktop or activity, and windows completely covered by one above them are left out (the focused window always counts). Priority, highest first: games, video, social, school, homework, code, productivity, messaging, music, browsing_other, idle, unknown. Ties break on confidence. `present_categories` records the others. Overlap-aware time stats are not built.
 5. The dashboard and `conflicts` read captures and classifications. Both use `find_conflicts` (a school-category block plus games/social/messaging, or video with a streaming brand in the title).
 
 Capture to enforcement:
 
 - The reconcilers do not consume classifications directly, except `chargeback`. It reads the capture DB (read-only) and joins `capture` to `classification`, so it only sees captures that `classify` has already labelled `games`, where `game_running` is false and the active window is a browser. It runs only if `policy.yaml` has `games.enabled` and `games.charge_browser_games` set, and it records an audit `Event`. If its stored watermark is above the DB's newest capture id (DB replaced, recovered or migrated), it resets for today instead of never charging again.
-- `enforce apply` converts `policy.yaml` (plus active grants, then a manual bedtime) into a minimal ordered list of `timekpra` calls. Allowed-hours changes go last.
+- `enforce apply` converts `policy.yaml` (plus active grants, then a manual bedtime or break) into a minimal ordered list of `timekpra` calls. Allowed-hours changes go last.
 - `enforce web-block` (needs `web_block.enabled: true` in `policy.yaml`) takes the schedule's current `school` block (`/var/lib/familymon/schedule.yaml`) and writes `/etc/opt/chrome/policies/managed/familymon.json`. During a lesson the document carries `URLBlocklist`; outside lessons the file is kept with the always-on base keys and the extension entry but no `URLBlocklist`. The force-installed extension reads that policy via managed storage and redirects matching tabs. During a lesson the same tick also closes forbidden processes of the kid, writes `web_block` and `lesson_close` events, and notifies the kid.
 
 ## Process and privilege boundaries

@@ -120,8 +120,8 @@ Loading:
 | Key | Type | Allowed / default | Effect | Applied by |
 |---|---|---|---|---|
 | `user` | str | Required. Missing, empty or non-str raises `policy needs a 'user'`. | Account to govern. The account must exist or `enforce` fails with `policy user ... does not exist`. | all `enforce` commands |
-| `lockout` | str | `lock`, `suspend`, `suspendwake`, `terminate`, `kill`, `shutdown`. Default `lock`. Case-insensitive. | timekpr lockout type when time or hours run out. While a bedtime switched on by hand holds, `lock` is used instead. | `enforce apply` |
-| `allowed_hours` | per-day map of `{start, end}` | Required. See 3.3. | timekpr allowed hours. Widened by today's grants, then cut by a bedtime switched on by hand. | `enforce apply` |
+| `lockout` | str | `lock`, `suspend`, `suspendwake`, `terminate`, `kill`, `shutdown`. Default `lock`. Case-insensitive. | timekpr lockout type when time or hours run out. While a bedtime or a break switched on by hand holds, `lock` is used instead. | `enforce apply` |
+| `allowed_hours` | per-day map of `{start, end}` | Required. See 3.3. | timekpr allowed hours. Widened by today's grants, then cut by a bedtime or a break switched on by hand. | `enforce apply` |
 | `daily_limits` | per-day map of durations | Required. See 3.2, 3.4. | timekpr daily time budget. | `enforce apply` |
 | `games` | mapping | Optional (`null` becomes `{}`). Non-mapping raises. See 3.5. | PlayTime (game time) enforcement and browser-game chargeback. | `enforce apply`, `enforce chargeback` |
 | `web_block` | mapping | Optional. Absent means disabled. See 3.6. | Lesson-time web blocking. | `enforce web-block` |

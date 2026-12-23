@@ -20,6 +20,12 @@ replaces it. Then the schedule applies again by itself.
             inside the live-session guard. The lockout is `lock` meanwhile,
             whatever the policy says: a suspended laptop could not be told to
             stop.
+  break     a rest from the screen: locked the same way, after the same
+            notice, for BREAK_MINUTES unless an end is given, and never past
+            the end of the day's allowed hours. The laptop is kept awake
+            meanwhile, so the parent can end it at any moment. A break lies
+            on top of what is on: school or free time started by hand goes on
+            underneath and still holds when the break is over.
 
 Past periods are kept (KEEP_DAYS) because the dashboard and `conflicts` judge
 old lessons too: one lifted by the parent must not turn into a conflict later.
@@ -48,10 +54,14 @@ logger = logging.getLogger(__name__)
 SCHOOL = "school"
 FREE = "free"
 BEDTIME = "bedtime"
-ROUTINES: tuple[str, ...] = (SCHOOL, FREE, BEDTIME)
-LABELS = {SCHOOL: "School time", FREE: "Free time", BEDTIME: "Bedtime"}
+BREAK = "break"
+ROUTINES: tuple[str, ...] = (SCHOOL, FREE, BEDTIME, BREAK)
+LABELS = {SCHOOL: "School time", FREE: "Free time", BEDTIME: "Bedtime", BREAK: "Break"}
+# The routines that lock the laptop, by way of timekpr's allowed hours.
+LOCKING = (BEDTIME, BREAK)
 
 BEDTIME_NOTICE_MINUTES = 2
+BREAK_MINUTES = 30
 KEEP_DAYS = 400
 
 STORE_NAME = "routines.json"
@@ -112,38 +122,50 @@ def new_period(
     current: Period | None = None,
 ) -> Period:
     """The period a request made at `now` stands for. Raises ValueError with a
-    message for the parent when it makes no sense. A bedtime asked for while
-    one is on (`current`) keeps its start: a second notice would open the
-    laptop again for two minutes."""
+    message for the parent when it makes no sense. A locking routine asked
+    for while the laptop is locked by one (`current`) gives no second notice,
+    which would open the laptop again for two minutes."""
     if routine not in ROUTINES:
         raise ValueError(f"unknown routine {routine!r}: give one of {', '.join(ROUTINES)}")
     start = now.replace(microsecond=0)
-    if routine == BEDTIME and current is not None and current.routine == BEDTIME:
+    if routine in LOCKING and current is not None and current.routine == routine:
         start = current.start
-    elif routine == BEDTIME:
+    elif routine == BEDTIME and current is not None and current.routine == BREAK:
+        start = max(start, current.start)
+    elif routine in LOCKING:
         # timekpr works in whole minutes; round up so the notice is never shorter.
         start = now + timedelta(minutes=BEDTIME_NOTICE_MINUTES, seconds=59)
         start = start.replace(second=0, microsecond=0)
         if start.date() != now.date():
-            raise ValueError("the day is over in a moment; bedtime by hand lasts until midnight")
-    if until is None:
+            raise ValueError(
+                f"the day is over in a moment; {LABELS[routine].lower()} by hand "
+                "lasts until midnight at most"
+            )
+    if until is None and routine == BREAK:
+        end = max(start, now) + timedelta(minutes=BREAK_MINUTES, seconds=59)
+        end = min(end.replace(second=0, microsecond=0), midnight_after(now))
+    elif until is None:
         end = midnight_after(now)
     else:
         end = datetime.combine(now.date(), until)
         if end <= max(start, now):
+            if end > now:
+                raise ValueError(f"the laptop locks at {start:%H:%M}, so give a later end")
             raise ValueError(f"until {until:%H:%M} is already past (now {now:%H:%M})")
         if routine == BEDTIME and end.hour == start.hour and now < start:
             # timekpr holds one minute range per hour: 19:00-19:11 and
             # 19:40-19:59 cannot both be allowed. Once it has begun the
-            # earlier piece is past and no longer matters.
-            raise ValueError("bedtime must last into the next clock hour")
+            # earlier piece is past and no longer matters. A break may be that
+            # short: the minute tick swaps the pieces (ops.routine_tick).
+            raise ValueError("bedtime must last into the next clock hour; for less, take a break")
     return Period(routine, start, end, source, note)
 
 
 class RoutineStore:
-    """`routines.json`: every period of the last KEEP_DAYS, oldest first, never
-    overlapping, plus the outcome of the last dashboard request. Written by
-    root only; readable by the dashboard's group."""
+    """`routines.json`: every period of the last KEEP_DAYS plus the outcome of
+    the last dashboard request. Periods never overlap, except that a break may
+    lie on top of one other. Written by root only; readable by the dashboard's
+    group."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -172,15 +194,27 @@ class RoutineStore:
         got = self._raw().get("last_request")
         return got if isinstance(got, dict) else None
 
+    def break_pending(self) -> bool:
+        """A break was started and timekpr is not known to be back in order
+        after it: the minute tick still has work (ops.routine_tick)."""
+        return self._raw().get("break_pending") is True
+
     def save(
-        self, periods: Sequence[Period], *, last_request: dict[str, Any] | None = None
+        self,
+        periods: Sequence[Period],
+        *,
+        last_request: dict[str, Any] | None = None,
+        break_pending: bool | None = None,
     ) -> None:
+        """Write the periods; what is not given stays as it is in the file."""
         from familymon.storage.perms import secure
 
         payload: dict[str, Any] = {"periods": [p.to_dict() for p in periods]}
         kept = last_request if last_request is not None else self.last_request()
         if kept is not None:
             payload["last_request"] = kept
+        if self.break_pending() if break_pending is None else break_pending:
+            payload["break_pending"] = True
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Temp file + rename: timers and the dashboard read this concurrently.
         tmp = self.path.with_name(f".{self.path.name}.tmp")
@@ -189,25 +223,40 @@ class RoutineStore:
         tmp.replace(self.path)
 
     def current(self, now: datetime) -> Period | None:
-        """The period in force, or the bedtime about to begin (its notice is
-        running and timekpr already has the cut)."""
-        for p in reversed(self.periods()):
-            if p.end > now and (p.covers(now) or p.routine == BEDTIME):
+        """The period in force, or the locking one about to begin (its notice
+        is running and timekpr already has the cut). A break comes before what
+        it lies on."""
+        periods = self.periods()
+        for p in reversed(periods):
+            if p.routine == BREAK and p.end > now:
                 return p
-        return None
+        return _under_break(periods, now)
 
-    def ended(self, now: datetime) -> list[Period]:
-        """The periods as they stand once whatever is in force at `now` stops."""
+    def under_break(self, now: datetime) -> Period | None:
+        """The period in force apart from a break. It decides the lesson
+        block, and holds again when the break is over."""
+        return _under_break(self.periods(), now)
+
+    def ended(self, now: datetime, *, only: str | None = None) -> list[Period]:
+        """The periods as they stand once whatever is in force at `now` stops;
+        with `only`, just the period of that routine."""
         oldest = now - timedelta(days=KEEP_DAYS)
         out = []
         for p in self.periods():
             if p.end <= oldest:
                 continue
-            if p.end > now:
+            if p.end > now and only in (None, p.routine):
                 p = replace(p, end=now.replace(microsecond=0))
-            if p.end > p.start:  # a bedtime stopped during its notice never was
+            if p.end > p.start:  # a lock stopped during its notice never was
                 out.append(p)
         return out
+
+
+def _under_break(periods: Sequence[Period], now: datetime) -> Period | None:
+    for p in reversed(periods):
+        if p.routine != BREAK and p.end > now and (p.covers(now) or p.routine == BEDTIME):
+            return p
+    return None
 
 
 @dataclass
@@ -284,7 +333,8 @@ def _read_request(path: Path, now: float) -> Request:
     if until is not None and not isinstance(until, str):
         raise ValueError("bad end time")
     if action == "stop":
-        routine = until = None
+        # Only the break's own button says what it means to stop.
+        routine, until = routine if routine == BREAK else None, None
     return Request(path.stem, action, routine, until or None)
 
 

@@ -1149,6 +1149,20 @@ def enforce_games(forget: tuple[str, ...], as_json: bool) -> None:
         click.echo(f"  {g['dir']}{'' if g['installed'] else '  (not installed now)'}")
 
 
+def _look_after_break() -> None:
+    """The minute tick of a break started by hand (ops.routine_tick). Whatever
+    goes wrong with it, the web block must still be reconciled."""
+    from familymon.ops import routine_tick
+
+    try:
+        r = routine_tick()
+    except Exception as e:
+        click.echo(f"break: {type(e).__name__}: {e}", err=True)
+        return
+    for c in r["timekpr_changes"] if r else ():
+        click.echo(f"break: {c['setting']}: {c['live']} -> {c['desired']}")
+
+
 @enforce_grp.command("web-block")
 @click.option("--dry-run", is_flag=True, help="Show the desired Chrome policy; write nothing.")
 @click.option(
@@ -1197,6 +1211,8 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
 
     if not policy_path().exists():
         raise click.ClickException(f"no policy at {policy_path()}")
+    if not dry_run and not schedule_file:
+        _look_after_break()
     policy = load_policy(policy_path())
     user = policy.get("user")
     if not isinstance(user, str):
@@ -1218,7 +1234,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
     now = datetime.now()
     extension = load_extension_ref() if cfg.enabled else None
     plan = plan_web_block(
-        cfg, schedule, now, table, extension=extension, routine=routines.current(now)
+        cfg, schedule, now, table, extension=extension, routine=routines.under_break(now)
     )
     path = CHROME_POLICY_DIR / POLICY_FILE_NAME
 
@@ -1618,7 +1634,7 @@ def config_set(name: str, source: str) -> None:
 
 @main.group("routine")
 def routine_grp() -> None:
-    """Switch school time, free time or bedtime on by hand, over the schedule."""
+    """Switch school time, free time, bedtime or a break on by hand, over the schedule."""
 
 
 @routine_grp.command("show")
@@ -1633,6 +1649,8 @@ def routine_show_cmd(as_json: bool) -> None:
         return
     m = r["manual"]
     click.echo(f"by hand: {_routine_text(m) if m else 'nothing, the schedule applies'}")
+    if r["continues"]:
+        click.echo(f"after that: {_routine_text(r['continues'])}")
     if r["web_block"]:
         click.echo(f"web block: {r['web_block']}")
     for p in r["today"]:
@@ -1645,15 +1663,22 @@ def _routine_text(p: dict) -> str:
 
 
 @routine_grp.command("start")
-@click.argument("routine", type=click.Choice(["school", "free", "bedtime"]))
-@click.option("--until", "until_", default=None, help="End at HH:MM (default: end of the day).")
+@click.argument("routine", type=click.Choice(["school", "free", "bedtime", "break"]))
+@click.option(
+    "--until",
+    "until_",
+    default=None,
+    help="End at HH:MM (default: end of the day; a break: half an hour).",
+)
 @click.option("--note", default="", help="Why (kept with the routine).")
 def routine_start_cmd(routine: str, until_: str | None, note: str) -> None:
     """Switch ROUTINE on now, whatever the schedule says.
 
     school: the lesson block goes up. free: no lesson block, even during a
-    lesson. bedtime: the laptop locks after a two-minute notice. It ends at
-    --until, at midnight, at `routine stop`, or when another one starts.
+    lesson. bedtime: the laptop locks after a two-minute notice. break: the
+    same for half an hour or until --until, and the laptop stays awake. It
+    ends at --until, at midnight, at `routine stop`, or when another one
+    starts; school or free time goes on underneath a break.
     """
     from familymon.ops import UnsafeNow, routine_start
 
@@ -1664,6 +1689,8 @@ def routine_start_cmd(routine: str, until_: str | None, note: str) -> None:
     click.echo(_routine_text(r))
     if r["replaced"]:
         click.echo(f"replaces {_routine_text(r['replaced'])}")
+    if r["continues"]:
+        click.echo(f"after that: {_routine_text(r['continues'])}")
     _echo_deferred(r)
 
 
@@ -1676,7 +1703,8 @@ def routine_stop_cmd() -> None:
     if r["stopped"] is None:
         click.echo("nothing was switched on by hand")
         return
-    click.echo(f"stopped {r['stopped']['label']}; the schedule applies again")
+    then = f"{r['continues']['label']} goes on" if r["continues"] else "the schedule applies again"
+    click.echo(f"stopped {r['stopped']['label']}; {then}")
     _echo_deferred(r)
 
 

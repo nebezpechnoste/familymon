@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {% if routine and routine.notice %}<meta http-equiv="refresh" content="4;url=/">{% endif %}
 <title>familymon — {{ target_date }}</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="{{ logo }}">
 <style>
   :root { --fg: #222; --muted: #777; --bg: #fafafa; --line: #e6e6e6; }
   * { box-sizing: border-box; }
@@ -14,6 +15,7 @@
   header { display: flex; align-items: baseline; justify-content: space-between;
            margin-bottom: 0.5rem; }
   h1 { font-size: 1.4rem; margin: 0; font-weight: 600; }
+  h1 img { vertical-align: -0.4rem; margin-right: 0.55rem; }
   h2 { font-size: 1rem; margin: 1.5rem 0 0.6rem; color: var(--muted);
        text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
   nav { display: flex; gap: 1rem; }
@@ -99,7 +101,7 @@
 <body>
 
 <header>
-  <h1>familymon — {{ target_date }}</h1>
+  <h1><img src="{{ logo }}" alt="" width="30" height="30">familymon — {{ target_date }}</h1>
   <nav>
     <a href="/d/{{ prev_day }}">← {{ prev_day }}</a>
     <a href="/">today</a>
@@ -138,7 +140,7 @@
 {% if routine %}
 <div class="routine">
   <div class="state">
-    {% if routine.manual %}<strong>{{ routine.manual }}</strong>, switched on by hand.
+    {% if routine.manual %}<strong>{{ routine.manual }}</strong>, switched on by hand.{% if routine.then %} Then on with {{ routine.then }}.{% endif %}
     {% else %}<strong>On schedule.</strong>
     {% endif %}
     {% if routine.blocked %}School block is up{% if routine.subject %}: {{ routine.subject }}{% endif %}{% if routine.until %} (until {{ routine.until }}){% endif %}.
@@ -150,8 +152,14 @@
     <button name="routine" value="free" class="{{ 'on' if routine.active == 'free' }}">Free time</button>
     <button name="routine" value="bedtime" class="{{ 'on' if routine.active == 'bedtime' }}"
             onclick="return confirm('Lock the laptop in two to three minutes?')">Bedtime</button>
+    <button name="routine" value="break" class="{{ 'on' if routine.active == 'break' }}"
+            onclick="return {{ 'true' if routine.active == 'break' else "confirm('Lock the laptop for a break in two to three minutes?')" }}">Break</button>
+    {% if routine.active == 'break' %}
+    <button name="routine" value="end-break">End the break</button>
+    {% else %}
     <button name="routine" value="schedule" class="{{ 'on' if routine.active == 'schedule' }}">Back to schedule</button>
-    <label>until <input type="time" name="until" onkeydown="if (event.key === 'Enter') event.preventDefault()"> (empty: rest of the day)</label>
+    {% endif %}
+    <label>until <input type="time" name="until" onkeydown="if (event.key === 'Enter') event.preventDefault()"> (empty: rest of the day, a break {{ routine.break_minutes }} minutes)</label>
   </form>
   {% endif %}
   {% if routine.why_not %}<div class="note">{{ routine.why_not }}</div>{% endif %}

@@ -141,8 +141,12 @@ The laptop refused, and the text gives the reason:
 | "Not switched: …" | Meaning |
 |---|---|
 | "until 09:00 is already past (now 09:12)" | The end must be later today. |
-| "bedtime must last into the next clock hour" | Choose an end in a later hour than the start, 20:00 or later for a bedtime that starts at 19:10. |
-| "the day is over in a moment; bedtime by hand lasts until midnight" | Too late to start one today. |
+| "bedtime must last into the next clock hour; for less, take a break" | Choose an end in a later hour than the start, 20:00 or later for a bedtime that starts at 19:10. Or press **Break**: it may be short. |
+| "the laptop locks at 17:12, so give a later end" | The kid gets two to three minutes first, and the end you gave comes before the lock. |
+| "the day is over in a moment; …" | Too late to start a bedtime or a break today. |
+| "by the rules the laptop is closed at 22:01, and a break fits only inside the allowed hours" | The allowed hours end before the break would begin. If the laptop is still open then, a stricter rule or extra time that you took back is waiting for the kid to log out: ask your agent. |
+| "the break is over already" | You pressed **End the break** twice, or on a page that was open for a while. Nothing else was changed. |
+| "bedtime was switched on by hand, so the laptop is locked already" | To have a break instead, press **Back to schedule** first. |
 | "web_block is off in policy.yaml, so school time would block nothing" | Blocking during lessons is not switched on: [Block chat, social media and games during lessons](../operate/configure-from-intent.md#block-chat-social-media-and-games-during-lessons). |
 | "timekpr did not take the change, nothing switched: …" | The time control on the laptop did not answer. Try again, then ask your agent. |
 | "too old, press the button again" | The press waited more than 60 seconds, for example because the laptop slept. |
@@ -150,7 +154,7 @@ The laptop refused, and the text gives the reason:
 
 `{"detail":"not sent from the dashboard page"}` means that the press came from another page or address. Open the dashboard itself and press the button there.
 
-Extra time and a bedtime do not go together: [Bedtime and grants](../operate/troubleshoot.md#bedtime-and-grants).
+Extra time does not go together with a bedtime or a break: [Bedtime and grants](../operate/troubleshoot.md#bedtime-and-grants).
 
 ## The page shows an old state
 

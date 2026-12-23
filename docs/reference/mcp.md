@@ -102,7 +102,7 @@ Class and annotations (the hints the server declares; every tool has `open_world
 | `enforce_show` | read-only | `user?` (default: the policy user) | `user`, `active_sessions`, `lockout`, `allowed_weekdays`, `allowed_hours`, `daily_limits`, `playtime` (`enabled`, `daily_limits`, `activities`), read live over D-Bus | `enforce show --json [USER]` |
 | `enforce_plan` | read-only | none | `user`, `changes` (`setting`, `live`, `desired`), `count`, `up_to_date`, `safe_now`, `reasons` | `enforce plan --json` |
 | `grants_list` | read-only | none | `grants` (`user`, `day`, `start`, `end`, `note`), `count` | `enforce grants --json` |
-| `routine_show` | read-only | none | `now`, `manual` (`routine`, `label`, `start`, `end`, `until`, `source`, `note`, or null), `school_block`, `web_block`, `today` (periods) | `routine show --json` |
+| `routine_show` | read-only | none | `now`, `manual` (`routine`, `label`, `start`, `end`, `until`, `source`, `note`, or null), `continues` (what goes on after a break, or null), `school_block`, `web_block`, `today` (periods) | `routine show --json` |
 | `games_list` | read-only | none | `games` (`dir`, `installed`), `count` | `enforce games --json` |
 | `policy_set` | write, sensitive | `text` (the whole document) | `path`, `changed_keys`, `previous_saved_to`, `summary`, `takes_effect` (per changed top-level key) | `policy set -` |
 | `config_set` | write, sensitive | `name`, `text` | `name`, `path`, `previous_saved_to`, `takes_effect` | `config set NAME -` |
@@ -112,8 +112,8 @@ Class and annotations (the hints the server declares; every tool has `open_world
 | `enforce_apply` | enforcing | `force?` (default false) | `user`, `applied` (`setting`, `live`, `desired`), `count`, `up_to_date`, `forced` (true only when force overrode an unsafe verdict) | `enforce apply [--force]` |
 | `grant` | enforcing | `user`, `until?` (`HH:MM`), `from_time?` (`HH:MM`, default now), `playtime?` (`30m`, `1h`), `total_time?` (`1h`, on top of `daily_limits`), `note?`; give at least one of `until`, `playtime`, `total_time` | `user`, `hours` (`day`, `start`, `end`, `timekpr_changes`) when `until` was given, `playtime_seconds` when `playtime` was given, `total_time_seconds` when `total_time` was given. `hours` also carries `deferred`, the settings of a pending policy change that were not applied (see below) | `enforce grant [--until] [--from] [--playtime] [--total-time] [--note] USER` |
 | `grant_revoke` | enforcing | `user` | `user`, `revoked` (count), `applied`, `deferred`; `reasons` when deferred | `enforce revoke USER` |
-| `routine_start` | enforcing | `routine` (`school`, `free`, `bedtime`), `until?` (`HH:MM`, default end of the day), `note?` | `user`, the period keys (`routine`, `label`, `start`, `end`, `until`, `source`, `note`), `replaced` (period or null), `hours` (`timekpr_changes`, `deferred`) | `routine start` |
-| `routine_stop` | enforcing | none | `user`, `stopped` (period or null), `hours` | `routine stop` |
+| `routine_start` | enforcing | `routine` (`school`, `free`, `bedtime`, `break`), `until?` (`HH:MM`, default end of the day, a break 30 minutes), `note?` | `user`, the period keys (`routine`, `label`, `start`, `end`, `until`, `source`, `note`), `replaced` (period or null), `continues` (what goes on after a break, or null), `hours` (`timekpr_changes`, `deferred`) | `routine start` |
+| `routine_stop` | enforcing | none | `user`, `stopped` (period or null), `continues`, `hours` | `routine stop` |
 
 Side effects and events are those of the CLI commands ([cli.md](cli.md), [Event kinds](files-and-units.md#5-event-kinds)). `policy_set` applies nothing to timekpr: the result's `takes_effect` says what each changed key needs ([Which change needs what](config.md#2-which-change-needs-what)); `retention` acts within minutes and deletes screenshots. For `schedule_extras.yaml`, run `schedule_refresh` after `config_set`. What the two `set` tools refuse and keep as `.prev` is the same as for [`policy set`](cli.md#policy-set) and [`config set`](cli.md#config-set).
 
@@ -121,7 +121,7 @@ Side effects and events are those of the CLI commands ([cli.md](cli.md), [Event 
 
 `grants.json` and `schedule.yaml` are written through a temp file and a rename, like `policy.yaml` and the config overrides. The server runs one tool call at a time.
 
-`routine_start` and `routine_stop` override the schedule for today only and end by themselves; they are the tools for "school time now", "let them off" and "bedtime now", not a policy or schedule edit. What each routine does: [Switch a routine](../dashboard/README.md#switch-a-routine) and [`routine`](cli.md#routine). `routine_start` with `school` closes other browsers and `web_block.forbid_apps` matches, and native games only if they are listed there. Calling `routine_start` with `bedtime` during a running bedtime moves its end to any later time. A `grant` with `until` is refused while a manual bedtime is on or about to start: call `routine_stop` first.
+`routine_start` and `routine_stop` override the schedule for today only and end by themselves; they are the tools for "school time now", "let them off", "bedtime now" and "a break from the screen", not a policy or schedule edit. What each routine does: [Switch a routine](../dashboard/README.md#switch-a-routine) and [`routine`](cli.md#routine). `routine_start` with `school` closes other browsers and `web_block.forbid_apps` matches, and native games only if they are listed there. Calling `routine_start` with `bedtime` during a running bedtime moves its end to any later time; the same goes for `break`. `routine_stop` during a break ends only the break. A `grant` with `until` is refused while a manual bedtime or break is on or about to start: call `routine_stop` first.
 
 ## 5. Errors
 
@@ -131,8 +131,8 @@ Side effects and events are those of the CLI commands ([cli.md](cli.md), [Event 
 | `enforce_apply` would end the child's live session and `force` is not true | `is_error: true`; the message after the prefix starts `refusing to apply — it would cut off an active session:` and lists the reasons. On the CLI the same case exits 3. Nothing is applied. |
 | `grant` would cut the live session even with only today's window applied | `is_error: true`; the message after the prefix starts `refusing to apply the grant — it would cut off an active session:` and lists the reasons. Nothing is stored. On the CLI the reasons are printed and the exit code is 3. |
 | `grant` or `grant_revoke` for a user other than the policy's | `is_error: true`, `policy user is 'kid', not '<user>'`. |
-| `routine_start` that makes no sense (end already past, bedtime too short or too close to midnight, `school` with `web_block` off) or that timekpr does not take | `is_error: true` with the reason. Nothing is switched. |
-| `routine_start bedtime` would exclude the current minute of a live session | `is_error: true`; the message after the prefix starts `refusing to start bedtime — it would cut off an active session:`. Nothing is switched. |
+| `routine_start` that makes no sense (end already past, bedtime too short, bedtime or break too close to midnight, a break when the laptop is closed anyway, `school` with `web_block` off) or that timekpr does not take | `is_error: true` with the reason. Nothing is switched. |
+| `routine_start` with `bedtime` or `break` would exclude the current minute of a live session | `is_error: true`; the message after the prefix starts `refusing to start bedtime — it would cut off an active session:` (or `start break`). Nothing is switched. |
 | Arguments that do not match the tool's schema | `is_error: true` with the validation message. |
 | `schedule_import` with `data_json` that is not JSON | `is_error: true`, `data_json is not JSON: ...`. |
 | Anything else (a bug, timekpr or D-Bus missing, a crash) | `is_error: true` with only `Error executing tool <name>`. The traceback goes to the server's stderr (over SSH, the client's MCP log). |

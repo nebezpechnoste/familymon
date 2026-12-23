@@ -1,6 +1,7 @@
 """Routines switched on by hand: periods, the effective schedule, the web
 block, timekpr hours, and the request files the dashboard leaves for root."""
 
+import functools
 import json
 import os
 import time as clock
@@ -16,6 +17,7 @@ from familymon.policy.conflicts import find_conflicts
 from familymon.policy.enforcement import HourWindow, cut_hours, plan_changes, whole_hours
 from familymon.policy.routines import (
     BEDTIME,
+    BREAK,
     FREE,
     SCHOOL,
     Period,
@@ -377,6 +379,294 @@ def test_the_reconciler_recovers_during_the_night_after(state: Path):
         ops.apply_policy(transport=fake, now=night)
 
 
+# ---- breaks ------------------------------------------------------------------
+
+
+class Timekpr(FakeTimekpr):
+    """Keeps what it is told, like the daemon, and refuses what it would."""
+
+    def apply(self, changes):
+        from dataclasses import replace
+
+        super().apply(changes)
+        for c in changes:
+            if c.setting == "lockout":
+                self.live = replace(self.live, lockout=c.desired)
+                continue
+            assert c.setting.startswith("allowed_hours["), c
+            *_, day, spec = c.cli_args
+            hours = []
+            for entry in spec.split(";"):
+                assert _timekpr_accepts(entry), entry
+                hour, _, minutes = entry.partition("[")
+                a, b = (int(x) for x in (minutes[:-1] or "0-60").split("-"))
+                hours.append(HourWindow(int(hour), a, b - 1))
+            days = list(self.live.allowed_hours)
+            days[int(day) - 1] = tuple(hours)
+            self.live = replace(self.live, allowed_hours=tuple(days))
+
+    def open(self, when: datetime) -> bool:
+        return any(w.covers(when.time()) for w in self.live.allowed_hours[when.weekday()])
+
+
+def _suspend_policy() -> None:
+    ops.policy_write(EXAMPLE.replace("lockout: lock", "lockout: suspend"))
+
+
+def _locked_minutes(fake: Timekpr, since: datetime, minutes: int) -> list[str]:
+    """Play the minute timer; which minutes was the laptop locked?"""
+    out = []
+    for i in range(minutes):
+        when = since.replace(second=0) + timedelta(minutes=i)
+        # As timekpr finds it on the minute, before the tick has run.
+        before = fake.open(when)
+        ops.routine_tick(transport=fake, now=when + timedelta(seconds=1))
+        assert before == fake.open(when), when
+        if not before:
+            out.append(f"{when:%H:%M}")
+    return out
+
+
+def test_every_break_locks_exactly_its_minutes(state: Path, monkeypatch):
+    """At every minute of an hour, short and long, within one clock hour or
+    not: open during the notice, locked for the break, open again after it,
+    and the policy is back in place without the hourly reconciler."""
+    _suspend_policy()
+    # Reading the YAML is most of the time of the 26,000 ticks below.
+    monkeypatch.setattr(ops, "load_policy", functools.cache(ops.load_policy))
+    for minute in range(60):
+        for until in (None, 5, 47, 95):
+            (state / "routines.json").unlink(missing_ok=True)
+            now = _mon(17, minute, 30)
+            fake = Timekpr(_live(ops.desired_settings(now)))
+            policy = fake.live
+            hhmm = f"{now + timedelta(minutes=until):%H:%M}" if until else None
+            r = ops.routine_start("break", until=hhmm, transport=fake, now=now)
+            start, end = (datetime.fromisoformat(r[k]) for k in ("start", "end"))
+            assert timedelta(minutes=2) <= start - now <= timedelta(minutes=3)
+            assert until or end - start == timedelta(minutes=30)
+            assert fake.live.lockout == "lock" and fake.open(now)
+            expected = []
+            t = start
+            while t < end:
+                expected.append(f"{t:%H:%M}")
+                t += timedelta(minutes=1)
+            assert _locked_minutes(fake, now, 110) == expected, (now, until)
+            assert fake.live == policy, (now, until)
+
+
+def test_a_break_ends_when_told(state: Path):
+    _suspend_policy()
+    policy = _live(ops.desired_settings(_mon(17)))
+    for stop in (_mon(17, 11), _mon(17, 13), _mon(17, 25), _mon(17, 42, 59)):
+        (state / "routines.json").unlink(missing_ok=True)
+        fake = Timekpr(policy)
+        ops.routine_start("break", transport=fake, now=_mon(17, 10, 5))
+        _locked_minutes(fake, _mon(17, 10), (stop - _mon(17, 10)).seconds // 60)
+        r = ops.routine_stop(transport=fake, now=stop)
+        assert r["stopped"]["routine"] == "break" and r["continues"] is None
+        assert fake.live == policy and ops.routine_show(stop)["manual"] is None
+        assert _locked_minutes(fake, stop, 60) == []
+
+
+def test_a_break_lies_on_top_of_free_time(state: Path):
+    fake = Timekpr(_live(ops.desired_settings(_mon(9))))
+    ops.routine_start("free", until="18:00", transport=fake, now=_mon(9))
+    r = ops.routine_start("break", transport=fake, now=_mon(9, 10))
+    assert r["replaced"] is None and r["continues"]["until"] == "18:00"
+    store = _store(state)
+    # The lesson block follows what is underneath, also during the notice.
+    assert store.current(_mon(9, 25)).routine == BREAK
+    assert store.under_break(_mon(9, 25)).routine == FREE
+    assert ops.routine_show(_mon(9, 25))["school_block"] is False
+    # Longer, then over by itself: free time still holds.
+    r = ops.routine_start("break", until="9:50", transport=fake, now=_mon(9, 25))
+    assert r["start"].endswith("09:12:00") and r["replaced"]["routine"] == "break"
+    assert [p.routine for p in store.periods()] == [FREE, BREAK]
+    assert store.current(_mon(9, 50)).routine == FREE
+    # Ended by hand: free time goes on.
+    told = []
+    r = ops.routine_stop(transport=fake, now=_mon(9, 30), tell=lambda *a: told.append(a))
+    assert r["continues"]["routine"] == "free" and "Free time goes on" in told[0][2]
+    assert store.current(_mon(9, 31)).routine == FREE
+    assert [(p.start, p.end) for p in store.periods()] == [
+        (_mon(9), _mon(18)),
+        (_mon(9, 12), _mon(9, 30)),
+    ]
+    # Free time that is over before the break is does not come back.
+    ops.routine_start("free", until="10:20", transport=fake, now=_mon(10))
+    r = ops.routine_start("break", transport=fake, now=_mon(10, 5))
+    assert r["continues"] is None and r["replaced"] is None
+    assert store.current(_mon(10, 38)) is None
+
+
+def test_ending_the_break_twice_leaves_what_is_under_it(state: Path):
+    fake = Timekpr(_live(ops.desired_settings(_mon(17))))
+    ops.routine_start("free", transport=fake, now=_mon(17))
+    ops.routine_start("break", until="17:20", transport=fake, now=_mon(17, 1))
+    requests = state / "requests"
+    for _ in range(2):
+        write_request(requests, "stop", routine="break")
+    ok = [r["error"] for r in ops.routine_requests(transport=fake, now=_mon(17, 10))]
+    assert ok == [None, "the break is over already"]
+    # Also on a page left open until after the break.
+    ops.routine_start("break", until="17:30", transport=fake, now=_mon(17, 11))
+    write_request(requests, "stop", routine="break")
+    [late] = ops.routine_requests(transport=fake, now=_mon(17, 30, 5))
+    assert late["error"] == "the break is over already"
+    assert _store(state).current(_mon(17, 30, 5)).routine == FREE
+    write_request(requests, "stop")
+    assert ops.routine_requests(transport=fake, now=_mon(17, 31))[0]["ok"]
+    assert _store(state).current(_mon(17, 31)) is None
+
+
+def test_another_routine_replaces_the_break_and_what_is_under_it(state: Path):
+    fake = Timekpr(_live(ops.desired_settings(_mon(17))))
+    ops.routine_start("free", transport=fake, now=_mon(17))
+    ops.routine_start("break", transport=fake, now=_mon(17, 10))
+    _locked_minutes(fake, _mon(17, 10), 10)
+    r = ops.routine_start("school", until="19:00", transport=fake, now=_mon(17, 20))
+    assert r["replaced"]["routine"] == "break" and r["continues"] is None
+    assert fake.open(_mon(17, 20)) and _store(state).current(_mon(17, 20)).routine == SCHOOL
+    assert _store(state).current(_mon(19)) is None
+
+
+def test_bedtime_and_breaks(state: Path):
+    _suspend_policy()
+    fake = Timekpr(_live(ops.desired_settings(_mon(19))))
+    ops.routine_start("break", transport=fake, now=_mon(19, 10))
+    _locked_minutes(fake, _mon(19, 10), 10)
+    # Straight on to bedtime: no second notice, the laptop stays locked.
+    ops.routine_start("bedtime", transport=fake, now=_mon(19, 20, 30))
+    assert not any(fake.open(_mon(19, 20) + timedelta(minutes=i)) for i in range(279))
+    with pytest.raises(ops.OpsError, match="locked already"):
+        ops.routine_start("break", transport=fake, now=_mon(19, 30))
+    ops.routine_stop(transport=fake, now=_mon(19, 40))
+    # A bedtime asked for during the notice of a break keeps that notice.
+    ops.routine_start("break", transport=fake, now=_mon(20, 10))
+    r = ops.routine_start("bedtime", transport=fake, now=_mon(20, 11))
+    assert r["start"].endswith("20:12:00") and fake.open(_mon(20, 11))
+
+
+def test_a_break_never_outlasts_the_allowed_hours(state: Path):
+    """From closing time on the policy's own lockout applies."""
+    _suspend_policy()
+    fake = Timekpr(_live(ops.desired_settings(_mon(21))))
+    policy = fake.live
+    r = ops.routine_start("break", until="23:30", transport=fake, now=_mon(21, 20))
+    assert r["until"] == "22:00"
+    _locked_minutes(fake, _mon(21, 20), 45)
+    assert fake.live == policy and not fake.open(_mon(22, 5))
+    (state / "routines.json").unlink()  # the next ones happen earlier that day
+    with pytest.raises(ops.OpsError, match="closed at 22:01"):
+        ops.routine_start("break", transport=fake, now=_mon(21, 58, 30))
+    with pytest.raises(ops.OpsError, match="locks at 17:12, so give a later end"):
+        ops.routine_start("break", until="17:12", transport=fake, now=_mon(17, 10))
+    ops.routine_start("break", transport=fake, now=_mon(17, 10))
+    with pytest.raises(ops.OpsError, match="break was switched on by hand"):
+        ops.grant("kid", until="22:30", transport=fake, now=_mon(17, 20))
+
+
+def test_the_reconciler_agrees_with_a_break(state: Path):
+    _suspend_policy()
+    fake = Timekpr(_live(ops.desired_settings(_mon(17))))
+    ops.routine_start("break", transport=fake, now=_mon(17, 10))
+    for minute in range(10, 60):
+        ops.routine_tick(transport=fake, now=_mon(17, minute, 1))
+        assert ops.apply_policy(transport=fake, now=_mon(17, minute, 2))["count"] == 0, minute
+
+
+def test_a_break_still_ends_when_ticks_are_missed(state: Path):
+    _suspend_policy()
+    fake = Timekpr(_live(ops.desired_settings(_mon(17))))
+    policy = fake.live
+    ops.routine_start("break", transport=fake, now=_mon(17, 10))
+    # Nothing ran until after the end: the next tick opens the laptop.
+    assert not fake.open(_mon(17, 45))
+    ops.routine_tick(transport=fake, now=_mon(17, 45, 1))
+    assert fake.live == policy
+    assert ops.routine_tick(transport=fake, now=_mon(17, 46)) is None
+
+    # The laptop was off from the notice until long after the end.
+    ops.routine_start("break", transport=fake, now=_mon(18, 1, 5))
+    assert not fake.open(_mon(18, 50))
+    ops.routine_tick(transport=fake, now=_mon(18, 50))
+    assert fake.live == policy and not _store(state).break_pending()
+
+
+def test_a_break_shrinks_with_the_allowed_hours(state: Path):
+    _suspend_policy()
+    fake = Timekpr(_live(ops.desired_settings(_mon(21))))
+    policy = fake.live
+    ops.grant("kid", until="23:58", transport=fake, now=_mon(21, 30))
+    r = ops.routine_start("break", until="23:30", transport=fake, now=_mon(21, 40))
+    assert r["until"] == "23:30"
+    ops.routine_tick(transport=fake, now=_mon(21, 50))
+    ops.revoke_grants("kid", transport=fake, now=_mon(21, 50, 10))
+    ops.routine_tick(transport=fake, now=_mon(21, 51))
+    assert ops.routine_show(_mon(21, 51))["manual"]["until"] == "22:00"
+    ops.routine_tick(transport=fake, now=_mon(22, 0, 1))
+    assert fake.live == policy
+    # The same when the hours are over already.
+    ops.grant("kid", until="23:58", transport=fake, now=_mon(22, 1))
+    ops.routine_start("break", until="23:30", transport=fake, now=_mon(22, 1))
+    ops.routine_tick(transport=fake, now=_mon(22, 10))
+    ops.revoke_grants("kid", transport=fake, now=_mon(22, 15))
+    ops.routine_tick(transport=fake, now=_mon(22, 16))
+    assert fake.live == policy and ops.routine_show(_mon(22, 16))["manual"] is None
+
+
+def test_a_break_can_be_extended_after_the_grant_it_began_in(state: Path):
+    fake = Timekpr(_live(ops.desired_settings(_mon(6))))
+    ops.grant("kid", from_="06:30", until="06:59", transport=fake, now=_mon(6, 30))
+    ops.routine_start("break", transport=fake, now=_mon(6, 50))
+    ops.routine_tick(transport=fake, now=_mon(6, 52))
+    r = ops.routine_start("break", until="07:45", transport=fake, now=_mon(7, 5, 30))
+    assert r["start"].endswith("06:52:00") and r["until"] == "07:45"
+
+
+def test_the_laptop_stays_awake_for_the_break_only(state: Path, monkeypatch):
+    calls, active = [], []
+
+    def run(argv, **_):
+        import subprocess
+
+        calls.append(argv)
+        if argv[0] == "systemd-run":
+            active.append(argv)
+        elif argv[1] == "stop":
+            active.clear()
+        rc = 3 if argv[1] == "is-active" and not active else 0
+        return subprocess.CompletedProcess(argv, rc)
+
+    fake = Timekpr(_live(ops.desired_settings(_mon(17))))
+    ops.routine_start("break", transport=fake, now=_mon(17, 10))  # a dev run touches no unit
+    monkeypatch.setattr(ops, "_production", lambda: True)
+    monkeypatch.setattr(ops, "_kick_web_block", lambda: None)
+    monkeypatch.setattr(ops.subprocess, "run", run)
+    quiet = {"transport": fake, "tell": lambda *_: None}
+    ops.routine_tick(transport=fake, now=_mon(17, 12))  # e.g. after a reboot
+    [argv] = active
+    assert (
+        argv[-1] == str(30 * 60)
+        and "--what=sleep:handle-lid-switch" in argv
+        and "--mode=block" in argv
+    )
+    ops.routine_tick(transport=fake, now=_mon(17, 13))
+    assert active == [argv]  # left alone
+    ops.routine_start("break", until="18:12", now=_mon(17, 20), **quiet)
+    assert active[0][-1] == str(52 * 60) and len(active) == 1
+    ops.routine_stop(now=_mon(17, 30), **quiet)
+    assert active == []
+    # A hold that outlived its break (the laptop slept) is let go.
+    active.append(argv)
+    ops.routine_tick(transport=fake, now=_mon(17, 31))
+    assert active == [] and ops.routine_tick(transport=fake, now=_mon(17, 32)) is None
+    calls.clear()
+    ops.routine_start("bedtime", now=_mon(17, 40), **quiet)
+    assert calls == []  # bedtime may fall asleep
+
+
 # ---- operations --------------------------------------------------------------
 
 
@@ -420,6 +710,47 @@ def test_cli_round_trip(state: Path):
     r = CliRunner().invoke(main, ["routine", "stop"], env=env)
     assert r.exit_code == 0 and "nothing was switched on" in r.output
     assert CliRunner().invoke(main, ["routine", "start", "party"], env=env).exit_code == 2
+
+
+def test_cli_names_what_goes_on_after_a_break(state: Path, monkeypatch):
+    import familymon.cli as cli
+
+    at = {"now": _mon(17, 0)}
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at["now"]
+
+    fake = Timekpr(_live(ops.desired_settings(at["now"])))
+    monkeypatch.setattr(ops, "datetime", Clock)
+    monkeypatch.setattr(ops, "_transport", lambda: fake)
+
+    def run(*args):
+        r = CliRunner().invoke(main, ["routine", *args])
+        assert r.exit_code == 0, r.output
+        return r.output
+
+    run("start", "free")
+    out = run("start", "break", "--until", "17:20")
+    assert "Break" in out and "after that: Free time" in out and "replaces" not in out
+    assert "after that: Free time" in run("show")
+    at["now"] = _mon(17, 3, 1)
+    cli._look_after_break()
+    assert fake.live.allowed_hours[0][10] == HourWindow(17, 20, 59)
+    assert "stopped Break; Free time goes on" in run("stop")
+    assert "stopped Free time; the schedule applies again" in run("stop")
+
+
+def test_a_failing_break_tick_does_not_stop_the_web_block(state: Path, monkeypatch, capsys):
+    from familymon.cli import _look_after_break
+
+    def broken(**_):
+        raise RuntimeError("no bus")
+
+    monkeypatch.setattr(ops, "routine_tick", broken)
+    _look_after_break()
+    assert "break: RuntimeError: no bus" in capsys.readouterr().err
 
 
 # ---- request files -----------------------------------------------------------

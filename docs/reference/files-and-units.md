@@ -162,9 +162,10 @@ All run as root except the dashboard. "Preview first" is the command that shows 
 | `familymon-chargeback.timer` | `OnActiveSec=3min`, `OnUnitActiveSec=5min`, `Persistent=true` | triggers `familymon-chargeback.service` | `familymonctl enforce chargeback --dry-run` |
 | `familymon-chargeback.service` | oneshot, `After=timekpr.service`, `ConditionPathExists` policy | `familymonctl enforce chargeback` | |
 | `familymon-webblock.timer` | `OnCalendar=*-*-* *:*:00` (every minute), `AccuracySec=5s`, `Persistent=false` | triggers `familymon-webblock.service` | `familymonctl enforce web-block --dry-run` (scans processes, kills nothing) |
-| `familymon-webblock.service` | oneshot, `ConditionPathExists` policy | `familymonctl enforce web-block` | |
+| `familymon-webblock.service` | oneshot, `ConditionPathExists` policy | `familymonctl enforce web-block`; also looks after a manual break | |
 | `familymon-routine.path` | `PathExistsGlob=/var/lib/familymon/requests/*.json`, `WantedBy=multi-user.target` | triggers `familymon-routine.service` | |
 | `familymon-routine.service` | oneshot, `StartLimitIntervalSec=0` | `familymonctl routine apply-requests` | |
+| `familymon-awake.service` | transient (`systemd-run`), only while a manual break is on; no file on disk | `systemd-inhibit --what=sleep:handle-lid-switch --mode=block ... sleep <seconds>` | |
 | `familymon-retention.timer` | `OnCalendar=*-*-* 03:00:00`, `RandomizedDelaySec=1h`, `Persistent=true` | triggers `familymon-retention.service` | `familymonctl retention --dry-run` |
 | `familymon-retention.service` | oneshot, `ConditionPathExists` policy, `Nice=15`, `IOSchedulingClass=idle` | `familymonctl retention` | |
 

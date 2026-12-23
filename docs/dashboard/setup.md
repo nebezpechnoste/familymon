@@ -6,7 +6,7 @@ Then: [stop the browser's certificate warning](certificate.md), and [use the das
 
 ## Recommended setup: home network, port 443, HTTPS
 
-This opens the page to your phone and computer, with the buttons for school time, free time and bedtime.
+This opens the page to your phone and computer, with the buttons for school time, free time, bedtime and a break.
 
 1. Make a password. Letters and digits are enough, and easy to type on a phone:
 

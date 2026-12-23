@@ -158,6 +158,7 @@ sudo familymonctl events --kind routine_start --kind routine_stop --kind web_blo
 
 - `school` and `free`: `enforce web-block --dry-run` says "school time switched on by hand" or "free time switched on by hand", and `change needed: no` once the tick has run. A switch starts a tick at once.
 - `bedtime`: `sudo familymonctl enforce show kid` lacks the cut span in today's allowed hours and shows lockout `lock`. After `routine stop` both are back. After a bedtime that ran out, the lockout returns to the policy's value at the next hourly reconcile, also during the night; a `terminate`, `kill` or `shutdown` lockout waits until the current time is allowed again.
+- `break`: the same. Before the lock today's hours end at its start; from the next minute tick on they begin again at its end. While it lasts, `systemctl is-active familymon-awake.service` says `active` and `systemd-inhibit --list` names `familymon` with `sleep:handle-lid-switch`. Within a minute or so after the end the hours and the lockout are back (a `terminate`, `kill` or `shutdown` lockout waits as above), and the unit is gone. When the break ran into the end of the allowed hours, the laptop stays locked and on until the morning.
 - The kid gets a desktop notice at start and at stop. Confirm through Plasma's notification history, never a screenshot.
 - Dashboard buttons that do nothing: [The laptop did not pick the request up](../dashboard/troubleshoot.md#the-laptop-did-not-pick-the-request-up).
 

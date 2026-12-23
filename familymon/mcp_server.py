@@ -216,8 +216,9 @@ def build_server(*, transport: Any = None) -> MCPServer:
     @server.tool(annotations=READ)
     async def routine_show() -> dict[str, Any]:
         """What applies right now: the routine the parent switched on by hand
-        (`manual`, null when the schedule applies), whether the school block
-        is up and why, and today's manual routines."""
+        (`manual`, null when the schedule applies), the one under a break
+        that still holds after it (`continues`), whether the school block is
+        up and why, and today's manual routines."""
         return await _call(ops.routine_show)
 
     @server.tool(annotations=READ)
@@ -322,10 +323,14 @@ def build_server(*, transport: Any = None) -> MCPServer:
         lesson block goes up: chat, social and game sites in Chrome; other
         browsers and apps matching web_block.forbid_apps are closed, native
         games only if listed there), `free` (no lesson block, even during a lesson;
-        game budget and bedtime still apply) or `bedtime` (the laptop locks
-        after a two-minute notice). Lasts until `until` HH:MM today, else for
-        the rest of the day; replaces a routine already on. Only on the
-        parent's word. Verify with routine_show."""
+        game budget and bedtime still apply), `bedtime` (the laptop locks
+        after a two-minute notice) or `break` (a rest from the screen: locks
+        after the same notice, but the laptop stays awake and reachable, and
+        it opens again by itself). Lasts until `until` HH:MM today, else for
+        the rest of the day, a break for 30 minutes and never past the day's
+        allowed hours. Replaces a routine already on; under a break, school or
+        free time goes on (`continues`). Only on the parent's word. Verify
+        with routine_show."""
         return await _call(
             ops.routine_start, routine, until=until, note=note, source="mcp", **enforce_kw
         )
@@ -333,8 +338,9 @@ def build_server(*, transport: Any = None) -> MCPServer:
     @server.tool(annotations=ENFORCE)
     async def routine_stop() -> dict[str, Any]:
         """End the routine switched on by hand (`stopped` is null when there
-        was none); the schedule applies again at once. Only on the parent's
-        word."""
+        was none); the schedule applies again at once. A break ends alone:
+        school or free time underneath goes on (`continues`). Only on the
+        parent's word."""
         return await _call(ops.routine_stop, source="mcp", **enforce_kw)
 
     @server.tool(annotations=WRITE)

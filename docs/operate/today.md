@@ -2,29 +2,109 @@
 
 One-off changes that end by themselves, at the latest at midnight. The timetable and the normal rules stay as they are. For a lasting change, see [Configure from intent](configure-from-intent.md).
 
-Run the commands on the kid's laptop. From your own computer, log in there first with `ssh parent@kid-laptop` ([set up SSH](install.md#ssh-from-your-computer)). Replace `kid` with the name of the kid's account.
+**With a button**, on the [dashboard](../dashboard/README.md#open-it):
+
+| You want | Press |
+|---|---|
+| To block chat, social media and game sites now, as in a lesson | **School time**: [more](#school-time-free-time-or-bedtime-now) |
+| No lesson block, also during lessons | **Free time**: [more](#school-time-free-time-or-bedtime-now) |
+| A rest from the screen, for half an hour or so | **Break**: [more](#a-break-from-the-screen) |
+| The laptop locked for tonight | **Bedtime**: [more](#an-earlier-bedtime-tonight) |
+| To end any of these | **Back to schedule**, or **End the break** |
+
+**Without a button**, through your agent or with a command:
 
 | You want | Go to |
 |---|---|
 | The laptop to stay open longer | [One more hour tonight](#one-more-hour-tonight) |
 | More minutes for games | [More game time today](#more-game-time-today) |
 | More time although the daily limit is used up | [More total time today](#more-total-time-today) |
-| To block or unblock now, or lock the laptop now | [School time, free time or bedtime now](#school-time-free-time-or-bedtime-now) |
-| The laptop to close earlier | [An earlier bedtime tonight](#an-earlier-bedtime-tonight) |
 | Something else, only for today | [What cannot be changed for one day](#what-cannot-be-changed-for-one-day) |
+
+**Your agent** can do everything on this page: say what you want in your own words. The sections give an example.
+
+**Commands** run on the kid's laptop. From your own computer, log in there first with `ssh parent@kid-laptop` ([set up SSH](install.md#ssh-from-your-computer)). Replace `kid` with the name of the kid's account.
+
+## School time, free time or bedtime now
+
+**On the dashboard:** fill in "until" if it should end at a certain time, then press **School time**, **Free time** or **Bedtime**. [Switch a routine](../dashboard/README.md#switch-a-routine) says what each one does.
+
+**Ask your agent:** "School time until 15:00", or "no lesson block for the rest of the day".
+
+**Command line:**
+
+```bash
+sudo familymonctl routine start school --until 15:00    # block as in a lesson
+sudo familymonctl routine start free                    # no lesson block, also during lessons
+sudo familymonctl routine start bedtime                 # locks after a notice of two to three minutes
+```
+
+- Without an end it lasts until midnight. All three start now; none can be set for later.
+- **School time** closes other browsers and the apps on your list, and unsaved work in them is lost. An installed game that is not on your list keeps running. It needs web blocking to be on (`web_block.enabled`).
+- **Free time** gives no extra time: the game budget, the total time and the bedtime stay.
+- **Bedtime** with an end opens the laptop again at that time, if the normal hours allow it. The end must be in a later clock hour than the start; for less, take [a break](#a-break-from-the-screen).
+- One at a time: a new one replaces the one that is on. Only a break lies on top of school or free time.
+
+**Check:** the box at the top of the dashboard says what is on and whether the block is up. As a command: `sudo familymonctl routine show`.
+
+**Undo:** press **Back to schedule**, or run `sudo familymonctl routine stop`. It does not bring back a routine that was replaced. It also does not end a lesson from the timetable; for that, start free time.
+
+## A break from the screen
+
+**On the dashboard:** press **Break** and confirm. It lasts half an hour, or until the time that you filled in under "until" first.
+
+**Ask your agent:** "Give them a break from the screen until 17:15."
+
+**Command line:**
+
+```bash
+sudo familymonctl routine start break                  # half an hour
+sudo familymonctl routine start break --until 17:15    # or until a time today
+```
+
+- The kid is told at once, and the laptop locks two to three minutes later. The half hour counts from the lock.
+- It opens again by itself. The kid logs in with their password, and everything is as they left it.
+- The laptop does not fall asleep during the break, so you can end the break from the dashboard at any moment. It can still be shut down, and the battery can run out; the break itself holds after a restart.
+- School or free time that you switched on goes on underneath and still holds afterwards. A lesson from the timetable is not moved: its site block stays, and the kid cannot attend it on this laptop while the break lasts.
+- It ends when the laptop closes for the day at the latest. The laptop then stays locked, and stays on that night: timekpr-next keeps the lockout with which a lock began (its code, version 0.5.11), so a `suspend` in the rules does not take effect. Extra hours for today are refused while it is on: end the break first.
+- Starting it again during a break moves the end and gives no second notice.
+
+**Check:** the box at the top of the dashboard says until when, and what goes on after it. As a command: `sudo familymonctl routine show`.
+
+**Undo:** press **End the break**, or run `sudo familymonctl routine stop`.
+
+## An earlier bedtime tonight
+
+You cannot tell familymon in the afternoon to lock at 20:00. You have two ways:
+
+1. **At 20:00, start bedtime.** Press **Bedtime** on the dashboard, tell your agent "bedtime now", or run `sudo familymonctl routine start bedtime`. The laptop locks two to three minutes later and stays locked until midnight; then the normal hours apply. Undo: **Back to schedule**, or `sudo familymonctl routine stop`.
+2. **Set it ahead, and put it back tomorrow.** There is no button for this. Ask your agent, for example "the laptop closes at 20:00 tonight", and ask again tomorrow to put the old hours back: nothing does that by itself. Or do it yourself: change the hours of today's weekday in the rules, as in [Bedtime and allowed hours](configure-from-intent.md#bedtime-and-allowed-hours). Only whole hours are possible. For a Wednesday that ends at 20:00:
+
+   ```yaml
+   allowed_hours:
+     wednesday: {start: 7, end: 19}    # last minute 19:59
+   ```
+
+   Save and apply it as in [Change the rules](configure-from-intent.md#change-the-rules): `policy get`, edit, `policy validate`, `policy set`, then `enforce apply`.
+
+   Put the old value back tomorrow, not tonight: tonight it would open the laptop again. If the day had no line of its own before, delete the line. If you forget, every Wednesday ends at 20:00. Extra hours that you gave for today go before this change, so [take them back](#one-more-hour-tonight) first.
 
 ## One more hour tonight
 
-Give the last minute that is still allowed. If bedtime is normally 21:00, one more hour is:
+There is no button for this.
+
+**Ask your agent:** "One more hour tonight."
+
+**Command line:** give the last minute that is still allowed. If bedtime is normally 21:00, one more hour is:
 
 ```bash
 sudo familymonctl enforce grant kid --until 21:59 --note "movie night"
 ```
 
-It starts now and applies at once. If the laptop has already locked for the night, give the time first and let the kid unlock the screen after that. The [dashboard](../dashboard/README.md) has no button for this.
+It starts now and applies at once. If the laptop has already locked for the night, give the time first and let the kid unlock the screen after that.
 
 - It moves the bedtime only. It adds no game time, and nothing to a limit on the total time per day ([add that too](#more-total-time-today) if it is used up).
-- If you switched bedtime on by hand, end that first with `sudo familymonctl routine stop`. Until then the command is refused.
+- If you switched bedtime or a break on, end that first: **Back to schedule** or **End the break** on the dashboard, or `sudo familymonctl routine stop`. Until then extra hours are refused.
 - If your evening [personal time](configure-from-intent.md#private-evening-time) runs until bedtime, it gets longer too.
 - "pending policy changes NOT applied" in the answer means that your extra time holds, but an older change to the rules is still waiting. See [`enforce grant`](../reference/cli.md#enforce-grant).
 
@@ -34,11 +114,17 @@ It starts now and applies at once. If the laptop has already locked for the nigh
 
 ## More game time today
 
+There is no button for this.
+
+**Ask your agent:** "20 more minutes of games today."
+
+**Command line:**
+
 ```bash
 sudo familymonctl enforce grant kid --playtime 20m --note "finished homework"
 ```
 
-Write the time as `20m`, `1h` or `1h30m`. It counts for games on the laptop and for browser games, if you charge those to the budget. It does not move the bedtime; you can give both in one command, with `--until` and `--playtime`. It only makes sense when [game budgets](configure-from-intent.md#game-time-budgets) are on. The dashboard has no button for this.
+Write the time as `20m`, `1h` or `1h30m`. It counts for games on the laptop and for browser games, if you charge those to the budget. It does not move the bedtime; you can give both in one command, with `--until` and `--playtime`. It only makes sense when [game budgets](configure-from-intent.md#game-time-budgets) are on.
 
 **Check:** the answer is `kid: +1200s game time today` (seconds). After a few seconds, look at the [game time left](../dashboard/README.md#game-time-left).
 
@@ -46,7 +132,11 @@ Write the time as `20m`, `1h` or `1h30m`. It counts for games on the laptop and 
 
 ## More total time today
 
-Only needed if you set a limit on the total time per day (`daily_limits`) and it is used up, or will be:
+Only needed if you set a limit on the total time per day (`daily_limits`) and it is used up, or will be. There is no button for this.
+
+**Ask your agent:** "One more hour of laptop time today, the daily limit is used up."
+
+**Command line:**
 
 ```bash
 sudo familymonctl enforce grant kid --total-time 1h --note "rainy day"
@@ -58,43 +148,6 @@ It adds to today's total and nothing else: the bedtime and the game budget stay.
 
 **Undo:** `enforce revoke` does not take it back. The rest of the day can be ended with [bedtime](#school-time-free-time-or-bedtime-now).
 
-## School time, free time or bedtime now
-
-On the dashboard, press the button: [Switch a routine](../dashboard/README.md#switch-a-routine) also says what each one does. The same as commands:
-
-```bash
-sudo familymonctl routine start school --until 15:00    # block as in a lesson
-sudo familymonctl routine start free                    # no lesson block, also during lessons
-sudo familymonctl routine start bedtime                 # locks after a notice of two to three minutes
-sudo familymonctl routine stop                          # back to the normal schedule
-```
-
-- Without `--until` it lasts until midnight. All three start now; none can be set for later.
-- **School time** closes other browsers and the apps on your list, and unsaved work in them is lost. It needs web blocking to be on (`web_block.enabled`).
-- **Free time** gives no extra time: the game budget, the total time and the bedtime stay.
-- **Bedtime** with an end opens the laptop again at that time, if the normal hours allow it. The end must be in a later clock hour than the start.
-- One at a time: a new one replaces the one that is on.
-
-**Check:** `sudo familymonctl routine show` says what is on by hand and whether the block is up.
-
-**Undo:** `sudo familymonctl routine stop`. It does not bring back a routine that was replaced. It also does not end a lesson from the timetable; for that, start free time.
-
-## An earlier bedtime tonight
-
-You cannot tell familymon in the afternoon to lock at 20:00. You have two ways:
-
-1. **At 20:00, start bedtime.** Press **Bedtime** on the dashboard, or run `sudo familymonctl routine start bedtime`. The laptop locks two to three minutes later and stays locked until midnight; then the normal hours apply. Undo: `sudo familymonctl routine stop`.
-2. **Set it ahead, and put it back tomorrow.** Change the hours of today's weekday in the rules, as in [Bedtime and allowed hours](configure-from-intent.md#bedtime-and-allowed-hours). Only whole hours are possible. For a Wednesday that ends at 20:00:
-
-   ```yaml
-   allowed_hours:
-     wednesday: {start: 7, end: 19}    # last minute 19:59
-   ```
-
-   Save and apply it as in [Change the rules](configure-from-intent.md#change-the-rules): `policy get`, edit, `policy validate`, `policy set`, then `enforce apply`.
-
-   Put the old value back tomorrow, not tonight: tonight it would open the laptop again. If the day had no line of its own before, delete the line. If you forget, every Wednesday ends at 20:00. Extra hours that you gave for today go before this change, so [take them back](#one-more-hour-tonight) first.
-
 ## What cannot be changed for one day
 
 Familymon has no one-day version of these. What you can do instead:
@@ -104,7 +157,7 @@ Familymon has no one-day version of these. What you can do instead:
 | Less **total** time today | Switch [bedtime](#school-time-free-time-or-bedtime-now) on when it is enough. |
 | Less game time today | Lower today's weekday under `games.daily_limits`, and put it back tomorrow. In a school break, if you set `games.break_daily_limits`, lower that instead: it replaces the daily one. |
 | An evening past midnight | Extra hours end at 23:59 at the latest. After midnight, give new ones, for example `--until 00:30`. The laptop locks in between. |
-| Something for tomorrow or another day | Extra time and the three routines work only today. For a day without lessons, enter it as a [one-day break](configure-from-intent.md#school-holidays-and-breaks). |
+| Something for tomorrow or another day | Extra time and the routines work only today. For a day without lessons, enter it as a [one-day break](configure-from-intent.md#school-holidays-and-breaks). |
 | One blocked site open for today | Free time opens all of them. To open a single one, [allow the site](configure-from-intent.md#block-or-allow-a-site) and take it off the list later. |
 
 ## If an agent does this for you

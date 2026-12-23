@@ -1,6 +1,6 @@
 # Use the dashboard
 
-For the parent. The dashboard is a web page served by the kid's laptop. It shows any day, and it can switch school time, free time or bedtime on for **today**. You need no agent and no command line for it.
+For the parent. The dashboard is a web page served by the kid's laptop. It shows any day, and it can switch school time, free time, bedtime or a break on for **today**. You need no agent and no command line for it.
 
 Not set up yet? [Set up the dashboard](setup.md). Something wrong? [Dashboard problems](troubleshoot.md).
 
@@ -20,18 +20,20 @@ The box near the top says what applies now: "On schedule.", or what you switched
 | **School time** | The school block goes up, as in a lesson. Chrome cannot open chat, social and game sites, and open tabs on them change to a "blocked" page. Other browsers (unless your rules allow them) and the apps on your list for lessons are closed; unsaved work in them is lost. | Allowed hours and game budget. A game that is not on your list keeps running. |
 | **Free time** | No school block, also during lessons. Lessons do not count: no warnings, no conflicts. | Game budget, daily limit and the normal bedtime. It gives no extra time. |
 | **Bedtime** | Asks you to confirm, tells the kid, and locks the laptop two to three minutes later. | The laptop stays on, so you can undo it. |
-| **Back to schedule** | Ends what you switched on. | Lessons and bedtime from the normal schedule. |
+| **Break** | A rest from the screen. Asks you to confirm, tells the kid, and locks the laptop two to three minutes later, for 30 minutes or until the time you gave. Then the laptop opens again by itself. | School time or free time that you switched on goes on underneath. The laptop stays awake, so you can end the break at any moment. |
+| **Back to schedule** | Ends what you switched on. During a break the button is called **End the break** and ends only the break. | Lessons and bedtime from the normal schedule. |
 
-1. To end at a certain time, fill in "until" first. It must be later today. Empty means the rest of the day.
+1. To end at a certain time, fill in "until" first. It must be later today. Empty means the rest of the day, for a break 30 minutes.
 2. Press the button. The page says "Switched. The block follows within a few seconds." and reloads once.
-3. To undo it, press **Back to schedule**.
+3. To undo it, press **Back to schedule** (**End the break** during a break).
 
 Good to know:
 
 - The kid gets a notification that the parent switched it on, and another when you end it.
-- Only one routine is on at a time. Another button replaces it, and "Back to schedule" does not bring the replaced one back. The same button with another time moves the end.
+- Only one routine is on at a time. Another button replaces it, and "Back to schedule" does not bring the replaced one back. The same button with another time moves the end. Only a break is different: it lies on top of school time or free time, which goes on when the break is over.
+- A break never lasts longer than the laptop is allowed today: it ends at the normal bedtime at the latest, and the laptop then stays locked. It also stays on that night, even if your rules say it should sleep at bedtime. **Break** pressed again during a break gives 30 minutes from now, or until the time you fill in. The time of the break does not count as laptop time.
 - Everything ends by itself, at the time you gave or at midnight. The timetable and the rules are never changed.
-- The end of a bedtime must be in a later clock hour than its start: not 19:10 to 19:50, but 19:10 to 20:00 works. Once it has begun, you can move the end to any later time. After it, the laptop opens again if the normal hours allow it. In the last minutes before midnight bedtime is refused.
+- The end of a bedtime must be in a later clock hour than its start: not 19:10 to 19:50, but 19:10 to 20:00 works. For less than that, take a break. Once bedtime has begun, you can move the end to any later time. After it, the laptop opens again if the normal hours allow it. In the last minutes before midnight bedtime is refused.
 - School time works only when blocking during lessons is on in the rules (`web_block.enabled: true`). Otherwise the page says "Not switched: web_block is off …": [switch it on](../operate/configure-from-intent.md#block-chat-social-media-and-games-during-lessons).
 - On school-break days, sites you left open for breaks stay open during school time.
 

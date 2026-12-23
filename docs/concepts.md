@@ -142,7 +142,7 @@ Caveat: `schedule refresh` keeps only `school` blocks from the existing file and
 
 ### 5.1 Manual routines: the parent's override for today
 
-The schedule and the policy say what applies when. A manual routine says something else applies now: `school`, `free` or `bedtime`, started with `familymonctl routine start`, the MCP tool `routine_start` or a button on the dashboard. What each one does is in [Switch a routine](dashboard/README.md#switch-a-routine).
+The schedule and the policy say what applies when. A manual routine says something else applies now: `school`, `free`, `bedtime` or `break`, started with `familymonctl routine start`, the MCP tool `routine_start` or a button on the dashboard. What each one does is in [Switch a routine](dashboard/README.md#switch-a-routine).
 
 Precedence:
 
@@ -150,8 +150,9 @@ Precedence:
 - `school` raises the lesson block. A timetable lesson that is on keeps its own name and end; otherwise the block is called "School time". Nothing seen during it is warned about or flagged as a conflict unless a timetable lesson is on as well.
 - Lessons that `free` covers do not count: no block, no lead window, no morning rule, no start notice, no live warning, no conflict.
 - `bedtime` cuts today's allowed hours. It is applied after grants: it cuts a grant's hours too, and no new grant of hours is accepted while it holds. It never widens anything. Its lockout is `lock` whatever the policy says, because a suspended laptop could not be told to stop.
+- `break` cuts today's allowed hours in the same way, for 30 minutes unless an end is given, and never past the end of the hours that the policy and the grants allow. It keeps the laptop awake while it lasts (an inhibitor for sleep and the lid, held by root in the transient unit `familymon-awake.service`). A break inside one clock hour needs two steps, because timekpr holds one minute range per hour: until the lock today's hours end at its start, and from then on they begin again at its end. The every-minute `enforce web-block` tick makes the second step and puts the hours and the lockout back after the break, also when the laptop was off at its end. If the allowed hours shrink while it runs, the tick shortens it.
 - `school` and `free` change nothing in timekpr.
-- Only one routine is on at a time. A new one replaces it. Bedtime replaces school time, so the block comes down during the bedtime notice unless a lesson is on.
+- Only one routine is on at a time, and a new one replaces it. The exception is `break`: it lies on top of `school` or `free`, which keeps deciding the lesson block and still holds when the break is over. Any other routine replaces the break and what is under it. Bedtime replaces school time, so the block comes down during the bedtime notice unless a lesson is on.
 
 A routine ends at the given time, else at midnight, when the parent stops it, or when another replaces it. Then the schedule applies again by itself. Nothing in `policy.yaml` or `schedule.yaml` changes. Past periods stay on record (`routines.json`), so a lesson the parent lifted does not show as a conflict later. The kid gets a desktop notice, saying the parent switched it on, when a routine starts, and another when it is stopped by hand.
 
@@ -281,7 +282,7 @@ All state is in one root-owned directory, `/var/lib/familymon`, which the kid ca
 | Hybrid / multi-label | The planned upgrade to the single-category rule. |
 | Lesson | A `school` block in progress now. |
 | Lockout type | What timekpr does at limit: `lock`, `suspend`, `suspendwake`, `terminate`, `kill`, `shutdown`. |
-| Manual routine | School time, free time or bedtime switched on by hand, over the schedule, until a time today or midnight. |
+| Manual routine | School time, free time, bedtime or a break switched on by hand, over the schedule, until a time today or midnight. |
 | Messaging redaction | Blacking out messaging windows in a screenshot, or dropping the screenshot. |
 | PlayTime | timekpr's per-process-mask game time budget. |
 | Present categories | All distinct categories among visible windows, winner first. |

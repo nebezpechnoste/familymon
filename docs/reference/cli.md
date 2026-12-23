@@ -126,7 +126,7 @@ familymonctl [-v]
 | `health` | 4 | DB integrity not `ok` (stderr message) |
 | `enforce apply` | 3 | refused: would cut off an active session, no `--force` |
 | `enforce grant` | 3 | refused: would cut off an active session; the grant is not stored |
-| `routine start` | 3 | bedtime refused: the current minute would be excluded while a session is active; nothing switched |
+| `routine start` | 3 | bedtime or break refused: the current minute would be excluded while a session is active; nothing switched |
 | `policy validate` | 1 | the document is invalid (one `! <error>` line per failing section on stderr; with `--json` the result on stdout) |
 | `policy set`, `config set` | 1 | rejected by validation; nothing written |
 | `mcp` | 0 | the client closed stdin (the server runs until then) |
@@ -636,7 +636,7 @@ familymonctl enforce grant [--until HH:MM] [--from HH:MM] [--playtime DURATION] 
 
 - Root: effectively yes (writes `grants.json` and the DB, and calls timekpr). Class: TOUCHES-PROCESSES and WRITES-STATE. No dry-run and no `--force`.
 - At least one of `--until`, `--playtime` or `--total-time` is required, otherwise ClickException. They may be combined; durations are checked before anything is applied, then `--until` is processed first.
-- While a bedtime switched on by hand is on or about to start, `--until` is refused (`bedtime was switched on by hand; stop that first (routine stop)`, exit 1). `--playtime` and `--total-time` alone are not affected.
+- While a bedtime or a break switched on by hand is on or about to start, `--until` is refused (for example `bedtime was switched on by hand; stop that first (routine stop)`, exit 1). `--playtime` and `--total-time` alone are not affected.
 - Durations: `2h30m`, `45m`, `90s`, or an integer or digits (seconds). An invalid duration is an error, exit 1. `--until` and `--from` must be `HH:MM` (`until must be HH:MM (00:00-23:59), got ...`).
 - `--until` path: stores the grant, recomputes the desired state (policy plus grants) and runs the live-session guard that `enforce apply` runs, because applying the grant would also apply any policy change still pending on disk. If the whole plan is safe, it applies the timekpr changes and writes a `grant_hours` event. If the whole plan would cut the active session, only today's widened `allowed_hours[<today>]` change is applied and the rest is deferred. If the policy is missing or unusable, it errors. On any failure it removes only the grant it was adding; earlier grants of the day stay. Output: `<user>: allowed until END today (START-END); N timekpr change(s) applied`, plus, when something was deferred, `pending policy changes NOT applied (would cut the active session): <settings> — enforce plan, then enforce apply`.
 - Refusal, exit 3: when even today's window would not cover the current time (for example `--from` later today while a pending policy change excludes now), nothing is stored. The CLI prints the reasons and a hint to apply the pending policy first (`enforce plan`, then `enforce apply`) or wait for logout. The MCP error text starts `refusing to apply the grant — it would cut off an active session:`.
@@ -725,6 +725,7 @@ familymonctl enforce web-block [--dry-run] [--schedule FILE]
 - No schedule file and web-block enabled: prints a warning that nothing will be blocked until one is imported.
 - While `web_block.enabled` is true the file always holds the base keys `DnsOverHttpsMode: "off"`, `EncryptedClientHelloEnabled: false`, `DeveloperToolsAvailability: 0`, plus `ExtensionInstallForcelist` and a `3rdparty` entry for the extension (from [`extension build`](#extension-build)) when the build ships one. `web_block.block_private` is `lessons` (default), `always` or `off`; when private windows are blocked (`always`, or `lessons` during a lesson) the keys `IncognitoModeAvailability: 1` and `BrowserGuestModeEnabled: false` are added. During a lesson the document also gets `URLBlocklist` and, if there are allowed domains, `URLAllowlist`. Default blocked categories: `messaging`, `social`, `games`. Never blocked: `meet.google.com`, `teams.microsoft.com`, `zoom.us`.
 - Dry-run output: the plan description, a school-break line if any, and when a document exists the extension, private-window setting, policy file path (exists or absent), block set, the desired JSON and `change needed: yes|no`; then, when enabled, `forbidden apps running now (closed only during a lesson): ...`.
+- A real run without `--schedule` first looks after a manual [`break`](#routine-start): it gives timekpr the hours after the break once it has begun, keeps the laptop awake, and after the end puts the hours and the lockout back. A `terminate`, `kill` or `shutdown` lockout waits until the current time is allowed again. It prints `break: <setting>: <old> -> <new>` for each change. An error there is printed and does not stop the web block. This part does not need `web_block.enabled`.
 - Real output: `converged: ...`, `updated: ...`, or `closed during <subject>: names (N process(es))`.
 - Safety: this can kill the kid's browser mid-lesson. Chrome's URLBlocklist only applies on navigation; already-open tabs are sent to a "blocked" page by the extension. Chrome started with `--disable-extensions` runs without it, so the sweep closes it. Dry-run still scans processes (read-only).
 - Verify: `--dry-run`, then check the policy file. Undo: set `web_block.enabled: false` in `policy.yaml`; the next real run as root deletes `/etc/opt/chrome/policies/managed/familymon.json` entirely (base keys included) and records a `web_block` event. Disabled mode also skips the process sweep.
@@ -737,9 +738,9 @@ sudo familymonctl enforce web-block --dry-run
 
 ## routine
 
-Switch a routine on by hand, over the schedule: `school` puts the lesson block up (needs `web_block.enabled: true`), `free` keeps it down, `bedtime` locks the session after a notice of two to three minutes. What each one does: [Switch a routine](../dashboard/README.md#switch-a-routine). What it overrides: [concepts, manual routines](../concepts.md#51-manual-routines-the-parents-override-for-today).
+Switch a routine on by hand, over the schedule: `school` puts the lesson block up (needs `web_block.enabled: true`), `free` keeps it down, `bedtime` locks the session after a notice of two to three minutes, `break` does the same for a while and keeps the laptop awake. What each one does: [Switch a routine](../dashboard/README.md#switch-a-routine). What it overrides: [concepts, manual routines](../concepts.md#51-manual-routines-the-parents-override-for-today).
 
-One routine at a time: a new one replaces the one that is on. It ends at `--until` (today, exclusive), else at midnight, or at `routine stop`.
+One routine at a time: a new one replaces the one that is on, except that a `break` lies on top of `school` or `free`. It ends at `--until` (today, exclusive), else at midnight (a break after 30 minutes), or at `routine stop`.
 
 ### routine show
 
@@ -748,31 +749,34 @@ familymonctl routine show [--json]
 ```
 
 - Prints what is on by hand (or that the schedule applies), the web-block decision for this moment, and today's manual routines with their source (`cli`, `mcp`, `dashboard`).
-- `--json` keys: `now`, `manual` (`routine`, `label`, `start`, `end`, `until`, `source`, `note`, or null; `until` is null for the rest of the day), `school_block` (bool), `web_block` (the same sentence as the `web-block` dry run, null without `policy.yaml`), `today` (list of periods).
+- `--json` keys: `now`, `manual` (`routine`, `label`, `start`, `end`, `until`, `source`, `note`, or null; `until` is null for the rest of the day), `continues` (the routine under a break that still holds after it, or null), `school_block` (bool), `web_block` (the same sentence as the `web-block` dry run, null without `policy.yaml`), `today` (list of periods).
 - `school_block` is computed from the policy, schedule and clock. It does not say that Chrome already has the file; for that see `enforce web-block --dry-run`.
 
 ### routine start
 
 ```
-familymonctl routine start {school|free|bedtime} [--until HH:MM] [--note TEXT]
+familymonctl routine start {school|free|bedtime|break} [--until HH:MM] [--note TEXT]
 ```
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `--until` | `HH:MM` | end of the day | End, today, exclusive. Must be later than the start. |
+| `--until` | `HH:MM` | end of the day; a break: 30 minutes after the lock | End, today, exclusive. Must be later than the start. |
 | `--note` | text | empty | Kept with the routine. |
 
 - Needs `policy.yaml` with a `user`. Writes `routines.json` and a `routine_start` event, starts a web-block tick at once, and sends the kid a desktop notice.
-- `bedtime` also writes today's allowed hours and the lockout to timekpr, and nothing else. Other pending policy changes stay pending.
-- `bedtime` is refused when the day ends before the notice does, and when `--until` falls in the same clock hour as the start of a bedtime that has not begun (timekpr holds one minute range per hour).
+- `bedtime` and `break` also write today's allowed hours and the lockout to timekpr, and nothing else. Other pending policy changes stay pending.
+- Both are refused when the day ends before the notice does, and `bedtime` also when `--until` falls in the same clock hour as the start of a bedtime that has not begun (timekpr holds one minute range per hour).
 - Starting `bedtime` while a bedtime is on only changes its end. There is no second notice. Once it has begun, any later time than now is accepted, the same clock hour as the start included.
-- When timekpr does not take a bedtime, nothing is recorded (the same for `routine stop` ending one).
-- Safety: `school` closes other browsers and `forbid_apps` matches at the next tick. `bedtime` locks the session. Parent decides.
+- `break` ends with today's allowed hours (policy and grants) at the latest, whatever `--until` says. When they shrink while it runs, it ends earlier. It is refused when they end before the lock, and while a manual `bedtime` is on. Started again during a break it moves the end, without `--until` to 30 minutes from now.
+- `break` starts the transient unit `familymon-awake.service`, which holds off sleep, also by the lid, until the end. If that fails, the break still holds and the journal says that the laptop may fall asleep.
+- When timekpr does not take a bedtime or a break, nothing is recorded (the same for `routine stop` ending one).
+- Safety: `school` closes other browsers and `forbid_apps` matches at the next tick. `bedtime` and `break` lock the session. Parent decides.
 
 ```bash
 sudo familymonctl routine start school --until 15:00
 sudo familymonctl routine start free
 sudo familymonctl routine start bedtime
+sudo familymonctl routine start break
 sudo familymonctl routine show
 ```
 
@@ -782,8 +786,8 @@ sudo familymonctl routine show
 familymonctl routine stop
 ```
 
-- Ends the routine that is on; the schedule applies again. With nothing on it prints `nothing was switched on by hand`, exit 0. It does not stop a lesson from the timetable or a bedtime from `allowed_hours`; use `start free` or a grant for those.
-- Ending a bedtime puts today's allowed hours and the lockout back. If that would cut the active session (stopped during the notice while the policy itself excludes the current time), timekpr is left alone and the hourly reconciler converges.
+- Ends the routine that is on; the schedule applies again. During a break it ends the break only, and school or free time underneath goes on (`stopped Break; Free time goes on`). With nothing on it prints `nothing was switched on by hand`, exit 0. It does not stop a lesson from the timetable or a bedtime from `allowed_hours`; use `start free` or a grant for those.
+- Ending a bedtime or a break puts today's allowed hours and the lockout back. If that would cut the active session (stopped during the notice while the policy itself excludes the current time), timekpr is left alone and the hourly reconciler converges.
 - Writes a `routine_stop` event.
 
 ---
