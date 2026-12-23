@@ -1,19 +1,19 @@
 # Troubleshoot
 
-Read this when something looks wrong on a running familymon install: stale behaviour after an upgrade, captures labelled `unknown`, missing notifications, PlayTime not counting, a grant that vanished, the kid logged out unexpectedly, a blocked site still open, a stale/DOWN heartbeat, or `capture_failed` / `capture_tamper` events. Each entry is symptom, diagnosis (read-only commands first), fix. For routine checks see [verify-and-health.md](verify-and-health.md). For command flags see [../reference/cli.md](../reference/cli.md). For paths and units see [../reference/files-and-units.md](../reference/files-and-units.md). For concepts see [../concepts.md](../concepts.md).
+For the agent, when something is wrong on a running install. Each entry gives the symptom, read-only checks first, then the fix. All pages: [docs index](../README.md). Routine checks: [verify-and-health.md](verify-and-health.md).
 
-## Ground rules
-
-- **Safety: never take a raw screenshot of the kid's session for diagnostics.** It bypasses messaging-window redaction. Verify notifications through the desktop's notification history, D-Bus state, or familymon's own redacting capture.
-- **Parent decides policy.** Establish facts first. Separate a BUG (code did not do what the rule says) from a POLICY question (the rule itself). Fix bugs. Present policy trade-offs to the parent with examples. Never change classification or enforcement policy on one ambiguous data point.
-- Diagnose with read-only commands first. `familymonctl health` and `conflicts` open the DB read-write, and opening can trigger self-recovery (see [DB was auto-recovered](#db-was-auto-recovered)), so they are not strictly side-effect free. `familymonctl events` is read-only.
-- Everything runs as root and uses one state dir, `/var/lib/familymon`, including the capture DB `/var/lib/familymon/captures.db`. Run every familymonctl command with `sudo`. A non-root run resolves a separate dev state dir (`~/.local/state/familymon`) and tells you nothing about production. Every unit is a system unit: use `systemctl`, `journalctl -u`, never `--user`.
-- Tests and dev runs must never touch real processes or real user state. Reproduce destructive paths only against processes you spawned.
+The [rules that are never optional](../../AGENTS.md#rules-that-are-never-optional) apply to every fix here. Run every `familymonctl` command with `sudo`: without it the command reads a separate dev directory and tells you nothing about the kid's laptop ([why](../reference/files-and-units.md#1-state-directory-resolution)).
 
 ## Quick triage
 
 | Symptom | Go to |
 |---|---|
+| The kid was locked or logged out | [The kid was locked or logged out](#the-kid-was-locked-or-logged-out) |
+| `enforce apply` exited 3 | [Kid kicked off by an hours change](#kid-kicked-off-by-an-hours-change) |
+| A game is not drawing down game time | [Game time is not counted](#game-time-is-not-counted) |
+| `timekpra --getuserinfo` shows enabled flags as False | [Booleans misreported by timekpra](#booleans-misreported-by-timekpra) |
+| An extension of allowed hours disappeared | [Grant reverted](#grant-reverted) |
+| Bedtime and a grant do not go together | [Bedtime and grants](#bedtime-and-grants) |
 | Behaviour looks like old code after an upgrade | [Stale code after upgrade](#stale-code-after-upgrade) |
 | Heartbeat `stale` / `dead` / `never`, dashboard says "Capture stale" or "Capture DOWN" | [Heartbeat stale or DOWN](#heartbeat-stale-or-down) |
 | Dashboard says "Capture DOWN while the session is active" | [Capture DOWN while the session is active](#capture-down-while-the-session-is-active) |
@@ -23,20 +23,52 @@ Read this when something looks wrong on a running familymon install: stale behav
 | Timers listed but never fire after late login | [Timers not armed](#timers-not-armed) |
 | `health` prints "DB was auto-recovered" or exits 4 | [DB was auto-recovered](#db-was-auto-recovered) |
 | Familymon notifications do not pop up | [Notifications not popping up](#notifications-not-popping-up) |
-| A game is not drawing down PlayTime | [PlayTime not counting a game](#playtime-not-counting-a-game) |
-| `timekpra --getuserinfo` shows enabled flags as False | [Booleans misreported by timekpra](#booleans-misreported-by-timekpra) |
-| An extension of allowed hours disappeared | [Grant reverted](#grant-reverted) |
-| `enforce apply` exited 3, or the kid was logged out | [Kicked off by an hours change](#kid-kicked-off-by-an-hours-change) |
 | A blocked site is still open in a tab | [Blocked site still open in a tab](#blocked-site-still-open-in-a-tab) |
 | Chrome is running but the extension is not | [Chrome without the extension](#chrome-without-the-extension) |
 | The kid used another browser in a lesson | [Another browser used in a lesson](#another-browser-used-in-a-lesson) |
-| Dashboard does not load | [Dashboard unreachable](#dashboard-unreachable) |
-| Dashboard says "The laptop did not pick the request up" or "The laptop is still working on it." | [Routine button not picked up](#routine-button-not-picked-up) |
-| The dashboard shows no routine buttons | [Routine button refused or 429](#routine-button-refused-or-429) |
-| A routine button is refused, or the dashboard answers 429 | [Routine button refused or 429](#routine-button-refused-or-429) |
-| Bedtime and a grant do not go together | [Bedtime and grants](#bedtime-and-grants) |
 | A lesson is not blocked, or the block stays up outside lessons | `sudo familymonctl routine show`: a routine may be on by hand |
+| The dashboard page does not open | [The page does not open](../dashboard/troubleshoot.md#the-page-does-not-open) |
+| The browser warns that the connection is not private | [The browser says the connection is not private](../dashboard/troubleshoot.md#the-browser-says-the-connection-is-not-private) |
+| The dashboard refuses the password | [The password is refused](../dashboard/troubleshoot.md#the-password-is-refused) |
+| The dashboard answers 429 | [Too many wrong passwords](../dashboard/troubleshoot.md#too-many-wrong-passwords) |
+| The dashboard shows no routine buttons | [There are no buttons](../dashboard/troubleshoot.md#there-are-no-buttons) |
+| "The laptop did not pick the request up" or "The laptop is still working on it." | [The laptop did not pick the request up](../dashboard/troubleshoot.md#the-laptop-did-not-pick-the-request-up) |
+| The dashboard shows an old state | [The page shows an old state](../dashboard/troubleshoot.md#the-page-shows-an-old-state) |
 | The agent's MCP server will not start, or the `mcp__familymon__*` tools are missing | [MCP server does not start / tools missing](#mcp-server-does-not-start--tools-missing) |
+
+## The kid was locked or logged out
+
+Parent: the usual causes are bedtime (the normal hours, or switched on by hand: the dashboard then says so under [the notes on the day](../dashboard/README.md#read-the-day)), used-up daily time, or extra time that ran out. Ask your agent "why was the laptop locked at HH:MM?", or follow the steps below.
+
+**What happened to the programs** depends on the lockout type (`sudo familymonctl enforce show kid`, line `lockout:`). `lock`, `suspend` and `suspendwake` leave programs running. `terminate`, `kill` and `shutdown` end them, and unsaved work is lost. A bedtime switched on by hand always uses `lock`.
+
+**Not a lockout:** used-up game time closes games, not the session (timekpr-next behaviour). A lesson block closes other browsers and listed apps, not the session.
+
+**Diagnose (read-only).**
+
+```bash
+sudo familymonctl routine show                 # bedtime switched on by hand, now or earlier today
+sudo familymonctl enforce show kid             # lockout type; today's allowed hours and limit=
+sudo familymonctl events --kind routine_start --kind routine_stop --kind grant_hours \
+  --kind policy_changed --kind policy_applied  # add --day YYYY-MM-DD for an earlier day
+sudo familymonctl events --kind heartbeat      # the minute the session went from active to locked or none
+sudo timekpra --getuserinfo kid                # timekpr's own count of time spent and left
+```
+
+`enforce show` shows the settings as they are now, not as they were at the time. Compare the time of the lockout with the events.
+
+| Cause | How to tell | What to do |
+|---|---|---|
+| Allowed hours are over | The time is outside today's hours in `enforce show` (`07:00-21:59` allows up to 21:59). A `policy_applied` event shortly before means they were just changed: without `--force` the current minute stays allowed, but the end can move closer | A one-off: `enforce grant kid --until HH:MM`. A rule change: edit `policy.yaml`, then plan and apply |
+| Daily time is used up | Today's `limit=` is not `unlimited`, the hour is inside the allowed hours, and timekpr shows no time left. familymon writes no event for this | **A grant cannot add daily time**: `--until` widens hours only, `--playtime` game time only. The parent can raise `daily_limits` for that weekday (plan, apply) and set it back afterwards |
+| Bedtime switched on by hand | `routine show` says `by hand: Bedtime ...`, or lists it under today. The `routine_start` event has `source` `dashboard`, `cli` or `mcp` | It is the parent's decision. On their word: `sudo familymonctl routine stop` |
+| A grant ended | A `grant_hours` event whose `end` is just before the lockout. `enforce grants` no longer lists it | A new grant, on the parent's word |
+| A change applied with `--force` | A `policy_applied` event with `"forced": true` at that time (`--force`, or MCP `force=true`). `policy_changed` shows which keys changed | Restore the values, then plan and apply ([undo](verify-and-health.md#8-undo-reference)) |
+| None of these | Inside the allowed hours, time left, no routine, no events | Probably not familymon: the desktop's own idle lock, sleep or lid, a log-out or restart. timekpr writes its own log (`/var/log/timekpr.log`, timekpr's file, not named in familymon's code) |
+
+Suspend and lock lockouts are enforced only while the session is active (timekpr-next behaviour, observed with 0.5.10): a locked session is never suspended. To grant more time late at night, wake the screen without unlocking, grant, then unlock.
+
+To give one more hour: [today.md](today.md#one-more-hour-tonight).
 
 ## Stale code after upgrade
 
@@ -47,9 +79,9 @@ Read this when something looks wrong on a running familymon install: stale behav
 ```bash
 systemctl show familymon-capture.service -p ActiveEnterTimestamp
 systemctl show familymon-dashboard.service -p ActiveEnterTimestamp
-# package install time
+# installed version and install time
 dpkg-query -W -f='${Version}\n' familymon
-ls -l --time=birth /opt/familymon/venv 2>/dev/null || ls -ld /opt/familymon/venv
+grep familymon /var/log/dpkg.log | tail -5
 ```
 
 If `ActiveEnterTimestamp` is older than the install, the unit runs old code.
@@ -71,14 +103,7 @@ sudo systemctl restart familymon-dashboard.service
 
 **Symptom.** `sudo familymonctl heartbeat-once` exits non-zero, `familymon-heartbeat.service` shows failed, or the dashboard banner says "Capture stale" or "Capture DOWN".
 
-| Status | Meaning | Exit code | Banner |
-|---|---|---|---|
-| `ok` | newest capture under 180 s old | 0 | "Capture: OK" |
-| `idle` | the kid has no graphical session and nothing fresh | 0 | "Not logged in" |
-| `stale` | 180 s to under 600 s | 1 | "Capture stale" |
-| `dead` | 600 s or more | 2 | "Capture DOWN" (with "while the session is active" etc. when the session is known) |
-| `never` | no captures at all | 3 | "No captures yet" |
-| `watcher_down` (dashboard only) | newest heartbeat event older than 5 min | n/a | "Heartbeat watcher not running" |
+What each status, exit code and banner means: [Heartbeat](verify-and-health.md#3-heartbeat).
 
 **Diagnose (read-only).**
 
@@ -95,7 +120,7 @@ Check these in order:
 1. Is the kid logged in at all? `idle` / "Not logged in" is normal overnight: no session, nothing to capture. The supervisor skips the tick and records nothing. (`loginctl list-sessions`.)
 2. Is the capture service active? `systemctl status familymon-capture.service`. If it shows "inactive (dead)" with a failed condition, `/var/lib/familymon/policy.yaml` does not exist: create it and `sudo systemctl restart familymon-capture.service`.
 3. Is the kid's graphical session active and unlocked? Locked or inactive sessions still record window metadata but skip screenshots (`session_locked` / `session_inactive`), so captures continue.
-4. Did the laptop sleep? `health` warns "`>5 min gap exists in the last 24h` (crash, or laptop sleep)".
+4. Did the laptop sleep? `health` then warns that a gap over 5 minutes exists in the last 24h.
 5. Is capture failing every tick while the session is open? See [capture_failed and capture_tamper events](#capture_failed-and-capture_tamper-events).
 
 **Fix.** Start or restart the capture service. If it restarts and fails, read the journal. The unit has `Restart=always`, `RestartSec=10`.
@@ -170,7 +195,7 @@ If the machine was just off or asleep, wait a few minutes. If `list-timers` show
 
 ## Captures shown as unknown
 
-**Symptom.** Timeline rows, `health` category counts, or conflicts show `unknown`. `health` may show a low `classified` percentage.
+**Symptom.** Timeline rows or `health` category counts show `unknown`, or `health` shows a low `classified` percentage. Conflicts never show `unknown`.
 
 **Diagnose (read-only).** Distinguish three cases.
 
@@ -209,9 +234,9 @@ If the machine was just off or asleep, wait a few minutes. If `list-timers` show
 
 **Symptom.** A timer exists but never fires. Captures stay unclassified, no heartbeat events appear, no notifications.
 
-**Background.** Two different causes look the same.
+Two causes look the same, and the checks tell them apart:
 
-1. **A boot-relative timer missed its point.** Releases before 2026-10-21 defined the heartbeat, classify and enforce timers with `OnBootSec=`. A boot that waits at the disk-passphrase prompt starts the timers minutes after "boot"; a passed `OnBootSec` point does not fire on systemd 259, and with the service never run `OnUnitActiveSec=` has nothing to count from. The timer then sits `active` with an empty NEXT and a LAST from the previous boot, while capture keeps running (seen on 2026-10-21: 329 captures, no classification, no heartbeat, for a day). Current releases use `OnActiveSec=`, counted from the timer's own start.
+1. **The timer never armed after boot.** It is `active` with an empty NEXT and a LAST from before the last boot, and its file uses `OnBootSec=`.
 2. **Disabled or skipped.** The timer was disabled or removed by hand, or its service is skipped by a `ConditionPathExists` (no `/var/lib/familymon/policy.yaml`).
 
 **Diagnose (read-only).**
@@ -219,7 +244,7 @@ If the machine was just off or asleep, wait a few minutes. If `list-timers` show
 ```bash
 systemctl list-timers --all 'familymon-*'     # NEXT column must not be empty
 systemctl show familymon-heartbeat.timer -p ActiveEnterTimestamp,LastTriggerUSec,NextElapseUSecMonotonic
-systemctl cat familymon-classify.timer        # OnBootSec= means an old release; check for drop-ins
+systemctl cat familymon-classify.timer        # OnBootSec= means an outdated unit file; check for drop-ins
 ```
 
 **Fix.** Case 1: run the services once; each timer counts from that run. This reads and writes the database only and never touches the kid's session, so it is safe during a lesson or a call.
@@ -229,7 +254,9 @@ sudo systemctl start familymon-classify.service familymon-heartbeat.service
 systemctl list-timers familymon-classify.timer familymon-heartbeat.timer   # NEXT now set
 ```
 
-Then upgrade to a release with `OnActiveSec=` timers so it does not recur at the next boot. Case 2:
+Then upgrade familymon so it does not recur at the next boot: the current timers use `OnActiveSec=`, counted from the timer's own start. A passed `OnBootSec=` point never fires when boot waited at the disk-passphrase prompt, and capture keeps running meanwhile.
+
+Case 2:
 
 ```bash
 sudo systemctl daemon-reload
@@ -243,7 +270,7 @@ The package enables these on every install and upgrade, so a disabled timer mean
 
 **Symptom.** `familymonctl health` prints `! DB was auto-recovered: ...`, or exits 4 with "DB INTEGRITY: ... (automatic recovery failed)".
 
-**How it works.** Every DB open (capture, classify, heartbeat, health, dashboard) runs `PRAGMA quick_check(5)` first. A "locked" or "busy" result counts as ok. On damage familymon:
+**How it works.** Every read-write DB open (capture, classify, heartbeat, `health`, `conflicts`) runs `PRAGMA quick_check(5)` first. The dashboard and `events` open the DB read-only and check and repair nothing. A "locked" or "busy" result counts as ok. On damage familymon:
 
 1. Renames the file to `captures.db.corrupt-<YYYYmmdd-HHMMSS>`, together with its `-journal`, `-wal` and `-shm` siblings. The damaged file is never deleted.
 2. Tries, in order: `sqlite3 <damaged> .recover` piped into a fresh DB (needs the `sqlite3` binary), Python `iterdump` (best effort, stops at the first unreadable page), then a fresh empty DB.
@@ -290,11 +317,11 @@ Exit codes from `health`: 2 is a privacy violation (checked first), 4 is integri
 3. Does the schedule exist? `notify-tick` exits silently if there is no schedule file. `sudo familymonctl schedule show` prints it (read-only).
 4. Is the block flagged `notify`? Only `notify: true` blocks get start notifications. Each fires at most once per day (`notified.json`). Live warnings fire only during a `school` block, once per cooldown (default 5 minutes) per lesson and category (`warned.json`).
 5. Is Plasma configured to show popups only for apps with a desktop entry, or is Do Not Disturb on? Did the kid turn familymon's notifications off in Plasma settings? Notifications are advisory and the kid can mute them; monitoring and enforcement are unaffected. Check the Plasma notification history rather than taking a screenshot of the session.
-6. All notices (block start, warnings, lesson close) are delivered with `runuser` on the user's bus at `/run/user/<uid>/bus`. If the bus is missing the notice is not delivered. A block-start notice or warning is marked done (`notified.json`, `warned.json`) only when it was delivered, so it is retried on the next tick.
+6. All notices (block start, warnings, lesson close) are delivered with `runuser` on the user's bus at `/run/user/<uid>/bus`. If the bus is missing the notice is not delivered. A block-start notice or warning is marked done (`notified.json`, `warned.json`) only when it was delivered. A missed block-start notice is retried only within two minutes of the block's start; after that it is never shown.
 
 **Fix.**
 
-- Send a sample into the kid's session (warn them first), as root:
+- Send a sample into the kid's session (warn them first), as root. Check the result in the notification history, never with a screenshot:
 
   ```bash
   sudo familymonctl schedule notify-tick --test
@@ -304,23 +331,31 @@ Exit codes from `health`: 2 is a privacy violation (checked first), 4 is integri
 - If the sample appears but scheduled ones do not, the cause is schedule or watermark state, not delivery. Watermarks reset daily.
 - If the sample does not appear, reinstall the package (restores the `.desktop` file), then check Plasma notification settings.
 
-**Safety.** Do not screenshot the session to verify.
+<a id="playtime-not-counting-a-game"></a>
 
-## PlayTime not counting a game
+## Game time is not counted
 
 **Symptom.** The kid plays a game and PlayTime left does not decrease, or per-user PlayTime settings seem ignored.
 
-**Diagnose (read-only).** Run as root or a `timekpr` group member.
+**Diagnose (read-only).**
 
 ```bash
-familymonctl enforce show kid         # playtime enabled? activity masks listed?
-familymonctl enforce plan                # do live settings match policy.yaml?
+sudo familymonctl enforce show kid    # playtime enabled? activity masks listed?
+sudo familymonctl enforce plan        # do live settings match policy.yaml?
 grep -n 'PLAYTIME' /etc/timekpr/timekpr.conf
+sudo timekpra --getuserinfo kid       # ACTUAL_PLAYTIME_LEFT_DAY: game time left today, in seconds
 ```
 
 Check, in order:
 
-1. **Global switches.** PlayTime is inert until the GLOBAL switches in `/etc/timekpr/timekpr.conf` are on: `TIMEKPR_PLAYTIME_ENABLED` and `TIMEKPR_PLAYTIME_ENHANCED_ACTIVITY_MONITOR_ENABLED`. Until then, per-user enable is silently masked. Familymon never reads or writes `timekpr.conf`, so this is a manual prerequisite.
+1. **Global switches** (timekpr-next, observed with 0.5.10). PlayTime is inert until both are on in `/etc/timekpr/timekpr.conf`, section `[PLAYTIME]`:
+
+   ```ini
+   TIMEKPR_PLAYTIME_ENABLED = True
+   TIMEKPR_PLAYTIME_ENHANCED_ACTIVITY_MONITOR_ENABLED = True
+   ```
+
+   The second one matches command lines, which Wine/Proton and Flatpak games need. Until both are on, the per-user enable is silently masked. Familymon never reads or writes this file. After editing it, `sudo systemctl restart timekpr`.
 2. **`games.enabled: true`** in `policy.yaml`. When games are disabled, familymon writes PlayTime limits of 0 and no activities.
 3. **Masks.** timekpr PlayTime masks are effectively full-match against the process path and cmdline. Masks must look like `.*something.*`. Familymon wraps bare `games.extra_masks` entries as `.*mask.*`. Steam game masks are generated from installed `appmanifest_*.acf` entries as `.*common.<installdir>.*`, covering native and Proton games.
 4. **Flatpak apps** appear as their `bwrap` wrapper, so a mask on the app name may not match. Use a mask that matches the wrapper's command line, and verify against a real process listing. The bundled `policy_example.yaml` shows this shape for a Flatpak Roblox client: `.*bwrap.*sober.*[Roblox]` (the bracketed part is the activity description).
@@ -328,19 +363,19 @@ Check, in order:
 6. **Browser games** are invisible to timekpr. They are billed by `enforce chargeback`, which needs `games.enabled` and `games.charge_browser_games` in `policy.yaml`. Preview with:
 
    ```bash
-   familymonctl enforce chargeback --dry-run
+   sudo familymonctl enforce chargeback --dry-run
    ```
 
    Chargeback only bills today's captures classified `games` where `game_running` is false and the active window looks like a browser, up to 1800 s per run (default cap). `games.charge_browser_games_when` is `visible` (default, a game visible anywhere bills the minute) or `focused` (the focused window's own title must be a game). Any other value is an error. It depends on classify having run (see [Captures shown as unknown](#captures-shown-as-unknown)).
 
 **Fix.**
 
-- Flip the global switches by hand in `/etc/timekpr/timekpr.conf`, then restart timekpr. The exact restart procedure is not in familymon's code. Confirm it against the timekpr-next documentation for your version.
+- Turn the global switches on by hand (check 1), then restart timekpr.
 - Fix masks or policy in `policy.yaml`, then preview and apply:
 
   ```bash
-  familymonctl enforce plan
-  familymonctl enforce apply
+  sudo familymonctl enforce plan
+  sudo familymonctl enforce apply
   ```
 
   `apply` writes only the delta. It refuses with exit 3 if the change would cut off an active session (see [Kicked off by an hours change](#kid-kicked-off-by-an-hours-change)).
@@ -356,8 +391,8 @@ Check, in order:
 **Diagnose / fix.** Do not trust the CLI for reads. Read live state over D-Bus through familymon:
 
 ```bash
-familymonctl enforce show kid
-familymonctl enforce plan
+sudo familymonctl enforce show kid
+sudo familymonctl enforce plan
 ```
 
 Familymon reads via D-Bus and writes via `timekpra`. Do not "fix" a setting because the CLI shows False.
@@ -371,43 +406,38 @@ Familymon reads via D-Bus and writes via `timekpra`. Do not "fix" a setting beca
 **Diagnose (read-only).**
 
 ```bash
-familymonctl enforce grants        # active grants (all users)
-familymonctl enforce plan          # what the reconciler would change
+sudo familymonctl enforce grants   # active grants (all users)
+sudo familymonctl enforce plan     # what the reconciler would change
 ```
 
 Note `enforce plan` may prune expired grants from `grants.json` as a side effect. A grant is active when `day == today` and now is at or before its `end`. A grant made for yesterday, or one past its end time, is gone. Grants only widen today's allowed hours.
 
-**Fix.** Use a grant, never a raw `timekpra` call. Needs root.
+**Fix.** Use a grant, never a raw `timekpra` call. The options are in [enforce grant](../reference/cli.md#enforce-grant).
 
 ```bash
-familymonctl enforce grant kid --until 22:30 --note "reason"
-familymonctl enforce grant kid --playtime 20m
+sudo familymonctl enforce grant kid --until 22:30 --note "reason"
 ```
 
-At least one of `--until` or `--playtime` is required. `--from HH:MM` sets the start (default now). `--until` is inclusive and must not be earlier than the start (`--from`, default now). `--playtime` adjusts the PlayTime counter directly and is not stored, so it cannot be "reverted" but is also not listed by `enforce grants`.
-
-**Undo.** `familymonctl enforce revoke kid` drops today's hour grants and converges to policy. It runs the safety guard and has no `--force`, so it may skip narrowing while the kid is logged in. The reconciler converges once safe. The grants are deleted either way.
-
-**Safety.** `enforce grant` and `enforce revoke` refuse a `USER` that is not the policy user (`policy user is 'kid', not '...'`) before storing anything. A failed grant removes only the grant it was adding; earlier grants of the day stay.
+**Undo.** `sudo familymonctl enforce revoke kid` ([enforce revoke](../reference/cli.md#enforce-revoke)).
 
 ## Kid kicked off by an hours change
 
-**Symptom.** The kid was logged out or locked mid-session, or `enforce apply` fails with exit 3 ("refusing to apply - it would cut off an active session").
+**Symptom.** `enforce apply` fails with exit 3 ("refusing to apply — it would cut off an active session"). That is a refusal, not a crash. For a lockout that already happened, see [The kid was locked or logged out](#the-kid-was-locked-or-logged-out).
 
 **Cause.** Allowed-hours changes take effect immediately. If the new window excludes the current hour, timekpr applies the lockout type. The apply guard refuses when a user session exists and either no desired window covers now, or today's desired daily limit is lower than today's live limit. The window check is skipped when the live hours already exclude now and the change does not bring in a `terminate`, `kill` or `shutdown` lockout. The limit check is a conservative approximation and does not track time already spent. The guard counts all logind sessions for the user and assumes one session if `loginctl` fails.
 
 **Diagnose (read-only).**
 
 ```bash
-familymonctl enforce plan      # prints "applying NOW would be unsafe" and reasons; exit 0
-familymonctl enforce show kid  # live lockout type, hours, limits
+sudo familymonctl enforce plan      # prints "applying NOW would be unsafe" and reasons; exit 0
+sudo familymonctl enforce show kid  # live lockout type, hours, limits
 ```
 
 **Fix.**
 
 - Prefer waiting for logout. The hourly timer retries after exit 3, and the unit shows failed until then.
 - To widen hours for tonight, use `enforce grant` (it runs the live-session guard: if a pending policy change would cut the session, only today's widened window is applied and the rest is reported as deferred; if even that would not cover now, it refuses with exit 3 and stores nothing).
-- `familymonctl enforce apply --force` overrides the guard. **Parent decides.** **Safety:** this can end the kid's session immediately. Use only with the parent's explicit approval.
+- `sudo familymonctl enforce apply --force` overrides the guard. **Parent decides.** **Safety:** this can end the kid's session immediately. Use only with the parent's explicit approval.
 - Hour windows are inclusive whole hours: `{start: 7, end: 21}` allows 07:00 to 21:59.
 - Hour changes are applied last in the change list because narrowing is the riskiest change.
 
@@ -419,22 +449,22 @@ familymonctl enforce show kid  # live lockout type, hours, limits
 
 **Cause.** Chrome's `URLBlocklist` policy only applies on navigation. Already-open tabs are handled by the force-installed extension, which redirects matching tabs to its own `blocked.html` page (it navigates the tab and does not close it). The extension sweeps on install, startup, managed-policy change, tab URL change, and once per minute. Chrome reloads the file a few seconds after it changes, so a capture in the first seconds of a lesson that still shows the tab is this delay, not a bypass; `web_block.lead_minutes` moves the block, and that delay, into the break before the lesson.
 
-**Diagnose (read-only).** Run as root, or as the kid for the file checks.
+**Diagnose (read-only).**
 
 ```bash
-familymonctl enforce web-block --dry-run     # desired policy, block set, 'change needed'
+sudo familymonctl enforce web-block --dry-run     # desired policy, block set, 'change needed'
 cat /etc/opt/chrome/policies/managed/familymon.json
-familymonctl schedule show                   # is there a school block now? any break today?
+sudo familymonctl schedule show                   # is there a school block now? any break today?
 ```
 
 In Chrome, `chrome://policy` shows loaded policies. Do not screenshot the kid's session.
 
 Check:
 
-1. A `school` block must be in progress now, start within `web_block.lead_minutes`, the `web_block.morning` rule must hold (before the first lesson of the day has ended, or before `free_days_until` on a day without lessons), or the break since the previous lesson must be shorter than `web_block.min_break_minutes`. Outside that the document has no `URLBlocklist` and the extension is `active: false`. Schedule breaks suspend blocks.
+1. Should the block be up now at all? A lesson, the lead window, the morning rule, a short break or school time switched on by hand raise it; schedule breaks and free time keep it down ([web_block](../reference/config.md#36-web_block)). Outside that the file has no `URLBlocklist` and the extension is `active: false`.
 2. `web_block.enabled: true` in `policy.yaml`. Without it the policy file is removed.
-3. The domain is in a blocked category (default `messaging`, `social`, `games`), or in `extra_domains`, and not in `allow_domains`. `video` is not blocked by default. Streaming is flagged by live warnings, not blocked.
-4. `meet.google.com`, `teams.microsoft.com` and `zoom.us` are never blocked.
+3. Is the domain in the block set? It comes from `categories` and `extra_domains`, minus `allow_domains`. `video` is not blocked by default: streaming is flagged by live warnings, not blocked.
+4. Some conferencing hosts are never blocked (same page).
 5. Is the schedule imported? If the policy user's `schedule.yaml` is missing, there is nothing to block.
 6. Is `familymon-webblock.timer` active? The package enables it; it ticks every minute. `systemctl is-active familymon-webblock.timer`.
 7. Is the extension present and running? See next entry. Incognito or guest windows are covered by `block_private`, not by the extension.
@@ -442,8 +472,8 @@ Check:
 **Fix.** Re-enable the timer if someone with root disabled it, and run one tick (root):
 
 ```bash
-systemctl enable --now familymon-webblock.timer
-familymonctl enforce web-block        # one tick now; needs root
+sudo systemctl enable --now familymon-webblock.timer
+sudo familymonctl enforce web-block        # one tick now
 ```
 
 A tab on a domain missing from the list is a policy question. **Parent decides** whether to add it to `extra_domains`.
@@ -456,7 +486,7 @@ A tab on a domain missing from the list is a policy question. **Parent decides**
 
 ```bash
 ls -l /usr/share/familymon/chrome-extension/      # familymon.crx update.xml id version
-familymonctl enforce web-block --dry-run          # prints the extension description
+sudo familymonctl enforce web-block --dry-run     # prints the extension description
 ps -o args= -u kid | grep -i -- --disable-extensions
 ```
 
@@ -478,7 +508,7 @@ ps -o args= -u kid | grep -i -- --disable-extensions
 **Diagnose (read-only).**
 
 ```bash
-familymonctl enforce web-block --dry-run     # "forbidden apps running now (closed only during a lesson)"
+sudo familymonctl enforce web-block --dry-run     # "forbidden apps running now (closed only during a lesson)"
 ```
 
 The dry run scans processes read-only and kills nothing.
@@ -487,76 +517,22 @@ The dry run scans processes read-only and kills nothing.
 
 - Not closed outside a lesson: expected.
 - Not closed during a lesson: is `web_block.enabled` true, `forbid_other_browsers` true, and `familymon-webblock.timer` active (`systemctl status familymon-webblock.timer`)? Is the browser in the built-in list? If not, add a `forbid_apps` mask. **Parent decides.**
-- Look for a `lesson_close` event in the root audit DB (`/var/lib/familymon/captures.db`). It records user, subject, apps, pids and which needed SIGKILL.
+- Look for a `lesson_close` event (`sudo familymonctl events --kind lesson_close`). It records user, subject, apps, pids and which needed SIGKILL.
 - If the kid says they received no notice, see [Notifications not popping up](#notifications-not-popping-up). A missing bus at `/run/user/<uid>/bus` makes the notice silent.
 
-**Fix.** Tick manually as root with `familymonctl enforce web-block`. A dry run never kills anything. A non-root real run fails with "cannot write ... run as root" when the policy file needs changing, or with "closing processes needs root" when it would close processes.
+**Fix.** Tick manually with `sudo familymonctl enforce web-block`. A dry run never kills anything. A non-root real run fails with "cannot write ... run as root" when the policy file needs changing, or with "closing processes needs root" when it would close processes.
 
 ## Dashboard unreachable
 
-**Symptom.** The browser cannot reach the dashboard, gets 401, or the service restarts in a loop.
-
-**Diagnose (read-only).**
-
-```bash
-systemctl status familymon-dashboard.service
-journalctl -u familymon-dashboard.service -n 30 --no-pager
-ls -l /etc/familymon/dashboard.env
-ss -ltnp | grep familymonctl   # or grep for the configured port, default 8765
-```
-
-Check:
-
-1. **Credentials.** The app raises `RuntimeError` at startup if `FAMILYMON_DASH_USER` or `FAMILYMON_DASH_PASS` is unset or empty. The unit reads them from `/etc/familymon/dashboard.env` (not shipped; systemd reads it as root before dropping to the `familymon` user). Create it with both variables, owner root:root, mode 0600. If the file does not exist the unit is skipped by `ConditionPathExists` and shows as inactive, not failed.
-2. **Not started.** The package enables the unit, but it only starts once the env file exists: `sudo systemctl restart familymon-dashboard.service`.
-3. **Bind address.** Default is `127.0.0.1`, reachable only from the same machine. Set `FAMILYMON_DASH_BIND` (for example `0.0.0.0`) for LAN access, or pass `--bind`. Port is `FAMILYMON_DASH_PORT`, default 8765. With the `no-loopback.conf` drop-in the laptop itself gets no answer on any address; that is its purpose.
-4. **401.** HTTP Basic, realm `familymon`, one shared user and password. All routes require it.
-5. **http or https.** With `FAMILYMON_DASH_TLS=on` only `https://` answers; plain `http://` gets an empty reply. "no certificate" in the journal: `sudo familymonctl dashboard-cert`, then restart. Without TLS, exposing the page beyond localhost sends credentials and the kid's activity metadata unencrypted. The dashboard shows metadata only. No screenshot route exists.
-6. **Certificate warning.** Expected with a self-signed certificate; Chrome and Brave repeat it every 7 days until the certificate is trusted ([install.md](install.md#trust-the-certificate-on-the-parents-computers)). Still there after that: the browser has not been restarted since, it keeps another store, or the certificate was renewed. Compare the fingerprint with `sudo familymonctl dashboard-cert` before typing the password.
-7. **Wrong data or no data.** The dashboard runs as `familymon` with `FAMILYMON_STATE_DIR=/var/lib/familymon` and opens the DB read-only through group read access. If it shows nothing, check `ls -ld /var/lib/familymon` (root:`familymon` 0750) and that `captures.db` is group-readable (`sudo ls -l /var/lib/familymon/captures.db`).
-8. **Stale code** after upgrade: see [Stale code after upgrade](#stale-code-after-upgrade).
-
-`/d/<day>` with an invalid date returns 400. `/api/captures` and `/api/stats` do not catch the parse error for an invalid `day`, so they should return a server error (500). This is read from the code, not exercised.
-
-**Fix.** Create or correct `dashboard.env`, then:
-
-```bash
-sudo systemctl restart familymon-dashboard.service
-```
+See [The page does not open](../dashboard/troubleshoot.md#the-page-does-not-open).
 
 ## Routine button not picked up
 
-**Symptom.** After a button press the page waits about 12 seconds and says one of two things:
-
-- "The laptop did not pick the request up. Nothing was switched." The dashboard took its request back, so it will not act later.
-- "The laptop is still working on it." Root took the request and had not answered yet (slow timekpr, for example). The page reloads once by itself. A refusal that arrives later shows as "Not switched: ..." on a later reload; otherwise check `routine show`.
-
-A successful press says "Switched. The block follows within a few seconds." and also reloads once.
-
-**Diagnose (read-only).**
-
-```bash
-sudo familymonctl routine show
-systemctl status familymon-routine.path familymon-routine.service
-journalctl -u familymon-routine.service --since '-30min'
-sudo ls -ld /var/lib/familymon/requests      # drwx-wx--- root familymon
-```
-
-- Path unit not `active`: `sudo systemctl enable --now familymon-routine.path`.
-- `requests/` missing or with another owner or mode: reinstall the package. The dashboard answers 503 "this install takes no routine requests" when it cannot write there.
-- A request refused with "too old, press the button again" waited more than 60 seconds, for example across a suspend.
+See [The laptop did not pick the request up](../dashboard/troubleshoot.md#the-laptop-did-not-pick-the-request-up).
 
 ## Routine button refused or 429
 
-**No buttons, "Routines can be switched here only when the dashboard runs on a port below 1024 ..."** The page is view-only on a high port, the default 8765 included. Set `FAMILYMON_DASH_PORT=443`, `FAMILYMON_DASH_TLS=on` and a LAN bind in `dashboard.env` and restart the service ([install.md](install.md#8-dashboard-access)). `POST /routine` answers 403 with the same text.
-
-**"Routines cannot be switched from the laptop itself; use another device." (no buttons; 403 on a POST).** The request came from an address of the laptop itself. This is deliberate. It also happens through an SSH tunnel (`ssh -L`) and through any proxy on the laptop. Use the LAN or a VPN bind (`FAMILYMON_DASH_BIND`) from another device, or use `familymonctl routine` or the MCP tools. With the default bind `127.0.0.1` no button can work.
-
-**429 "Too many wrong passwords from this address".** Ten wrong passwords from one address within 15 minutes block every page for that address, the right password included. Wait 15 minutes, or `sudo systemctl restart familymon-dashboard.service` (the count is in memory). All of the laptop's own addresses count as one, so the kid guessing there does not lock the parent's phone out. It does lock out a parent who comes through an SSH tunnel. A run of 429 or 401 that the parent did not cause means somebody is guessing: tell the parent and rotate the password.
-
-**"not sent from the dashboard page" (403).** The `Origin` header did not match `Host`. Open the dashboard page itself and press the button there.
-
-**"Not switched: ..."** Root refused the request; the text is the reason (for example `until 09:00 is already past`, `bedtime must last into the next clock hour`, `web_block is off in policy.yaml`).
+See [There are no buttons](../dashboard/troubleshoot.md#there-are-no-buttons) and [Too many wrong passwords](../dashboard/troubleshoot.md#too-many-wrong-passwords).
 
 ## Bedtime and grants
 
@@ -576,18 +552,9 @@ ssh kid-laptop sudo -n familymonctl mcp </dev/null; echo "exit=$?"
 
 Check:
 
-1. **`sudo: a password is required`.** The parent's account is not in the `familymon-admin` group yet, or the SSH session predates `usermod` (group membership applies at the next login). On the laptop: `id parent`; add with `sudo usermod -aG familymon-admin parent`, then open a new SSH session. The group and `/etc/sudoers.d/familymon-mcp` ship with the deb (see [install.md](install.md), section 9).
+1. **`sudo: a password is required`.** The parent's account is not in the `familymon-admin` group yet, or the SSH session predates `usermod` (group membership applies at the next login). On the laptop: `id parent`; add with `sudo usermod -aG familymon-admin parent`, then open a new SSH session. The group and `/etc/sudoers.d/familymon-mcp` ship with the deb (see [setup on the laptop](../reference/mcp.md#2-setup-on-the-laptop)).
 2. **"the MCP server needs the 'mcp' extra".** This is a dev checkout installed without the optional extra. The deb bundles it. In a checkout use `uv run --extra mcp familymonctl mcp` (see [../develop/testing-and-shipping.md](../develop/testing-and-shipping.md)).
 3. **Reading the server's log.** The server logs to stderr, never stdout, because stdout carries the protocol. The client usually shows or captures stderr; do not add prints to stdout when debugging.
 4. **Tools missing after registering.** Restart the agent session; tools load at session start. Registration command: `claude mcp add --scope user familymon -- ssh kid-laptop sudo -n familymonctl mcp`.
 
 **Fix.** Correct the group membership or install the package, then start a new session. Safety: never put the monitored account in `familymon-admin`.
-
-## Unsure claims
-
-Items in this file that are not fully pinned down by the code, so verify before relying on them:
-
-- Exact procedure to make timekpr re-read `/etc/timekpr/timekpr.conf` (not in familymon code).
-- Whether other Flatpak games need a different pattern. Only the `.*bwrap.*sober.*[Roblox]` example and "appears as the bwrap wrapper" are in the code.
-- How long timekpr takes to apply a play-time-left change (not defined in familymon code).
-- Whether probe failures with `probe exited N` have a single cause: the message is the tail of the probe's stderr and varies.

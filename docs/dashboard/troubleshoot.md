@@ -1,0 +1,162 @@
+# Dashboard problems
+
+Find what you see. Commands run on the kid's laptop, for example over SSH; only the restart, `enable`, `install` and `dashboard-cert` ones change something.
+
+| You see | Go to |
+|---|---|
+| Nothing, an error, "refused to connect", a page that loads for ever | [The page does not open](#the-page-does-not-open) |
+| A security warning | [The browser says the connection is not private](#the-browser-says-the-connection-is-not-private) |
+| The login comes back again and again | [The password is refused](#the-password-is-refused) |
+| "Too many wrong passwords from this address" | [Too many wrong passwords](#too-many-wrong-passwords) |
+| The page, but no buttons | [There are no buttons](#there-are-no-buttons) |
+| "The laptop did not pick the request up", "still working on it" | [The laptop did not pick the request up](#the-laptop-did-not-pick-the-request-up) |
+| "Not switched: …" | [The page says Not switched](#the-page-says-not-switched) |
+| Old or missing data | [The page shows an old state](#the-page-shows-an-old-state) |
+| "Capture stale", "Capture DOWN", something red | [Is it recording?](README.md#is-it-recording) |
+
+## The page does not open
+
+Check in this order:
+
+1. **The address starts with `https://`.** With `FAMILYMON_DASH_TLS=on` plain `http://` gets no page.
+2. **You are not on the kid's laptop.** With the [recommended setup](setup.md#keep-the-kids-laptop-itself-out) it gets no answer there, on purpose. An SSH tunnel gets none either.
+3. **The laptop is on, awake and in the same network,** and its address is still the same: `hostname -I`.
+4. **The dashboard is running:**
+
+   ```bash
+   systemctl status familymon-dashboard.service
+   sudo journalctl -u familymon-dashboard.service -n 30 --no-pager
+   sudo ls -l /etc/familymon/dashboard.env
+   ```
+
+   | What you find | What to do |
+   |---|---|
+   | "inactive", or no `dashboard.env` | The dashboard was never set up: [Set up the dashboard](setup.md). If the file exists, just restart the service. |
+   | "Dashboard requires FAMILYMON_DASH_USER and FAMILYMON_DASH_PASS" | One of the two lines is missing or empty. |
+   | "FAMILYMON_DASH_TLS must be on or off, not …" | Correct that line. It never falls back to plain HTTP. |
+   | "no certificate: run 'familymonctl dashboard-cert' as root" | `sudo familymonctl dashboard-cert`, then restart. |
+   | "cannot assign requested address" | `FAMILYMON_DASH_BIND` names an address the laptop no longer has. Use `0.0.0.0` or the new one. |
+
+5. **It listens where you look.** The process is called `python3`:
+
+   ```bash
+   sudo ss -ltnp | grep python3
+   ```
+
+   `0.0.0.0:443` is the recommended setup. `127.0.0.1:8765` is the default, which other devices cannot open: [change the setup](setup.md#recommended-setup-home-network-port-443-https).
+6. **A firewall** on the laptop, if you have set one up, must let port 443 in.
+
+After every change in `dashboard.env`:
+
+```bash
+sudo systemctl restart familymon-dashboard.service
+```
+
+`{"detail":"invalid date"}` means that the date in the address is wrong. Remove everything after the laptop's address.
+
+## The browser says the connection is not private
+
+If you have never told this browser to trust the dashboard, this is expected: [Stop the browser's certificate warning](certificate.md).
+
+If you have, look at the error code on the warning page and find the reason:
+
+| Reason | What to do |
+|---|---|
+| You accepted it in Chrome or Brave without adding it; they forget that after 7 days | [Add the certificate](certificate.md#chrome-chromium-and-brave-on-linux) |
+| The browser has not been closed completely since you added it | Type `chrome://restart` or `brave://restart` in the address bar |
+| Another account, another computer, or a browser from a Snap or Flatpak: it has another store | Do the steps there; Snap and Flatpak are untested |
+| The laptop has a new address, or you opened it by another name (`ERR_CERT_COMMON_NAME_INVALID`). The certificate names the host name, `<host>.local` and the addresses it had when it was made. | Open it by one of those, or [renew the certificate](certificate.md#renew-the-certificate) |
+| The certificate was renewed, by you or by itself in its last 30 days | [Trust the new one](certificate.md#renew-the-certificate) |
+| It has run out (`ERR_CERT_DATE_INVALID`) | `sudo systemctl restart familymon-dashboard.service` makes a new one; trust that |
+| None of these | Somebody may be in between. Do not type the password before you have [compared the fingerprint](certificate.md#check-that-it-is-the-right-certificate). |
+
+## The password is refused
+
+The browser asks again, or shows `{"detail":"Unauthorized"}` when you cancel. There is one user name and one password, and both must match exactly.
+
+- See what is set: `sudo cat /etc/familymon/dashboard.env`.
+- The file was changed, but the dashboard was not restarted since: `sudo systemctl restart familymon-dashboard.service`.
+- The browser sends an old password it has saved. Delete that one, or try a private window.
+- You want a new one: [Change the password](setup.md#change-the-password).
+
+## Too many wrong passwords
+
+> Too many wrong passwords from this address; try again in 15 minutes.
+
+Ten wrong passwords within 15 minutes lock the device they came from, and then the right password does not help either. Wait 15 minutes, or clear the count:
+
+```bash
+sudo systemctl restart familymon-dashboard.service
+```
+
+Other devices are not affected: if the kid guesses on the laptop, your phone still gets in. An SSH tunnel counts as the laptop itself, so the kid's guessing does lock that out.
+
+If it was not you, and not a browser with an old saved password, somebody is guessing. [Change the password](setup.md#change-the-password). The attempts are in the journal, as lines with `401` and `429`:
+
+```bash
+sudo journalctl -u familymon-dashboard.service --since today | grep -E ' (401|429) '
+```
+
+The address stands in front of the request. A single `401` before a successful visit is normal: the browser asks once without a password. Many in a row from one address, or a `429`, are guesses.
+
+## There are no buttons
+
+First: only **today's** page has them. Press "today" at the top. Then read the note in the box:
+
+- **"Routines can be switched here only when the dashboard runs on a port below 1024 (FAMILYMON_DASH_PORT=443), which nobody else on the laptop can take over."** The page is view-only on the default port 8765 and on every port from 1024 up. Use the [recommended setup](setup.md#recommended-setup-home-network-port-443-https).
+- **"Routines cannot be switched from the laptop itself; use another device."** You are on the kid's laptop, or you came through an SSH tunnel or a proxy on it. This is on purpose. Open the page from your phone or computer. With the default address `127.0.0.1` no button can work.
+- **No note at all.** The directory for button presses is missing. `sudo ls -ld /var/lib/familymon/requests` must show `drwx-wx---`, `root` and `familymon`. If not, make it as the package does:
+
+  ```bash
+  sudo install -d -m 0730 -o root -g familymon /var/lib/familymon/requests
+  sudo systemctl restart familymon-routine.path familymon-dashboard.service
+  ```
+
+  Reinstalling does the same: `sudo apt install --reinstall familymon` with the apt repository. If you installed from a file, apt cannot download it again; use `sudo apt install --reinstall ./familymon_<version>_amd64.deb`.
+
+Without buttons you can still switch a routine through your agent or with a command: [School time, free time or bedtime now](../operate/today.md#school-time-free-time-or-bedtime-now).
+
+## The laptop did not pick the request up
+
+After a press the page waits up to 12 seconds for an answer.
+
+- **"The laptop did not pick the request up. Nothing was switched."** The page took the request back, so it will not happen later. Press again. If it repeats, look below.
+- **"The laptop is still working on it."** It may still happen. The page reloads once by itself. Reload it again in a moment, before you press another button. If it was refused after all, the page says "Not switched: …" for two minutes.
+
+```bash
+sudo familymonctl routine show
+systemctl status familymon-routine.path familymon-routine.service
+sudo journalctl -u familymon-routine.service --since '-30min'
+sudo ls -ld /var/lib/familymon/requests
+```
+
+- The journal has one line for each press that arrived: `request <id>: done` or `request <id>: refused: <reason>`.
+- `familymon-routine.path` is not "active": `sudo systemctl enable --now familymon-routine.path`.
+- `requests` does not show `drwx-wx---`, `root` and `familymon`, or the page answered `{"detail":"this install takes no routine requests"}`: make the directory again, as under [There are no buttons](#there-are-no-buttons).
+
+## The page says Not switched
+
+The laptop refused, and the text gives the reason:
+
+| "Not switched: …" | Meaning |
+|---|---|
+| "until 09:00 is already past (now 09:12)" | The end must be later today. |
+| "bedtime must last into the next clock hour" | Choose an end in a later hour than the start, 20:00 or later for a bedtime that starts at 19:10. |
+| "the day is over in a moment; bedtime by hand lasts until midnight" | Too late to start one today. |
+| "web_block is off in policy.yaml, so school time would block nothing" | Blocking during lessons is not switched on: [Block chat, social media and games during lessons](../operate/configure-from-intent.md#block-chat-social-media-and-games-during-lessons). |
+| "timekpr did not take the change, nothing switched: …" | The time control on the laptop did not answer. Try again, then ask your agent. |
+| "too old, press the button again" | The press waited more than 60 seconds, for example because the laptop slept. |
+| "internal error (…), see the journal" | `sudo journalctl -u familymon-routine.service --since '-30min'` |
+
+`{"detail":"not sent from the dashboard page"}` means that the press came from another page or address. Open the dashboard itself and press the button there.
+
+Extra time and a bedtime do not go together: [Bedtime and grants](../operate/troubleshoot.md#bedtime-and-grants).
+
+## The page shows an old state
+
+- **The page does not refresh by itself,** except once after a button press. Reload it.
+- **The newest rows say `unknown`.** They get their category every five minutes. If it stays, see [Captures shown as unknown](../operate/troubleshoot.md#captures-shown-as-unknown).
+- **The capture line is not "OK".** Nothing new is recorded: [Is it recording?](README.md#is-it-recording)
+- **A switched routine is not shown, or the school block does not follow.** `sudo familymonctl routine show` says what applies now and why.
+- **It behaves like the version before an update.** The dashboard still runs the old program: `sudo systemctl restart familymon-dashboard.service` ([more](../operate/troubleshoot.md#stale-code-after-upgrade)).
+- **No data at all, or "Internal Server Error".** The dashboard may not read the database. `sudo ls -ld /var/lib/familymon` must show `drwxr-x---`, `root` and `familymon`; `sudo ls -l /var/lib/familymon/captures.db` must show that the group `familymon` can read it.

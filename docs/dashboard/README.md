@@ -1,0 +1,89 @@
+# Use the dashboard
+
+For the parent. The dashboard is a web page served by the kid's laptop. It shows any day, and it can switch school time, free time or bedtime on for **today**. You need no agent and no command line for it.
+
+Not set up yet? [Set up the dashboard](setup.md). Something wrong? [Dashboard problems](troubleshoot.md).
+
+## Open it
+
+1. Take your own phone or computer, in the same network as the laptop. Not the kid's laptop: with the recommended setup it gets no answer there.
+2. Type the laptop's address with `https://` in front, for example `https://192.0.2.10/`. The laptop must be on and awake.
+3. The browser may say the connection is not private. That is expected: [stop the browser's certificate warning](certificate.md).
+4. Log in. There is one user name and password for all parents. Whoever has them can also press the buttons, so never type them on the kid's laptop.
+
+## Switch a routine
+
+The box near the top says what applies now: "On schedule.", or what you switched on and until when, and whether the school block is up.
+
+| Button | What it does | What stays as it is |
+|---|---|---|
+| **School time** | The school block goes up, as in a lesson. Chrome cannot open chat, social and game sites, and open tabs on them change to a "blocked" page. Other browsers (unless your rules allow them) and the apps on your list for lessons are closed; unsaved work in them is lost. | Allowed hours and game budget. A game that is not on your list keeps running. |
+| **Free time** | No school block, also during lessons. Lessons do not count: no warnings, no conflicts. | Game budget, daily limit and the normal bedtime. It gives no extra time. |
+| **Bedtime** | Asks you to confirm, tells the kid, and locks the laptop two to three minutes later. | The laptop stays on, so you can undo it. |
+| **Back to schedule** | Ends what you switched on. | Lessons and bedtime from the normal schedule. |
+
+1. To end at a certain time, fill in "until" first. It must be later today. Empty means the rest of the day.
+2. Press the button. The page says "Switched. The block follows within a few seconds." and reloads once.
+3. To undo it, press **Back to schedule**.
+
+Good to know:
+
+- The kid gets a notification that the parent switched it on, and another when you end it.
+- Only one routine is on at a time. Another button replaces it, and "Back to schedule" does not bring the replaced one back. The same button with another time moves the end.
+- Everything ends by itself, at the time you gave or at midnight. The timetable and the rules are never changed.
+- The end of a bedtime must be in a later clock hour than its start: not 19:10 to 19:50, but 19:10 to 20:00 works. Once it has begun, you can move the end to any later time. After it, the laptop opens again if the normal hours allow it. In the last minutes before midnight bedtime is refused.
+- School time works only when blocking during lessons is on in the rules (`web_block.enabled: true`). Otherwise the page says "Not switched: web_block is off …": [switch it on](../operate/configure-from-intent.md#block-chat-social-media-and-games-during-lessons).
+- On school-break days, sites you left open for breaks stay open during school time.
+
+If the page says "Not switched" or shows no buttons, see [Dashboard problems](troubleshoot.md#the-page-says-not-switched).
+
+## Read the day
+
+"today" and the dates beside it move between days. The routine box is only on today's page. Reload the page to see what is new. From top to bottom:
+
+- **Capture line.** Is it recording now? See [below](#is-it-recording).
+- **Red line, "This day: …".** Captures that failed, or forged data that was rejected. One failed capture can be chance; many are worth a question ([details](../operate/troubleshoot.md#capture_failed-and-capture_tamper-events)).
+- **Notes on the day.** "Switched on by hand" lists the routines of that day. "School break" says why lessons are not checked. "Personal time" says why there are no app names and titles.
+- **Time by category.** Each minute counts for one category only, the most telling one on screen: a visible game beats the browser beside it. `idle` is a locked screen or a session in the background; an unlocked laptop nobody touches still counts as what is on it. `unknown` is not classified yet (this catches up every five minutes) or not recognised.
+- **Conflicts.** Games, chat, social media or known video sites during a lesson. A reason to ask, not a proof: the program may be wrong about a window.
+- **Timeline.** One row per stretch of the same activity, with app and window title. "also:" names what else was visible. `messaging_app` means that no picture was kept because of a chat.
+
+## Is it recording?
+
+The capture line at the top answers this. It is always about **now**, also when you look at an older day.
+
+| It says | Meaning |
+|---|---|
+| "Capture: OK" | Recording works. |
+| "Not logged in" | Nobody to record. Not a fault. |
+| "Capture stale" | No capture for over 3 minutes. Look again in a few minutes. |
+| "Capture DOWN" | No capture for over 10 minutes. If it adds "while the session is active", the kid is logged in and something is broken or was stopped. |
+| "Heartbeat watcher not running" | The check itself has been silent for over 5 minutes. Right after the laptop woke up this can show for a minute. |
+| "No captures yet" | Nothing was ever recorded, for example just after the installation. |
+
+"DOWN" and "not running" are red. Something else in red is not about now: a line that starts with "This day:" and the box "Conflicts" are explained in [Read the day](#read-the-day).
+
+If "stale", "DOWN" or "not running" stays, ask your agent, or see [Heartbeat stale or DOWN](../operate/troubleshoot.md#heartbeat-stale-or-down).
+
+## Game time left
+
+The page does not show it. Ask your agent, or run this on the laptop, for example over SSH:
+
+```bash
+sudo timekpra --getuserinfo kid
+```
+
+`ACTUAL_PLAYTIME_LEFT_DAY` is the game time left today, in seconds: 1800 is half an hour.
+
+## What the dashboard cannot do
+
+| You want to… | Where |
+|---|---|
+| Give more time tonight | [One more hour tonight](../operate/today.md#one-more-hour-tonight) |
+| Give more game time once | [More game time today](../operate/today.md#more-game-time-today) |
+| Plan a bedtime or another routine for later today | Not possible: a button acts now. See [An earlier bedtime tonight](../operate/today.md#an-earlier-bedtime-tonight). |
+| Switch a routine for tomorrow | Not possible. The buttons are for today only. |
+| Change the timetable, holidays, allowed hours, game budgets or blocked sites | Your agent, with [these recipes](../operate/configure-from-intent.md) |
+| See screenshots | Not on the page: no address of the dashboard serves them. |
+
+Why the page stops there: [decision log](../design/decisions.md#2026-12-23--the-parent-can-act-on-today-without-an-agent).

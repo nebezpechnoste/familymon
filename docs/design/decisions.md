@@ -88,6 +88,8 @@ Dated decisions with the reasoning, newest last. Each entry says what was decide
 
 **Why:** the parent already operated familymon this way, and it is the only setup path that scales to "paste a timetable and say what you want".
 
+**Amended 2026-12-23:** still no settings UI, but the agent is no longer the only way to act. See "The parent can act on today without an agent" below.
+
 ## 2026-10-19 · Everything runs as root; capture through a per-tick helper
 
 **Decided:** every unit is a system unit running as root; all state lives in `/var/lib/familymon`, which the child can't read. Capture is a root supervisor that follows the child's session through logind and, once per tick, runs a short-lived helper under the child's uid to ask KWin for the window list and the screenshot. The dashboard runs as a dedicated unprivileged user, read-only and sandboxed. Rejected alternatives: a dedicated system user for capture (it can't reach the session bus at all), running the capture as root directly (KWin only serves its own session's clients), KDE Kiosk lockdown (UI-only, not a boundary). Automatic escalation when tampering is detected (for example locking the session) was left out on purpose: it is policy, and the parent hasn't asked for it.
@@ -231,3 +233,23 @@ Dated decisions with the reasoning, newest last. Each entry says what was decide
 **Rejected:** a public certificate (needs a domain and a renewal path into the home). A private authority to install on every device (whoever gets its key can imitate any site to those devices; trusting the one server certificate has no such reach). TLS by default (existing installs would change address). `RestrictNetworkInterfaces=~lo` in the shipped unit (it would break the default loopback bind and SSH tunnels). An HSTS header (it takes away the button to accept the certificate). A redirect from port 80 (a second listener).
 
 **Consequences:** `familymon/dashboard/tls.py`, `dashboard-tls.crt` and `.key` in `/etc/familymon`, package dependencies `openssl` and `hostname`. A wrong value of the setting stops the dashboard; it never falls back to HTTP. Phones keep warning: a web page cannot vouch for its own certificate, so that needs an app that pins it, or a certificate on the parent's domain. Neither is built.
+
+## 2026-12-23 · The parent can act on today without an agent
+
+**Decided:** the dashboard is the parent's own tool for the current day: it shows what happened and switches school time, free time or bedtime on and off. Everything lasting (timetable, holidays, allowed hours, budgets, blocked sites) and every grant stays with the agent or the command line. The page has its own guide for parents, [`dashboard/README.md`](../dashboard/README.md).
+
+**Why:** the parent asked to start, stop or switch a routine at any time, as other parental-control products allow, with buttons as well as through the agent. The line between "today" and "lasting" keeps it safe to press without a preview: a wrong press is undone with one button and at the latest by midnight, and it leaves no trace in the policy or the timetable.
+
+**Rejected:** a settings page. It would need a preview, validation and an undo for every key, which the agent already has, and it would give a web page on the kid's laptop the power to change the rules for good.
+
+**Consequences:** an agent can no longer assume that it made every change: it checks `routine_show` before it treats a block, or a missing one, as a bug. A new button needs its own decision; the test is whether it ends by itself.
+
+## 2026-12-23 · The docs are organised by what the reader wants to do
+
+**Decided:** [`docs/README.md`](../README.md) is an index of tasks in the reader's words, and each entry links to the exact page and heading. The parent has pages of their own, apart from the agent's: the [dashboard](../dashboard/README.md) with its setup, certificate and problems, [today](../operate/today.md), and [what the child sees](../what-your-child-sees.md). Every fact has one home; other pages say it in one sentence at most and link. Headings name the task or the symptom. This refines "The documentation is written for an AI agent" (2026-10-19): `AGENTS.md` stays the agent's entry point.
+
+**Why:** the parent could not find how to trust the dashboard certificate, although it had just been written. It was a sub-section of the install guide, under no heading that a parent would look for. Pages were organised by kind of document (install, configure, verify, reference), there was no index, and the same fact stood in several places that had begun to disagree. Pi-hole, Dokku and the Diataxis guide were looked at for structure.
+
+**Rejected:** more cross-links in the old layout: pages already opened with a paragraph of links, and the reader still had to guess which page holds a task. Moving all pages to a new tree: links that are already published would break, so existing paths and anchors stay.
+
+**Consequences:** `tests/test_docs_links.py` checks every relative link and heading, that the index names every page under `docs/`, and that pages named in the code exist. A new page needs an entry in the index, and a renamed heading keeps its old anchor.

@@ -3,8 +3,9 @@
 Without TLS the dashboard password crosses the home network in clear on every
 request. The certificate is made on the laptop, by root, before the service
 starts (ExecStartPre in familymon-dashboard.service); the key is readable by
-the `familymon` group only. Browsers warn once about a self-signed
-certificate: `familymonctl dashboard-cert` prints the fingerprint to compare.
+the `familymon` group only. Browsers warn about a self-signed
+certificate until they are told to trust it (docs/dashboard/certificate.md);
+`familymonctl dashboard-cert` prints the fingerprint to compare.
 No HSTS header anywhere: it would take away the button to accept it.
 """
 

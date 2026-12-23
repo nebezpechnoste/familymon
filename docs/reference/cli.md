@@ -1,6 +1,6 @@
 # familymonctl CLI reference
 
-Read this when you need the exact synopsis, options, root requirement, side effects or exit codes of a `familymonctl` command, or when you must decide whether a command is safe to run against a live system. For concepts see [concepts.md](../concepts.md). For paths, units and config keys see [config.md](config.md) and [files-and-units.md](files-and-units.md). For routine checks see [../operate/verify-and-health.md](../operate/verify-and-health.md); for failures see [../operate/troubleshoot.md](../operate/troubleshoot.md).
+Exact synopsis, options, root requirement, side effects and exit codes of every `familymonctl` command, and whether it is safe to run against a live system. All pages: [the docs index](../README.md).
 
 Side-effect classes used below:
 
@@ -10,12 +10,12 @@ Side-effect classes used below:
 | WRITES-STATE | Writes familymon files, DB rows or events. |
 | TOUCHES-PROCESSES | Changes timekpr, Chrome policy, notifications, kills processes, or runs a long-lived process or server. |
 
-"Root?" is what the code or help text requires. In production every command is run as root (`sudo familymonctl ...`), because all state is in `/var/lib/familymon` and the monitored user cannot read it. Few commands check the effective uid in code (`capture-supervise` and `migrate-state` do); where root is only needed in practice, this is noted. The old convention of running schedule and health commands as the kid (`sudo -u kid -H familymonctl ...`) no longer applies.
+"Root?" says whether you need `sudo` on the kid's laptop. All state is in `/var/lib/familymon`, which the monitored user cannot read, so run commands as `sudo familymonctl ...`. `yes in practice` means the code does not check the uid, but without `sudo` the command reads a separate dev state directory, or is refused access, and so does not act on the real one. `capture-supervise` and `migrate-state` do check.
 
 ## Entry point
 
 - Console script: `familymonctl = "familymon.cli:main"`. `python -m familymon.cli` is equivalent.
-- The deb installs `/usr/bin/familymonctl`, a 4-line `/bin/sh` wrapper that runs `exec /opt/familymon/venv/bin/python3 -m familymon.cli "$@"`. It does no root check, sets no environment and passes arguments and exit code through. In a dev checkout use `uv run familymonctl ...`.
+- The deb installs `/usr/bin/familymonctl`, a `/bin/sh` wrapper that runs `exec /opt/familymon/venv/bin/python3 -I -m familymon.cli "$@"`. `-I` is Python's isolated mode, which keeps code in the caller's directory from running as root ([why](../develop/tamper-resistance.md#mcp-server-and-familymon-admin)). The wrapper does no root check, sets no environment and passes arguments and exit code through. In a dev checkout use `uv run familymonctl ...`.
 - Every command and group also accepts click's `--help`.
 
 Global option (before the subcommand):
@@ -25,20 +25,14 @@ Global option (before the subcommand):
 | `-v`, `--verbose` | flag | off | DEBUG-level logging. Default is INFO. |
 
 ```bash
-familymonctl -v health
+sudo familymonctl -v health
 ```
 
 ## Paths and environment that affect every command
 
-State directory, first match wins:
+The state directory holds the DB, the schedule, the policy and the other state files. It is `$FAMILYMON_STATE_DIR` if set, else `/var/lib/familymon` for root, else `~/.local/state/familymon` (dev runs only). See [State directory resolution](files-and-units.md#1-state-directory-resolution) and [the list of files](files-and-units.md#21-state-varlibfamilymon).
 
-1. `$FAMILYMON_STATE_DIR` (the dashboard unit sets it to `/var/lib/familymon`)
-2. `/var/lib/familymon` when the effective uid is 0 (production)
-3. `${XDG_STATE_HOME:-~/.local/state}/familymon` (dev runs only)
-
-Under it: `captures.db`, `screenshots/`, `schedule.yaml`, `routines.json`, `requests/`, `policy.yaml` (and `policy.yaml.prev`, the copy `policy set` keeps). The `enforce` commands also use `grants.json`, `playtime_charges.json` and `known_games.json`; `schedule notify-tick` uses `notified.json` and `warned.json`.
-
-The monitored account is `$FAMILYMON_USER`, else the `user:` key of `policy.yaml`. Only `migrate-state` still looks at the kid's home (`<home of kid>/.local/state/familymon`, where releases before the root deployment kept their data).
+The monitored account is `$FAMILYMON_USER`, else the `user:` key of `policy.yaml`.
 
 Config files (`schedule_extras.yaml`, `domains_starter.yaml`, ...) resolve in order: `$FAMILYMON_CONFIG_DIR/<name>`, `/etc/familymon/<name>`, bundled defaults. [`config set`](#config-set) writes its override to `$FAMILYMON_CONFIG_DIR` when that is set, else to `/etc/familymon`.
 
@@ -48,12 +42,9 @@ Config files (`schedule_extras.yaml`, `domains_starter.yaml`, ...) resolve in or
 | `FAMILYMON_CONFIG_DIR` | unset | config lookup; `config set` target; the dashboard certificate |
 | `FAMILYMON_USER` | `user:` in `policy.yaml` | `capture-supervise`, `heartbeat-once`, `migrate-state`, `schedule notify-tick` (the monitored account) |
 | `FAMILYMON_INTERVAL` | `60` (seconds) | `capture-run`, `capture-supervise`, `conflicts` (duration estimate) |
-| `FAMILYMON_DASH_USER`, `FAMILYMON_DASH_PASS` | none, both required | `dashboard` |
-| `FAMILYMON_DASH_BIND` | `127.0.0.1` | `dashboard` |
-| `FAMILYMON_DASH_PORT` | `8765` | `dashboard` |
-| `FAMILYMON_DASH_TLS` | off | `dashboard`, `dashboard-cert --if-enabled` |
+| `FAMILYMON_DASH_USER`, `_PASS`, `_BIND`, `_PORT`, `_TLS` | see [Environment variables](config.md#14-environment-variables) | `dashboard`; `_TLS` also `dashboard-cert --if-enabled` |
 
-Safety: a non-root run uses `~/.local/state/familymon`, which is a separate DB from `/var/lib/familymon`. Run production commands with `sudo`; a non-root run silently reports on a dev state dir.
+Safety: run production commands with `sudo`. A non-root run silently reports on a separate dev directory.
 
 ## JSON output
 
@@ -63,30 +54,31 @@ Safety: a non-root run uses `~/.local/state/familymon`, which is a separate DB f
 
 | Command | Class | Root? | Safe preview |
 |---|---|---|---|
-| [`status`](#status) | READ-ONLY | no | itself |
-| [`capture-once`](#capture-once) | WRITES-STATE, TOUCHES-PROCESSES | not enforced | none |
-| [`capture-run`](#capture-run) | WRITES-STATE, TOUCHES-PROCESSES | not enforced (dev loop) | none |
+| [`status`](#status) | READ-ONLY | yes in practice | itself |
+| [`capture-once`](#capture-once) | WRITES-STATE, TOUCHES-PROCESSES | no (dev) | none |
+| [`capture-run`](#capture-run) | WRITES-STATE, TOUCHES-PROCESSES | no (dev loop) | none |
 | [`capture-supervise`](#capture-supervise) | WRITES-STATE, TOUCHES-PROCESSES | yes (refuses otherwise) | none |
 | `capture-probe` (hidden, internal) | TOUCHES-PROCESSES | no | none |
 | [`migrate-state`](#migrate-state) | WRITES-STATE | yes (refuses otherwise) | none (idempotent) |
 | [`events`](#events) | READ-ONLY | yes in practice | itself |
 | [`retention`](#retention) | WRITES-STATE (deletes files) | yes in practice | `--dry-run` |
 | [`personal-time`](#personal-time) | READ-ONLY | yes in practice | itself |
-| [`classify`](#classify) | WRITES-STATE | not enforced | none |
-| [`health`](#health) | READ-ONLY (see caveat) | no | itself |
-| [`heartbeat-once`](#heartbeat-once) | WRITES-STATE | not enforced | `health` |
-| [`conflicts`](#conflicts) | READ-ONLY (see caveat) | no | itself |
+| [`classify`](#classify) | WRITES-STATE | yes in practice | none |
+| [`health`](#health) | READ-ONLY (see caveat) | yes in practice | itself |
+| [`heartbeat-once`](#heartbeat-once) | WRITES-STATE | yes in practice | `health` |
+| [`conflicts`](#conflicts) | READ-ONLY (see caveat) | yes in practice | itself |
 | [`dashboard`](#dashboard) | TOUCHES-PROCESSES (network server) | no | none |
-| [`schedule import`](#schedule-import) | WRITES-STATE | not enforced | none |
-| [`schedule refresh`](#schedule-refresh) | WRITES-STATE | not enforced | none |
-| [`schedule show`](#schedule-show) | READ-ONLY | no | itself |
+| [`dashboard-cert`](#dashboard-cert) | WRITES-STATE | yes in production | none |
+| [`schedule import`](#schedule-import) | WRITES-STATE | yes in practice | none |
+| [`schedule refresh`](#schedule-refresh) | WRITES-STATE | yes in practice | none |
+| [`schedule show`](#schedule-show) | READ-ONLY | yes in practice | itself |
 | [`schedule notify-tick`](#schedule-notify-tick) | TOUCHES-PROCESSES, WRITES-STATE | yes (delivers into the kid's session) | `--test` |
-| [`enforce show`](#enforce-show) | READ-ONLY | root or `timekpr` group (help text) | itself |
-| [`enforce plan`](#enforce-plan) | READ-ONLY | root or `timekpr` group (help text) | itself |
-| [`enforce apply`](#enforce-apply) | TOUCHES-PROCESSES | root or `timekpr` group (help text) | `enforce plan` |
+| [`enforce show`](#enforce-show) | READ-ONLY | yes in practice | itself |
+| [`enforce plan`](#enforce-plan) | READ-ONLY (see caveat) | yes in practice | itself |
+| [`enforce apply`](#enforce-apply) | TOUCHES-PROCESSES | yes in practice | `enforce plan` |
 | [`enforce chargeback`](#enforce-chargeback) | TOUCHES-PROCESSES, WRITES-STATE | yes for a real run | `--dry-run` |
 | [`enforce grant`](#enforce-grant) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none |
-| [`enforce grants`](#enforce-grants) | READ-ONLY | not enforced | itself |
+| [`enforce grants`](#enforce-grants) | READ-ONLY | yes in practice | itself |
 | [`enforce games`](#enforce-games) | READ-ONLY, or WRITES-STATE with `--forget` | yes in practice | itself |
 | [`enforce revoke`](#enforce-revoke) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none |
 | [`enforce web-block`](#enforce-web-block) | TOUCHES-PROCESSES, WRITES-STATE | yes for a real run | `--dry-run` |
@@ -109,6 +101,7 @@ Command tree:
 familymonctl [-v]
   status | capture-once | capture-run | capture-supervise | capture-probe (hidden) | classify | health
          | heartbeat-once | migrate-state | events | retention | personal-time | conflicts | dashboard
+         | dashboard-cert
   mcp
   schedule  {import, refresh, show, notify-tick}
   enforce   {show, plan, apply, chargeback, grant, grants, games, revoke, web-block}
@@ -132,6 +125,7 @@ familymonctl [-v]
 | `health` | 2 | privacy violation (stderr message) |
 | `health` | 4 | DB integrity not `ok` (stderr message) |
 | `enforce apply` | 3 | refused: would cut off an active session, no `--force` |
+| `enforce grant` | 3 | refused: would cut off an active session; the grant is not stored |
 | `routine start` | 3 | bedtime refused: the current minute would be excluded while a session is active; nothing switched |
 | `policy validate` | 1 | the document is invalid (one `! <error>` line per failing section on stderr; with `--json` the result on stdout) |
 | `policy set`, `config set` | 1 | rejected by validation; nothing written |
@@ -154,13 +148,13 @@ familymonctl status [--json]
 |---|---|---|---|
 | `--json` | flag | off | Print the result of `familymon.ops.status_summary` (the `status` MCP tool) as JSON. |
 
-- Root: no. READ-ONLY. It does not open the DB. It asks `dpkg-query` for the installed package version and reads `policy.yaml` for the monitored user.
+- Root: yes in practice. READ-ONLY. It does not open the DB. It asks `dpkg-query` for the installed package version and reads `policy.yaml` for the monitored user.
 - Text output, one line each: `version: <package version>` (with ` (deb <version>)` when installed from the deb), `state_dir`, `db_path` with `exists=`, `screenshots_dir` with `exists=`, `policy: <path> (exists=...)`, `schedule: <path> (exists=...)`, `monitored user: <user>` or `(none: no policy user)`.
 - JSON keys: `version`, `package_version`, `uid`, `state_dir`, `config_dir`, `monitored_user`, and `{path, exists}` objects `db`, `screenshots_dir`, `policy`, `schedule`.
 - Use it to confirm which state directory a shell resolves to before running anything else.
 
 ```bash
-familymonctl status
+sudo familymonctl status
 ```
 
 ## capture-once
@@ -233,12 +227,12 @@ familymonctl classify [--limit INTEGER] [--redo]
 - `--redo` deletes only rows whose source is `heuristic`, `domain` or `game_process`, then recomputes. Use it to relabel rows shown as `unknown` after a timer gap or after a policy change.
 - Output: `classified N capture(s) (apps=... keys, domains=..., brands=...)` or `re-classified N ...` with `--redo`.
 - Parent decides: `--redo` applies the current classification rules to all history. Change rules only after the parent has chosen the policy, not on one ambiguous data point.
-- Verify: `familymonctl health` (classified 24h and category lines).
+- Verify: `sudo familymonctl health` (classified 24h and category lines).
 - Undo: none for `--redo` beyond re-running it after reverting the rules.
 
 ```bash
-familymonctl classify
-familymonctl classify --redo
+sudo familymonctl classify
+sudo familymonctl classify --redo
 ```
 
 ## health
@@ -253,19 +247,13 @@ familymonctl health [--json]
 |---|---|---|---|
 | `--json` | flag | off | Print the result of `familymon.ops.health_summary` as JSON (`ok`, `exit_code`, `report`, `warnings`, `failures`, `heartbeat`, `capture_problems_today`) and exit with `exit_code`. |
 
-- Root: yes in practice (the DB is root-owned). READ-ONLY on data, with one caveat: opening the DB runs an integrity check and may auto-recover a damaged DB (damaged file set aside, recovery attempted, a `db_recovered` event written).
-- Reads `db_path()` and `screenshots_dir()`.
-- Report lines: as of, total captures, last 1h/24h, last capture age, largest gap 24h, classified 24h, dedup 24h (`n/a` when none eligible), msg full-skips24h, screenshots (count and MB), categories 24h, `heartbeat: <status> (session <session>)` (the newest heartbeat event, else plain capture freshness).
-- Soft warnings on stdout (exit code unchanged): capture stale (last capture older than 180 s), a gap over 300 s in 24h, messaging full-skips over 10% of captures, `! DB was auto-recovered: ...`.
-- Exit 2: privacy violation (an un-redacted screenshot exists for a capture with a messaging window present), message on stderr. Checked before the integrity check; a privacy violation hides an integrity failure.
-- Exit 4: DB integrity is not `ok`.
-- Success lines: `privacy check:    OK (...)` and `db integrity:     ok`.
+- Root: yes in practice (the DB is root-owned). READ-ONLY on data, but opening the DB can repair a damaged one.
+- Exit 0: no privacy violation and the DB is intact (soft warnings may still be printed). Exit 2: privacy violation, message on stderr. Exit 4: DB integrity is not `ok`.
+- What the report lines, warnings and exit codes mean and what to do: [verify, `familymonctl health`](../operate/verify-and-health.md#2-familymonctl-health).
 
 ```bash
-familymonctl health; echo "exit=$?"
+sudo familymonctl health; echo "exit=$?"
 ```
-
-See [../operate/verify-and-health.md](../operate/verify-and-health.md).
 
 ## heartbeat-once
 
@@ -276,16 +264,16 @@ familymonctl heartbeat-once
 ```
 
 - No options. Root: needed in practice (as root it asks logind about the monitored user's session; as anyone else it asks about your own, dev only). Class: WRITES-STATE (inserts a `heartbeat` event).
-- Status thresholds from last capture age: under 180 s `ok`, 180 to 600 s `stale`, 600 s or more `dead`; no captures `never`. If the monitored user has no graphical session (`none`) and nothing fresh, the status is `idle`.
-- Exit code: `ok`=0, `idle`=0, `stale`=1, `dead`=2, `never`=3. A non-zero exit is deliberate: it marks the systemd unit failed. (The dashboard also derives `watcher_down` from an old newest heartbeat; this command never prints it.)
-- The event data holds `status`, `session` (`active`, `locked`, `inactive`, `none` or `unknown`), `age_seconds` and `last_capture_at`.
 - Output: `heartbeat: <status> (last capture <N>s ago|n/a ago; session <label>)`.
-- Safe preview: `familymonctl health` shows the same freshness without writing an event.
+- Exit code: `ok`=0, `idle`=0, `stale`=1, `dead`=2, `never`=3. A non-zero exit is deliberate: it marks the systemd unit failed. What each status means and its thresholds: [verify, Heartbeat](../operate/verify-and-health.md#3-heartbeat).
+- Safe preview: `sudo familymonctl health` shows the same freshness without writing an event.
 - Normally run by `familymon-heartbeat.timer` (root, every minute).
 
 ## migrate-state
 
-Move a monitored user's old per-user state into the root state dir. The package's postinst runs it when `policy.yaml` exists.
+Move a monitored user's old per-user state (releases before the root deployment kept it in `<home of kid>/.local/state/familymon`) into the root state dir.
+
+The package's postinst does the whole switch by itself: it stops the old user units, kills old capture and dashboard processes, removes their unit links from the home directories, runs `migrate-state` when `policy.yaml` exists, and enables the new units ([package steps](files-and-units.md#24-package-payload-deb)). Run it by hand if it failed or there was no `policy.yaml` yet (then add `--user kid`).
 
 ```
 familymonctl migrate-state [--user TEXT]
@@ -353,7 +341,7 @@ familymonctl events [--day YYYY-MM-DD] [--kind TEXT]... [--json]
 
 - Root: needed in practice (the DB is not readable by the kid). READ-ONLY: opens the DB with the read-only engine, so it never triggers recovery.
 - Output: one line per event, `HH:MM:SS  <kind>  <data as JSON>`, then `N event(s) on <date>`. A missing DB is an error.
-- Kinds you may see: `capture_failed`, `capture_tamper`, `heartbeat`, `db_recovered`, `playtime_chargeback`, `screenshots_pruned`, `grant_hours`, `grant_playtime`, `policy_changed`, `config_changed`, `policy_applied`, `web_block`, `lesson_close` (see [files-and-units.md](files-and-units.md)).
+- The kinds and their `data` keys: [Event kinds](files-and-units.md#5-event-kinds).
 
 ```bash
 sudo familymonctl events --day 2026-10-19
@@ -378,12 +366,12 @@ familymonctl conflicts [--day TEXT]
 - Output: `<date>: no conflicts` or `<date>: N conflict(s)` followed by one line per episode.
 
 ```bash
-familymonctl conflicts --day 2026-01-15
+sudo familymonctl conflicts --day 2026-01-15
 ```
 
 ## dashboard
 
-Start the FastAPI dashboard. Requires `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS`.
+Start the FastAPI dashboard. Requires `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS`. What the page shows: [Use the dashboard](../dashboard/README.md). To turn it on: [Set up the dashboard](../dashboard/setup.md).
 
 ```
 familymonctl dashboard [--bind TEXT] [--port INTEGER]
@@ -395,11 +383,10 @@ familymonctl dashboard [--bind TEXT] [--port INTEGER]
 | `--port` | int | `$FAMILYMON_DASH_PORT`, else `8765` | Port. `--port 0` is treated as unset. The routine buttons need a port below 1024 (443 recommended). |
 
 - Root: no, and in production it deliberately does not run as root: the unit runs it as the `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`. Class: TOUCHES-PROCESSES (long-running network server). It serves the state dir's DB (opened read-only) and `schedule.yaml`. The banner reads the newest heartbeat event and a red line summarises the day's `capture_failed` and `capture_tamper` events.
-- Auth: HTTP Basic, one shared user and password from the two env vars. The app raises `RuntimeError` at startup if either is unset or empty. After 10 wrong passwords from one address within 15 minutes that address gets 429, even with the right password.
-- `FAMILYMON_DASH_TLS=on` serves HTTPS with the certificate of [`dashboard-cert`](#dashboard-cert). Without a certificate, or with any value but on or off, the command exits 1; it never falls back to HTTP.
+- Auth: HTTP Basic (realm `familymon`), one shared user and password from the two env vars. The app raises `RuntimeError` at startup if either is unset or empty. After 10 wrong passwords from one address within 15 minutes that address gets 429, even with the right password.
+- `FAMILYMON_DASH_TLS=on` (also `1`, `true`, `yes`, any letter case) serves HTTPS with the certificate of [`dashboard-cert`](#dashboard-cert). `off`, `0`, `false`, `no`, empty or unset serves HTTP. Without a certificate, or with any other value, the command exits 1; it never falls back to HTTP.
 - Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `POST /routine`. Metadata only; no screenshot bytes are served.
-- Routine buttons (today's page): School time, Free time, Bedtime, Back to schedule, with an optional end time. `POST /routine` only leaves a request file in `requests/`; root validates and applies it (`familymon-routine.path`). They need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
-- After a press the page says "Switched. The block follows within a few seconds." or "The laptop is still working on it." and reloads once by itself. "The laptop did not pick the request up. Nothing was switched." means the request was taken back unapplied. A refusal shows as "Not switched: ...".
+- Routine buttons (today's page, [what they do](../dashboard/README.md#switch-a-routine)): `POST /routine` only leaves a request file in `requests/`; root validates and applies it (`familymon-routine.path`). They need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
 - uvicorn runs with `proxy_headers=False`: `X-Forwarded-For` is ignored.
 - Prints `familymon dashboard binding SCHEME://HOST:PORT`, then runs uvicorn.
 - Safety: binding beyond `127.0.0.1` exposes the kid's activity timeline to the network, in clear unless `FAMILYMON_DASH_TLS=on`. Parent decides.
@@ -419,11 +406,14 @@ familymonctl dashboard-cert [--renew] [--if-enabled]
 
 | Option | Meaning |
 |---|---|
-| `--renew` | Make a new one even if the current one is good. Every browser warns again, and computers that [trusted the old one](../operate/install.md#trust-the-certificate-on-the-parents-computers) need the new one. Restart `familymon-dashboard.service` afterwards. |
+| `--renew` | Make a new one even if the current one is good. Restart `familymon-dashboard.service` afterwards: the running server still has the old one. Every browser warns again, and computers that trusted the old one need [the trust steps](../dashboard/certificate.md#renew-the-certificate) again. |
 | `--if-enabled` | Do nothing unless `FAMILYMON_DASH_TLS` is on. Used by the unit's `ExecStartPre`. |
 
 - Root: yes in production. Writes `dashboard-tls.crt` (0644) and `dashboard-tls.key` (root:`familymon` 0640) in `$FAMILYMON_CONFIG_DIR`, else `/etc/familymon`. Needs `openssl`.
-- The certificate names the host name, `<host>.local` and the addresses the laptop has at that moment. After an address change it still works; browsers warn again.
+- Valid for 825 days. The unit's `ExecStartPre` makes a new one when the service starts within 30 days of expiry, so the same trust steps are needed then.
+- Output: the certificate path, its `SHA-256 fingerprint` and `valid until`.
+- The certificate names the host name, `<host>.local`, `localhost` and the addresses the laptop has at that moment. After an address change the host names still match, but opening the laptop by its new address brings the warning back; `--renew` and a restart include it.
+- Making the browser accept it: [Stop the browser's certificate warning](../dashboard/certificate.md).
 
 ---
 
@@ -449,8 +439,8 @@ familymonctl schedule import [--format [kingsinterhigh]] SOURCE
 - Refuses, exit 1, and keeps the current schedule when the file is not JSON (`<SOURCE> is not JSON: ...`), when it is not understood as the format (`timetable export not understood as kingsinterhigh: ...`), or when it yields no lessons (`... no lessons found in it (the current schedule is kept)`).
 - Before writing, copies the current `schedule.yaml` to `schedule.yaml.prev` (one level of undo; copy it back by hand as root).
 - Output: `imported N block(s) -> path (timezone: ...; X school, Y extra, excluded subjects: ...|none; Z break(s))`, then one `  break: LABEL (cats blocks suspended)` line per break, with `[in progress — no lessons today]` when a break covers today.
-- Safety: copy the old file first (`sudo cp /var/lib/familymon/schedule.yaml{,.bak}`); the import overwrites it. Every consumer reads this one file.
-- Undo: re-import the previous export. There is no dry-run.
+- Safety: the import overwrites the schedule, and every consumer reads this one file.
+- Undo: `sudo cp /var/lib/familymon/schedule.yaml.prev /var/lib/familymon/schedule.yaml` (one step back; further back, re-import an older export). There is no dry-run.
 
 ```bash
 sudo familymonctl schedule import ~/Downloads/week.json
@@ -500,7 +490,7 @@ familymonctl schedule notify-tick [--test] [--no-warn] [--warn-cooldown INTEGER]
 | `--no-warn` | flag | off | Skip the live lesson-conflict warning. |
 | `--warn-cooldown` | int (minutes) | 5 | Minutes between repeated warnings for the same lesson and category. |
 
-- Root: yes in production (it reads root state and delivers into the kid's session). A non-root dev run notifies into your own session. Class: TOUCHES-PROCESSES (notifications) and WRITES-STATE (`notified.json`, `warned.json` in the state directory; each is updated only when the notification or warning was actually delivered, so one that could not be delivered is retried on the next tick).
+- Root: yes in production (it reads root state and delivers into the kid's session). A non-root dev run notifies into your own session. Class: TOUCHES-PROCESSES (notifications) and WRITES-STATE (`notified.json`, `warned.json` in the state directory; each is updated only when the notification or warning was actually delivered, so one that could not be delivered is retried on the next tick; a block-start notice only within two minutes of the block's start, after that it is never shown).
 - Personal time: while the policy's `personal_time` window is in effect, one notice per day ("Personal time", with the end time, that no screenshots are taken, that app names and titles are hidden, and that game time still counts). Marked in `personal_time_notified.json` only when delivered, so a kid who logs in later in the window still gets it. Prints `notified: personal time`. Runs before the schedule is read, so it works without a schedule.
 - No schedule: returns silently, exit 0.
 - Block-start notifications: one per due block per day; prints `notified: N`. With no session to notify, nothing is marked done.
@@ -517,7 +507,7 @@ sudo familymonctl schedule notify-tick --test
 
 ## enforce
 
-Drive timekpr-next from the enforcement policy (`policy.yaml`). Runs on the machine timekpr enforces and needs root or the `timekpr` group (stated in help text; the code does not check the uid except for process closing in `web-block`). Live state is read over D-Bus because timekpr 0.5.10's CLI misprints booleans; changes are written by running the `timekpra` command-line tool (so it must be installed and on `PATH`).
+Drive timekpr-next from the enforcement policy (`policy.yaml`). Runs on the machine timekpr enforces. Use `sudo`: the policy and grants are root-only (the help text says root or the `timekpr` group; the code does not check the uid except for process closing in `web-block`). Live state is read over D-Bus because [timekpr 0.5.10's CLI misprints booleans](../operate/troubleshoot.md#booleans-misreported-by-timekpra); changes are written by running the `timekpra` command-line tool (so it must be installed and on `PATH`).
 
 All commands that compute a desired state first:
 
@@ -543,7 +533,7 @@ familymonctl enforce show [--json] [USER]
 | `USER` | text | the policy `user` | Account to show. Without it `policy.yaml` is read for `user:`; no policy is an error (`no policy at <path>; give a user name explicitly`), as is a policy without `user` (`policy.yaml has no 'user'`). |
 | `--json` | flag | off | JSON keys `user`, `active_sessions`, `lockout`, `allowed_weekdays`, `allowed_hours` and `daily_limits` (per full day name), `playtime` (`enabled`, `daily_limits`, `activities` with `mask` and `description`). |
 
-- Root or `timekpr` group (help text). READ-ONLY.
+- Root: yes in practice. READ-ONLY.
 - Output: user, active sessions, lockout, allowed weekdays; per day mon to sun the allowed-hours span (`HH:00-HH:59` for a contiguous run of whole hours, else timekpr's spelling, `(none)` when empty) and `limit=unlimited` or `limit=<n>s` (`unlimited` means 86400 s or more); whether playtime is enabled and, if so, the playtime limits (same labels, `;`-separated) and `activity: mask [description]` lines.
 
 ```bash
@@ -563,7 +553,7 @@ familymonctl enforce plan [--json]
 |---|---|---|---|
 | `--json` | flag | off | JSON keys `user`, `changes` (each `setting`, `live`, `desired`), `count`, `up_to_date`, `safe_now`, `reasons`. |
 
-- READ-ONLY. Reads `policy.yaml`, the Steam library, `grants.json` and live D-Bus state.
+- Root: yes in practice. Reads `policy.yaml`, the Steam library, `grants.json` and live D-Bus state. Changes nothing in timekpr or the policy, but it does record newly seen Steam games in `known_games.json` and drop expired grants from `grants.json`.
 - Nothing to change: `<user>: live state matches policy — nothing to do`.
 - Otherwise: `<user>: N change(s) needed` and per change `<setting>: live: ... desired: ...`.
 - If applying now would be unsafe it prints `!! applying NOW would be unsafe:` with reasons and a note that `apply` refuses without `--force`. Exit code stays 0.
@@ -585,20 +575,24 @@ familymonctl enforce apply [--force]
 |---|---|---|---|
 | `--force` | flag | off | Apply even if it would cut off an active session right now. |
 
-- Root or `timekpr` group (help text). Class: TOUCHES-PROCESSES (changes are made by running `timekpra`, one call per change, aborting on the first failure). When it applied something and the DB exists it writes a `policy_applied` event (`user`, `changes` as setting names, `forced`); nothing when up to date or refused.
+- Root: yes in practice. Class: TOUCHES-PROCESSES (changes are made by running `timekpra`, one call per change, aborting on the first failure). When it applied something and the DB exists it writes a `policy_applied` event (`user`, `changes` as setting names, `forced`); nothing when up to date or refused.
 - No changes: prints `nothing to do`, exit 0.
 - A window that excludes the current time is not unsafe when the live hours already exclude it, unless the change brings in a `terminate`, `kill` or `shutdown` lockout. This lets the hourly run converge at night, after a manual bedtime or an expired grant.
 - Unsafe without `--force`: prints reasons to stderr and exits 3 (`refusing to apply — it would cut off an active session`).
 - Otherwise prints the changes, applies them and prints `applied N change(s) to <user>`.
 - Safety: narrowing allowed hours to exclude the current hour while the kid is logged in ends the session. Do not pass `--force` unless the parent said so; otherwise wait for logout. `familymon-enforce.service` runs this hourly and will show failed on exit 3.
-- Preview: `enforce plan`. Verify: `enforce show` after a few seconds (timekpr may apply some changes on its own polling interval; the interval is not stated in this repo's code). Undo: restore the policy (for example [`policy set`](#policy-set) with `policy.yaml.prev`) and apply again.
+- Preview: `enforce plan`. Verify: `enforce show` after a few seconds (timekpr picks some changes up on its own poll). Undo: restore the policy (for example [`policy set`](#policy-set) with `policy.yaml.prev`) and apply again.
 - For a one-off exception use [`enforce grant`](#enforce-grant), never a raw `timekpra --setallowedhours` (persistent, and the reconciler reverts it).
 
 ```bash
-sudo familymonctl enforce plan && sudo familymonctl enforce apply
+sudo familymonctl enforce plan
 ```
 
-(Run these as two separate steps and check the plan output before applying.)
+Read the plan output first. Then, as a separate step:
+
+```bash
+sudo familymonctl enforce apply
+```
 
 ### enforce chargeback
 
@@ -612,7 +606,7 @@ familymonctl enforce chargeback [--dry-run]
 |---|---|---|---|
 | `--dry-run` | flag | off | Report what would be charged; change nothing. |
 
-- Root for a real run (`timekpra` needs root or the `timekpr` group; the watermark is in the root state directory). Class: TOUCHES-PROCESSES and WRITES-STATE: subtracts from the timekpr PlayTime counter (`timekpra --setplaytimeleft`), writes `playtime_charges.json`, writes a `playtime_chargeback` event to the root DB. `--dry-run` is READ-ONLY.
+- Root for a real run (`timekpra` needs root or the `timekpr` group; the watermark is in the root state directory). Class: TOUCHES-PROCESSES and WRITES-STATE: subtracts from the timekpr PlayTime counter (`timekpra --setplaytimeleft`), writes `playtime_charges.json`, writes a `playtime_chargeback` event to the DB. `--dry-run` is READ-ONLY.
 - Reads `/var/lib/familymon/captures.db` strictly read-only. If the stored watermark is above the DB's newest capture id (the DB was replaced, recovered or migrated), the watermark is reset for today instead of silently never charging again.
 - Policy keys: `games.enabled` and `games.charge_browser_games` must both be true, otherwise it prints `chargeback disabled (needs games.enabled and games.charge_browser_games)` and exits 0. `games.charge_browser_games_when` is `visible` (default) or `focused`; any other value is an error. The per-run cap is 1800 s.
 - No capture DB yet: prints `<user>: no capture DB at ... yet — nothing to charge`, exit 0.
@@ -634,17 +628,18 @@ familymonctl enforce grant [--until HH:MM] [--from HH:MM] [--playtime DURATION] 
 | Argument / option | Type | Default | Meaning |
 |---|---|---|---|
 | `USER` | text | required | Account to grant to. Must equal the policy `user` (for `--playtime` as well). Otherwise: `policy user is 'kid', not '<user>'`, exit 1. |
-| `--until` | `HH:MM` | none | Extend today's allowed hours until this time (inclusive). |
+| `--until` | `HH:MM` | none | Extend today's allowed hours until this time (inclusive). Must not be earlier than `--from` (default now), otherwise `--until HH:MM is already past (now HH:MM)`, exit 1. |
 | `--from` | `HH:MM` | now | Grant start. |
 | `--playtime` | duration | none | Extra game minutes today, e.g. `20m` or `1h` (counter adjust). |
 | `--note` | text | empty | Why; kept with the grant. |
 
 - Root: effectively yes (writes `grants.json` and the DB, and calls timekpr). Class: TOUCHES-PROCESSES and WRITES-STATE. No dry-run and no `--force`.
 - At least one of `--until` or `--playtime` is required, otherwise ClickException. Both may be given; `--until` is processed first.
+- While a bedtime switched on by hand is on or about to start, `--until` is refused (`bedtime was switched on by hand; stop that first (routine stop)`, exit 1). `--playtime` alone is not affected.
 - Durations: `2h30m`, `45m`, `90s`, or an integer or digits (seconds). An invalid duration is an error, exit 1. `--until` and `--from` must be `HH:MM` (`until must be HH:MM (00:00-23:59), got ...`).
 - `--until` path: stores the grant, recomputes the desired state (policy plus grants) and runs the live-session guard that `enforce apply` runs, because applying the grant would also apply any policy change still pending on disk. If the whole plan is safe, it applies the timekpr changes and writes a `grant_hours` event. If the whole plan would cut the active session, only today's widened `allowed_hours[<today>]` change is applied and the rest is deferred. If the policy is missing or unusable, it errors. On any failure it removes only the grant it was adding; earlier grants of the day stay. Output: `<user>: allowed until END today (START-END); N timekpr change(s) applied`, plus, when something was deferred, `pending policy changes NOT applied (would cut the active session): <settings> — enforce plan, then enforce apply`.
 - Refusal, exit 3: when even today's window would not cover the current time (for example `--from` later today while a pending policy change excludes now), nothing is stored. The CLI prints the reasons and a hint to apply the pending policy first (`enforce plan`, then `enforce apply`) or wait for logout. The MCP error text starts `refusing to apply the grant — it would cut off an active session:`.
-- `--playtime` path: adds seconds to the timekpr counter (`timekpra --setplaytimeleft`) and writes a `grant_playtime` event. Output: `<user>: +Ns game time today`.
+- `--playtime` path: adds seconds to the timekpr counter (`timekpra --setplaytimeleft`) and writes a `grant_playtime` event. It is not stored in `grants.json`, so `enforce grants` does not list it. The hourly reconciler never touches that counter, so the minutes are not reverted. Output: `<user>: +Ns game time today`.
 - Parent decides: every grant. Do not grant on the kid's request alone.
 - Verify: [`enforce grants`](#enforce-grants), then `enforce show`. Undo: [`enforce revoke`](#enforce-revoke) (hours only; a playtime grant is a counter adjustment and has no revoke).
 
@@ -723,13 +718,13 @@ familymonctl enforce web-block [--dry-run] [--schedule FILE]
 | `--schedule` | existing file | `/var/lib/familymon/schedule.yaml` | Schedule YAML to evaluate. |
 
 - Needs `web_block.enabled: true` and a string `user` in `policy.yaml`. A bad `web_block` config is an error.
-- Root for a real run. Class: TOUCHES-PROCESSES and WRITES-STATE. Writes `/etc/opt/chrome/policies/managed/familymon.json` (a write failure for lack of permission says to run as root), writes `web_block` and `lesson_close` events to the root DB, may send the user a notification, and may close forbidden processes.
+- Root for a real run. Class: TOUCHES-PROCESSES and WRITES-STATE. Writes `/etc/opt/chrome/policies/managed/familymon.json` (a write failure for lack of permission says to run as root), writes `web_block` and `lesson_close` events to the DB, may send the user a notification, and may close forbidden processes.
 - The process sweep scans whenever web-block is enabled, but closes processes only while a lesson is in progress and only as root. It refuses uid 0. Matching processes of the policy user get SIGTERM, then SIGKILL after a 3 s grace.
 - No schedule file and web-block enabled: prints a warning that nothing will be blocked until one is imported.
 - While `web_block.enabled` is true the file always holds the base keys `DnsOverHttpsMode: "off"`, `EncryptedClientHelloEnabled: false`, `DeveloperToolsAvailability: 0`, plus `ExtensionInstallForcelist` and a `3rdparty` entry for the extension (from [`extension build`](#extension-build)) when the build ships one. `web_block.block_private` is `lessons` (default), `always` or `off`; when private windows are blocked (`always`, or `lessons` during a lesson) the keys `IncognitoModeAvailability: 1` and `BrowserGuestModeEnabled: false` are added. During a lesson the document also gets `URLBlocklist` and, if there are allowed domains, `URLAllowlist`. Default blocked categories: `messaging`, `social`, `games`. Never blocked: `meet.google.com`, `teams.microsoft.com`, `zoom.us`.
 - Dry-run output: the plan description, a school-break line if any, and when a document exists the extension, private-window setting, policy file path (exists or absent), block set, the desired JSON and `change needed: yes|no`; then, when enabled, `forbidden apps running now (closed only during a lesson): ...`.
 - Real output: `converged: ...`, `updated: ...`, or `closed during <subject>: names (N process(es))`.
-- Safety: this can kill the kid's browser mid-lesson. Chrome's URLBlocklist only applies on navigation; already-open tabs are closed by the extension. Chrome started with `--disable-extensions` runs without it, so the sweep closes it. Dry-run still scans processes (read-only).
+- Safety: this can kill the kid's browser mid-lesson. Chrome's URLBlocklist only applies on navigation; already-open tabs are sent to a "blocked" page by the extension. Chrome started with `--disable-extensions` runs without it, so the sweep closes it. Dry-run still scans processes (read-only).
 - Verify: `--dry-run`, then check the policy file. Undo: set `web_block.enabled: false` in `policy.yaml`; the next real run as root deletes `/etc/opt/chrome/policies/managed/familymon.json` entirely (base keys included) and records a `web_block` event. Disabled mode also skips the process sweep.
 
 ```bash
@@ -740,13 +735,7 @@ sudo familymonctl enforce web-block --dry-run
 
 ## routine
 
-Switch a routine on by hand, over the schedule. See [../concepts.md](../concepts.md) for what each routine does and what it overrides.
-
-| Routine | Effect while it holds |
-|---|---|
-| `school` | The lesson block is up (Chrome policy, browser sweep, `forbid_apps`). Needs `web_block.enabled: true`. |
-| `free` | No lesson block. Lessons it covers are not warned about and are not conflicts. Game budget, bedtime and total limits are unchanged. |
-| `bedtime` | Today's allowed hours are cut, so timekpr locks the session. Starts after a notice of two to three minutes. The lockout is `lock` meanwhile. |
+Switch a routine on by hand, over the schedule: `school` puts the lesson block up (needs `web_block.enabled: true`), `free` keeps it down, `bedtime` locks the session after a notice of two to three minutes. What each one does: [Switch a routine](../dashboard/README.md#switch-a-routine). What it overrides: [concepts, manual routines](../concepts.md#51-manual-routines-the-parents-override-for-today).
 
 One routine at a time: a new one replaces the one that is on. It ends at `--until` (today, exclusive), else at midnight, or at `routine stop`.
 
@@ -859,7 +848,7 @@ familymonctl policy set SOURCE
 - Root: yes in practice. Class: WRITES-STATE.
 - Validates exactly as [`policy validate`](#policy-validate). Invalid: exit 1, `policy rejected: <errors joined by "; ">`; nothing is written.
 - Copies the current file to `policy.yaml.prev` (one level of undo, root-only 0600), unless the new text is identical to the current file: then the existing `.prev` is kept, so a retry cannot overwrite the undo copy (the `previous` path in the result is the existing `.prev`, or null). Then writes the document verbatim (comments kept) through a temp file and a rename, mode 0600, owner root. Writes a `policy_changed` event (`changed` top-level keys, `previous` path) when the DB exists.
-- Applies nothing to timekpr: hours, limits, lockout and game budgets need `enforce plan` then `enforce apply`, while `user`, `personal_time`, `web_block` and `retention` are read by their own timers and act within minutes, `retention` irreversibly (it deletes screenshots). Output: `wrote <path> (previous kept at <path>.prev)`, then one `  <key>: <what makes it take effect>` line per changed top-level key, or `  no top-level key changed`. The texts follow [config.md](config.md) section 2; a key familymon does not know is reported as `unknown key` (usually a typo).
+- Applies nothing to timekpr. The output says, per changed key, what makes it take effect ([Which change needs what](config.md#2-which-change-needs-what)): `wrote <path> (previous kept at <path>.prev)`, then one `  <key>: <...>` line per changed top-level key, or `  no top-level key changed`. A key familymon does not know is reported as `unknown key` (usually a typo). `retention` acts within minutes and irreversibly (it deletes screenshots).
 - Next steps for `user`, `lockout`, `allowed_hours`, `daily_limits`, `games`: `enforce plan`, then `enforce apply` (or wait for the hourly reconciler).
 - Parent decides: every value in the policy. Undo: `sudo familymonctl policy set /var/lib/familymon/policy.yaml.prev` (this makes the current file the new `.prev`), then plan and apply again if enforced keys changed.
 
@@ -912,7 +901,7 @@ familymonctl config set NAME SOURCE
 
 | Argument | Type | Default | Meaning |
 |---|---|---|---|
-| `NAME` | one of the five names | required | File to replace. |
+| `NAME` | one of the six names | required | File to replace. |
 | `SOURCE` | path, or `-` for stdin | required | The whole new file. An override replaces the bundled file entirely, so start from `config get`. |
 
 - Root: yes in practice. Class: WRITES-STATE.
@@ -937,7 +926,7 @@ Serve the operator surface as MCP tools on stdin and stdout, for the parent's AI
 familymonctl mcp
 ```
 
-- No options. Root: required in production (launched as `ssh kid-laptop sudo -n familymonctl mcp`; the sudoers rule `/etc/sudoers.d/familymon-mcp` lets the `familymon-admin` group run exactly this command). The code does not check the uid; a non-root run works on the dev state dir. Class: TOUCHES-PROCESSES (long-running server); its tools are read-only, write or enforcing, each calling the same `familymon/ops.py` function as the matching command here.
+- No options. Root: required in production (launched as `ssh kid-laptop sudo -n familymonctl mcp`; who may do that: [Setup on the laptop](mcp.md#2-setup-on-the-laptop)). The code does not check the uid; a non-root run works on the dev state dir. Class: TOUCHES-PROCESSES (long-running server); its tools are read-only, write or enforcing, each calling the same `familymon/ops.py` function as the matching command here.
 - Stdio only; nothing listens on the network. Runs until the client closes stdin, then exits 0.
 - Needs the `mcp` Python extra (bundled in the deb). Without it: exit 1, `the MCP server needs the 'mcp' extra (uv sync --extra mcp): ...`. In a dev checkout use `uv run --extra mcp familymonctl mcp`.
 - `--help` is answered without starting the server.
@@ -975,9 +964,4 @@ familymonctl extension build --key private/chrome-extension-key.pem --out /tmp/f
 
 ## Related
 
-- Units that run these commands on a schedule: [files-and-units.md](files-and-units.md)
-- Policy and config keys: [config.md](config.md)
-- MCP tools: [mcp.md](mcp.md)
-- Health checks: [../operate/verify-and-health.md](../operate/verify-and-health.md)
-- Failure modes: [../operate/troubleshoot.md](../operate/troubleshoot.md)
-- Testing and shipping: [../develop/testing-and-shipping.md](../develop/testing-and-shipping.md)
+All pages: [the docs index](../README.md).

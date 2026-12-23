@@ -10,16 +10,16 @@ Familymon takes a **monitor-and-react** approach instead: record what is on scre
 
 ## Who it is for
 
-Parents supervising their own minor children, **openly**. The child knows the laptop is monitored, knows what is recorded and what is not (chats are never captured to image), and can see the rules.
+Parents supervising their own minor children, **openly**. The child knows the laptop is monitored, knows what is recorded and what is not, and knows the rules. [What your child sees, and what is recorded](../what-your-child-sees.md) is written to be read together. It also names the limit of the chat redaction: only apps and sites on the list in `messaging_apps.yaml` are blacked out, and web chats are recognised by the tab's title only, which misses some ([details](../concepts.md#82-messaging-redaction)).
 
 It is not for monitoring partners, employees, other adults, or children who haven't been told. Monitoring another adult's device without their knowledge is abuse and, in most places, a crime. A change whose purpose is to hide the monitoring from the monitored person will not be accepted.
 
-The parent is assumed to operate familymon through an AI agent (see [../../AGENTS.md](../../AGENTS.md)): the parent says what they want, the agent translates it into configuration, previews, applies and verifies. There is no settings UI on purpose.
+The parent is assumed to operate familymon through an AI agent (see [../../AGENTS.md](../../AGENTS.md)): the parent says what they want, the agent translates it into configuration, previews, applies and verifies. There is no settings UI on purpose. What cannot wait for a conversation is on the dashboard: reading the day, and switching school time, free time or bedtime on for today ([how to use it](../dashboard/README.md)).
 
 ## Goals
 
 1. **See the day as it happened.** A per-day timeline of activity categories, with the lessons overlaid, so "what did you do during Maths?" has an answer that is neither a guess nor a screenshot archive to trawl.
-2. **Lesson time is lesson time.** During a scheduled lesson the obvious distractions are blocked in the browser, open tabs on them are closed, other browsers and listed apps are closed, and anything that slips through (a game, a chat app) is flagged and the child is warned on the spot.
+2. **Lesson time is lesson time.** During a scheduled lesson the obvious distractions are blocked in the browser, open tabs on them are moved to a "blocked" page, other browsers and listed apps are closed, and anything that slips through (a game, a chat app) is flagged and the child is warned on the spot.
 3. **Limits that hold.** Allowed hours, daily budgets and game budgets are enforced by a root daemon the child can't stop, and browser games count against the game budget like native ones.
 4. **The child can't switch it off.** Everything that decides, records or enforces runs as root with state the child can't read; what can't be prevented from inside the child's own session is detected and shown.
 5. **Screenshots never leave the laptop.** Titles, app names and classifications stay on it until the parent reads them: over the LAN on the dashboard, over SSH with the CLI, or through the MCP tools into the parent's agent, which may pass them on to the model provider that agent uses. There is no upload, no cloud account and no telemetry.
@@ -30,22 +30,22 @@ The parent is assumed to operate familymon through an AI agent (see [../../AGENT
 
 - **Covert monitoring.** See above.
 - **Perfect enforcement.** A determined teenager with physical access can boot something else. Familymon assumes a standard (non-admin) account, locked firmware and boot loader, and a parent who looks at the dashboard. The goal is that circumvention takes effort and leaves a trace, not that it is impossible.
-- **Reading the content of chats.** Messaging windows are redacted; their titles are recorded (the app and, for web chats, the page title), their content never.
+- **Reading the content of chats.** The windows of the chat apps and sites on the list are redacted; their titles are recorded (the app and, for web chats, the page title), their content never. A chat that the list misses is captured like any other window, which is a gap and not a goal.
 - **Replacing timekpr-next.** Time and per-app budgets are timekpr's job; familymon drives it and adds what it can't see.
 - **Windows, macOS, other desktops.** The capture is built on KWin (KDE Plasma 6, Wayland). Ports were considered and rejected along with commercialisation (see the decision log; the market research behind it is kept in the maintainer's private notes).
 
 ## Principles
 
-These are the rules the code and the docs are held to. They are repeated for agents in `AGENTS.md`.
+These are the rules the code and the docs are held to. The rules an agent has to follow are in [AGENTS.md](../../AGENTS.md#rules-that-are-never-optional).
 
 - **Disclosed monitoring.** The monitored person knows. Nothing is built to hide familymon from them.
 - **The parent decides policy.** The code implements rules; it doesn't invent them. When a result looks wrong, first establish the facts, then separate a bug (fix it) from a policy question (show the parent the trade-off with real examples and let them choose).
 - **Trust-resistant signals.** No signal the child controls may pause, weaken or disable monitoring. Game detection keys on what is installed, not on a flag a process can set. (A GameMode-based pause was built and reverted at once: `gamemoderun firefox` would have switched capture off.)
-- **Privacy by construction, failing safe.** Chats are redacted from the window manager's geometry, never by analysing pixels; when redaction can't be done safely, the screenshot is dropped. Over-redacting is the acceptable failure; leaking is not. Raw screenshots of the child's session are never taken, not even for diagnostics.
+- **Privacy by construction, failing safe.** Chats on the list are redacted from the window manager's geometry, never by analysing pixels; when redaction can't be done safely, the screenshot is dropped. Over-redacting is the acceptable failure; leaking is not. Raw screenshots of the child's session are never taken, not even for diagnostics.
 - **Local first.** Analysis happens on the laptop. The dashboard is a LAN service, not a cloud account.
 - **Root owns the truth.** State, rules and history live where only root writes. Anything read from the child's home or session is untrusted input.
 - **Detect what you can't prevent.** Silence must never look like "nothing happened": a failed capture while the child is logged in is an event and a red banner, not a quiet gap.
-- **Preview, apply, verify.** Every change has a dry run; every apply is checked afterwards; nothing that could end the child's live session happens without the parent saying so.
+- **Preview, apply, verify.** A change is previewed where a dry run exists, and where none exists the current state is noted first; every apply is checked afterwards; nothing that could end the child's live session happens without the parent saying so.
 - **Current but tested dependencies.** Environments are upgraded continuously, and a locked set reaches the child's laptop only after the test suite passed against it.
 
 ## The original constraints, and where they ended up

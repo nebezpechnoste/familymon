@@ -17,9 +17,19 @@
 [![privacy](https://img.shields.io/badge/privacy-nothing_leaves_the_laptop-2ea44f)](docs/design/goals.md)
 [![AI agent](https://img.shields.io/badge/operated_by-your_AI_agent_(AGENTS.md)-D97757?logo=anthropic&logoColor=white)](AGENTS.md)
 
-Parental-control software for a child's Linux laptop (KDE Plasma 6 on Wayland). It records what is on screen, classifies the activity on the device, compares it with the school timetable, and enforces time, game and lesson-time limits. Everything stays on the laptop.
+Parental-control software for a child's Linux laptop (KDE Plasma 6 on Wayland). It records what is on screen, classifies the activity on the device, compares it with the school timetable, and enforces time, game and lesson-time limits. There is no cloud account and nothing is uploaded; who gets to see what is under [Privacy](#privacy).
 
-Familymon has no settings UI. An AI agent acting for the parent (for example Claude Code) is the interface: the parent says what they want, in words or by pasting a timetable, and the agent turns that into configuration, previews it, applies it, verifies it and explains it back. If you are that agent, start at [`AGENTS.md`](AGENTS.md).
+Familymon has no settings UI. An AI agent acting for the parent (for example Claude Code) is the interface: the parent says what they want, in words or by pasting a timetable, and the agent turns that into configuration, previews it, applies it, verifies it and explains it back. For the day itself the parent needs no agent: the dashboard shows what happened and has buttons for school time, free time and bedtime ([how to use it](docs/dashboard/README.md)). If you are that agent, start at [`AGENTS.md`](AGENTS.md).
+
+## Documentation
+
+**[docs/README.md](docs/README.md) is the index: it lists the tasks in plain words and links to the exact place.** The most common ones:
+
+- [Open the dashboard](docs/dashboard/README.md#open-it) and [switch school time, free time or bedtime on](docs/dashboard/README.md#switch-a-routine)
+- [Stop the browser's certificate warning](docs/dashboard/certificate.md) ("Your connection is not private")
+- [Give one more hour tonight](docs/operate/today.md#one-more-hour-tonight), or [more game time today](docs/operate/today.md#more-game-time-today)
+- [Read what your child sees, and what is recorded](docs/what-your-child-sees.md)
+- [Install familymon](docs/operate/install.md), or [update it](docs/operate/install.md#update-familymon)
 
 ## Who it is for
 
@@ -28,14 +38,14 @@ Parents supervising their own minor children, **openly**. The child knows the la
 ## What it does
 
 - **Captures** the window list and a screenshot every 60 s, keeping a screenshot only when it differs from the recent ones. No screenshot while the screen is locked or the session is in the background.
-- **Redacts chats before anything is stored.** Messaging windows (native apps by window class, web chats by page title) are blacked out of the screenshot using the window manager's geometry, never by looking at pixels. If a chat window can't be mapped safely, the whole screenshot is dropped. Windows on other virtual desktops count as not on screen, like minimized ones.
+- **Redacts the chats it knows before anything is stored.** The windows of the apps and sites listed in `messaging_apps.yaml` (native apps by window class, web chats by page title) are blacked out of the screenshot using the window manager's geometry, never by looking at pixels. If such a window can't be mapped safely, the whole screenshot is dropped. Web chats are recognised by the tab's title only, so some are missed ([what is and is not covered](docs/concepts.md#82-messaging-redaction)). Windows on other virtual desktops count as not on screen, like minimized ones.
 - **Classifies** each capture locally with cheap heuristics: application categories from desktop files, domain categories from a bundled list, brand keywords in browser titles. One primary category per capture, chosen by a priority rule over all visible windows (a focused chat can't hide a visible game), plus the full set of categories present.
 - **Knows the school timetable.** Imports the weekly schedule (Kings InterHigh student-portal JSON is the supported format), merges parent extras (subjects to ignore, custom blocks, holidays), and flags distraction during lessons: games, social media, messaging, and streaming video from known platforms. Plain browsing is not flagged, because lessons run in the browser.
 - **Lets the parent override the day.** School time, free time or bedtime can be switched on at any moment, over the schedule, from the CLI, the MCP tools or buttons on the dashboard (from another device, with the dashboard on a port below 1024), and ends by itself.
 - **Shows** a per-day timeline, the lesson conflicts and capture health on a LAN dashboard, and pops desktop notifications when a block starts and when a distraction is seen during a lesson.
 - **Enforces** through [timekpr-next](https://github.com/polesapart/timekpr-next): allowed hours, daily budgets, and game budgets for games detected from the installed Steam library plus a parent list. A policy file is reconciled every hour, with a guard that refuses to cut a live session; one-off grants extend a day without being reverted; browser-game minutes, which timekpr can't see, are charged to the same budget.
-- **Blocks during lessons** with Chrome's managed policy: a URL blocklist by category, a force-installed extension that closes tabs already open on blocked sites, private windows off. Other browsers and listed apps are closed while a lesson runs.
-- **Resists tampering.** Everything runs as root with state the child can't read; the only familymon code that runs under the child's account is a short-lived capture helper, once per tick. What the child can still do (log out, kill the helper) is detected and shown, never silent. See [docs/develop/tamper-resistance.md](docs/develop/tamper-resistance.md).
+- **Blocks during lessons** with Chrome's managed policy: a URL blocklist by category, a force-installed extension that moves tabs already open on blocked sites to a "blocked" page, private windows off. Other browsers and listed apps are closed while a lesson runs.
+- **Resists tampering.** Everything that stores, decides or enforces runs as root with state the child can't read; the dashboard has an unprivileged account of its own. The only familymon code under the child's account is a short-lived capture helper, once per tick, and the lesson-block extension in Chrome, which Chrome's managed policy installs and the child can't remove. When the child stops that helper, the dashboard shows it. What they can still do, and what of it does not show, is in [What the child can get around](docs/what-your-child-sees.md#what-the-child-can-get-around).
 - **Operable by the parent's AI agent as MCP tools.** The same operator surface (status, health, policy get/validate/set, enforce plan/apply, grants and more) is available as typed MCP tools over SSH (`familymonctl mcp`, stdio, nothing listens on the network), with per-tool permissions. See [docs/reference/mcp.md](docs/reference/mcp.md).
 - **Checks itself.** A root heartbeat knows whether the child is logged in; `familymonctl health` audits the data, including a hard privacy check; a damaged database recovers itself when opened.
 
@@ -44,7 +54,7 @@ Parents supervising their own minor children, **openly**. The child knows the la
 What the code does:
 
 - Screenshots never leave the laptop. Titles, app names and classifications stay on it until the parent reads them: on the dashboard over the LAN, with the CLI over SSH, or through the MCP tools into the parent's AI agent, which may pass them on to the model provider it uses. There is no upload, no cloud account, no telemetry.
-- Messaging windows are redacted at capture time. `familymonctl health` fails if a screenshot with a chat present ever reaches disk unredacted.
+- Chats are blacked out at capture time, but only for the apps and sites listed in `messaging_apps.yaml`. As shipped that is the common chat apps, two mail programs and, in a browser, WhatsApp Web, Discord, Messenger (not verified) and Telegram Web, as far as the tab's title gives them away. A Telegram Web tab that shows only the chat's name, a chat inside Facebook, webmail, any other web chat, a chat program that is not on the list and a message in a desktop notification are captured like everything else ([details](docs/concepts.md#82-messaging-redaction)). The parent can add to the list. `familymonctl health` fails if a screenshot with a listed chat on screen reaches disk unredacted; it cannot notice a chat that the list misses.
 - Screenshots are deleted after 90 days by a daily job (`retention.screenshots_days` in `policy.yaml`; `0` keeps them). Capture rows and classifications stay, so the timeline keeps its history without the images.
 - Personal time: from an evening hour the parent picks (`personal_time` in `policy.yaml`) until the bedtime lock, no screenshots are taken and the dashboard shows only categories and durations, no app names or titles. Game time still counts.
 - Window titles of everything on screen are recorded; they are the classification signal. They live in a database that only root and the unprivileged dashboard account can open; the dashboard opens it read-only. Logs carry capture ids, states and errors.
@@ -61,30 +71,18 @@ What the host should do: encrypt the disk; keep swap off or encrypted, because s
 
 ## Install and operate
 
-Build the package on another machine (`scripts/build-deb.sh`), publish it to a flat apt repo (`scripts/publish-deb.sh`), install it on the child's laptop, write `/var/lib/familymon/policy.yaml` from the shipped example, and import the timetable. The step-by-step guide is [docs/operate/install.md](docs/operate/install.md). From there, configuration is a conversation with the agent: [docs/operate/configure-from-intent.md](docs/operate/configure-from-intent.md).
-
-## Documentation
-
-| | |
-|---|---|
-| [AGENTS.md](AGENTS.md) | Entry point for an AI agent operating familymon, and the rules that are never optional |
-| [docs/concepts.md](docs/concepts.md) | How the parts fit together |
-| [docs/operate/](docs/operate/) | Install, configure from the parent's intent, verify, troubleshoot |
-| [docs/reference/](docs/reference/) | CLI, configuration, files, units and events |
-| [docs/reference/mcp.md](docs/reference/mcp.md) | The MCP tools the parent's agent can use over SSH |
-| [docs/develop/](docs/develop/) | Architecture, tamper resistance, testing and shipping |
-| [docs/design/](docs/design/) | Goals and principles, and the decision log with the reasoning |
-| [docs/PLAN.md](docs/PLAN.md) | The original plan, kept for history; parts of it are superseded |
+[Build the package](docs/develop/testing-and-shipping.md#building-the-deb) on another machine (`scripts/build-deb.sh`), publish it to a flat apt repo (`scripts/publish-deb.sh`), install it on the child's laptop, write `/var/lib/familymon/policy.yaml` from the shipped example, and import the timetable. The step-by-step guide is [docs/operate/install.md](docs/operate/install.md). From there, configuration is a conversation with the agent: [docs/operate/configure-from-intent.md](docs/operate/configure-from-intent.md).
 
 ## Status and known gaps
 
 Familymon is in daily use in one household. Gaps, deliberate for now:
 
+- Only chats that the list in `messaging_apps.yaml` recognises are blacked out. In a browser it goes by the tab's title, which [misses some chats](docs/concepts.md#82-messaging-redaction). Filtering by address is planned, not built.
 - Only Chrome is governed during lessons; other browsers are closed, not filtered. There is no DNS layer, so what non-browser apps do on the network is timekpr's business (process budgets), not familymon's.
 - The lesson rule flags known entertainment video and allows everything else. The planned inversion (allow only class platforms during lessons) is not built.
 - Classification is heuristic only. The OCR, keyword and local vision-model stages of the original plan are still planned, not built; their dependencies are not shipped until they are.
 - The live lesson warning only sees captures that the 5-minute classification pass has labelled, so a short distraction can escape the warning. It still shows in the timeline.
-- The dashboard's HTTPS is off by default and uses a self-signed certificate. [Computers can be told to trust it](docs/operate/install.md#trust-the-certificate-on-the-parents-computers); phones keep warning. An app of our own that pins the certificate, or a certificate on the parent's domain, would end that. Not built.
+- The dashboard's HTTPS is off by default and uses a self-signed certificate. [Computers can be told to trust it](docs/dashboard/certificate.md); [phones keep warning](docs/dashboard/certificate.md#phones-and-tablets). What would end that is in the [decision log](docs/design/decisions.md#2026-12-23--the-dashboard-can-serve-https-with-its-own-certificate); it is not built.
 
 ## Contributing and security
 

@@ -151,7 +151,7 @@ def create_app(
         # Decided before anything queues for a worker thread: later the laptop
         # may have dropped the address the request came from. A pipelined
         # request still gets here late; what closes that is cutting the unit
-        # off from `lo` (docs/operate/install.md).
+        # off from `lo` (docs/dashboard/setup.md).
         request.state.why_not = _why_not(request, own_address)
         # A page that frames the dashboard could lure a click onto a button.
         response = await call_next(request)

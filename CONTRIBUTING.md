@@ -6,7 +6,8 @@ you write code.
 
 ## Ground rules
 
-- **Disclosed monitoring only.** See *Acceptable use* in the README. Features
+- **Disclosed monitoring only.** See [Who it is for](README.md#who-it-is-for) in
+  the README. Features
   whose purpose is to hide monitoring from the monitored person will be
   declined.
 - **Trust-resistant signals.** Never let the monitored user control a signal
@@ -14,14 +15,21 @@ you write code.
   a "game running" signal because anyone can wrap any process in
   `gamemoderun`.) Detect from installed or system state instead.
 - **Privacy by default.** Screenshots stay on the machine that captured them.
-  Messaging windows are never captured to image. Don't add network egress
-  without an explicit, documented opt-in.
+  Windows on the messaging list (`messaging_apps.yaml`) are never captured to
+  image. Chats that the list misses are; web chats are recognised by the tab's
+  title only ([the gaps](docs/concepts.md#82-messaging-redaction)). Don't
+  weaken this, and don't add network egress without an explicit, documented
+  opt-in.
 - **Tests never touch real processes or real user state.** Destructive code
   paths (killing processes, applying timekpr limits, writing browser policy)
   must be tested only against things the test itself spawned or created in a
   temp dir.
 
 ## Development
+
+Where the code is: [architecture](docs/develop/architecture.md). Test rules, the
+package and releases: [testing and shipping](docs/develop/testing-and-shipping.md).
+All pages: [docs/README.md](docs/README.md).
 
 ```bash
 uv sync --all-extras
@@ -35,7 +43,7 @@ only when the tests pass. Keep `pyproject.toml` constraints loose (`>=`).
 ## Pull requests
 
 - Keep each PR to one focused change, with tests for new behaviour.
-- In the description, say what you verified and on which desktop (KDE
-  Wayland, X11, …).
+- In the description, say what you verified and on which distribution and
+  Plasma version (the capture works on KDE Plasma 6 on Wayland only).
 - By contributing you agree that your contribution is licensed under
   GPL-3.0-or-later.

@@ -1,12 +1,10 @@
 # Configuration reference
 
-Read this when you need the exact file, key, type, default or reload behaviour of any familymon configuration, or when you must decide whether a change needs `familymonctl enforce apply`, a service restart, or nothing. Related: [concepts](../concepts.md), [configure from intent](../operate/configure-from-intent.md), [verify and health](../operate/verify-and-health.md), [troubleshoot](../operate/troubleshoot.md), [CLI reference](cli.md), [files and units](files-and-units.md).
-
-Placeholders used throughout: monitored account `kid`, host `kid-laptop`, timezone Europe/Berlin.
+Every configuration file, key, type and default, and what makes a change take effect. Other pages: [the docs index](../README.md).
 
 Conventions:
 
-- "Parent decides" marks a policy choice. Establish facts, show the parent the trade-off with examples, then set it. Do not change policy on inference from one ambiguous data point.
+- "Parent decides" marks a policy choice ([the rules for agents](../../AGENTS.md#rules-that-are-never-optional)).
 - "Safety" marks anything that can disrupt the kid's session or privacy.
 - Most files have no unknown-key detection. A typo (for example `web_blocks:`) is silently ignored and the feature stays at its default. Re-read the file against the tables below after every edit.
 
@@ -31,6 +29,8 @@ Files that use this order:
 | `app_categories.yaml` | classifier, live warnings |
 | `schedule_extras.yaml` | `schedule import`, `schedule refresh` |
 
+Read one with `familymonctl config get <name>`. Replace it with `sudo familymonctl config set <name> FILE` (or `-` for stdin): it checks the text before writing and keeps the previous override as `<name>.prev` (see [config set](cli.md#config-set)). An override replaces the bundled file entirely, so start from `config get`. The override is written with mode 0644, because the capture probe runs as the kid and reads `messaging_apps.yaml`.
+
 ### 1.2 Files that do NOT use this order
 
 | File | Location | Notes |
@@ -41,22 +41,13 @@ Files that use this order:
 
 ### 1.3 `state_dir()`
 
-1. `$FAMILYMON_STATE_DIR`, if set.
-2. `/var/lib/familymon`, if euid is 0.
-3. `${XDG_STATE_HOME:-~/.local/state}/familymon`.
-
-Consequences:
-
-- Production root runs read `/var/lib/familymon/policy.yaml`. A non-root dev run reads `~/.local/state/familymon/policy.yaml` (a different, dev-only state).
-- Every schedule and enforcement command runs as root and works on `/var/lib/familymon`. The dashboard (user `familymon`) reaches the same directory because its unit sets `FAMILYMON_STATE_DIR=/var/lib/familymon`; it needs only group read access.
-- Other state files in the state dir: `captures.db`, `screenshots/`, `grants.json`, `playtime_charges.json`, `notified.json`, `warned.json`, `known_games.json` (game dirs seen installed; managed with `enforce games`). `captures.db`, `screenshots/` and `schedule.yaml` are group-readable by `familymon`; everything else is root-only.
-- The monitored account is read by `config.monitored_user()`: `$FAMILYMON_USER` if set, else the `user:` key of `policy.yaml`. The capture supervisor, heartbeat and notifier use it.
+Root reads and writes `/var/lib/familymon`. A run without `sudo` uses a separate, dev-only directory, so it sees a different `policy.yaml`: run production commands with `sudo`. Resolution order: [State directory resolution](files-and-units.md#1-state-directory-resolution). Files, owners and modes: [State: `/var/lib/familymon/`](files-and-units.md#21-state-varlibfamilymon).
 
 ### 1.4 Environment variables
 
 | Variable | Default | Effect |
 |---|---|---|
-| `FAMILYMON_CONFIG_DIR` | unset | First lookup directory for bundled YAMLs (1.1). |
+| `FAMILYMON_CONFIG_DIR` | unset | First lookup directory for bundled YAMLs (1.1). Also where `config set` writes, and where the dashboard certificate and key are kept (default `/etc/familymon`). |
 | `FAMILYMON_STATE_DIR` | unset | Overrides `state_dir()`. The dashboard unit sets it to `/var/lib/familymon` because the dashboard runs as the non-root `familymon` user; root jobs use `/var/lib/familymon` by default. |
 | `FAMILYMON_USER` | unset | The monitored account. Overrides the `user:` key of `policy.yaml` for `capture-supervise`, `heartbeat-once`, `migrate-state` and `schedule notify-tick`. Normally leave it unset. |
 | `XDG_STATE_HOME` | `~/.local/state` | Non-root state dir base. |
@@ -64,9 +55,11 @@ Consequences:
 | `FAMILYMON_DASH_USER` | none, required | Dashboard basic-auth user. The dashboard raises `RuntimeError` if user or password is empty. |
 | `FAMILYMON_DASH_PASS` | none, required | Dashboard password. |
 | `FAMILYMON_DASH_BIND` | `127.0.0.1` | Dashboard bind address. `--bind` overrides. |
-| `FAMILYMON_DASH_PORT` | `8765` | Dashboard port. `--port` overrides. The routine buttons need a port below 1024 (443 recommended). |
-| `FAMILYMON_DASH_TLS` | off | `on` serves HTTPS with a self-signed certificate made on the laptop (`dashboard-tls.crt` and `.key` in the config dir). Any value but on or off is an error; it never falls back to HTTP. |
+| `FAMILYMON_DASH_PORT` | `8765` | Dashboard port. `--port` overrides. The routine buttons need a port below 1024 (443 recommended). From 1024 up the page is view-only. |
+| `FAMILYMON_DASH_TLS` | off | `on` (or `1`, `true`, `yes`) serves HTTPS with a self-signed certificate made on the laptop (`dashboard-tls.crt` and `.key` in the config dir). `off` (or `0`, `false`, `no`, empty) serves plain HTTP. Any letter case. Anything else is an error; it never falls back to HTTP. |
 | `FAMILYMON_APT_HOST` | none | Developer-side only (`scripts/publish-deb.sh`). Irrelevant to operators. |
+
+The lines to type for the dashboard variables are in [Set up the dashboard](../dashboard/setup.md#recommended-setup-home-network-port-443-https).
 
 ### 1.5 dpkg conffiles
 
@@ -79,7 +72,7 @@ The deb marks exactly these as conffiles. The three YAMLs are installed from `fa
 /etc/sudoers.d/familymon-mcp
 ```
 
-dpkg preserves local edits on upgrade (stated in the README and build script comments).
+dpkg keeps local edits to conffiles on upgrade.
 
 Not conffiles:
 
@@ -92,10 +85,10 @@ Not conffiles:
 
 | Change | How it takes effect |
 |---|---|
-| `policy.yaml`: `user`, `lockout`, `allowed_hours`, `daily_limits`, `games.enabled`, `games.daily_limits`, `games.extra_masks` | Not live. Needs `familymonctl enforce apply` (root), or the next run of `familymon-enforce.timer` (`OnActiveSec=5min`, `OnUnitActiveSec=1h`, `RandomizedDelaySec=5min`). The package enables the timer; it acts once `policy.yaml` exists. |
-| `policy.yaml`: `games.charge_browser_games`, `games.charge_browser_games_when` | Next chargeback tick (`familymon-chargeback.timer`: `OnActiveSec=3min`, `OnUnitActiveSec=5min`). No `enforce apply`. |
+| `policy.yaml`: `user`, `lockout`, `allowed_hours`, `daily_limits`, `games.enabled`, `games.daily_limits`, `games.extra_masks` | Not live. Needs `familymonctl enforce apply` (root), or the next run of `familymon-enforce.timer` (hourly). The package enables the timer; it acts once `policy.yaml` exists. |
+| `policy.yaml`: `games.charge_browser_games`, `games.charge_browser_games_when` | Next chargeback tick (`familymon-chargeback.timer`, every few minutes). No `enforce apply`. |
 | `policy.yaml`: `web_block.*` | Next `familymon-webblock.timer` tick (every minute). No `enforce apply`. |
-| `policy.yaml`: `retention.screenshots_days` | Next run of `familymon-retention.timer` (daily, 03:00 plus up to 1 h; catches up after boot). Preview: `sudo familymonctl retention --dry-run`. No `enforce apply`. |
+| `policy.yaml`: `retention.screenshots_days` | Next run of `familymon-retention.timer` (daily; catches up after boot). Preview: `sudo familymonctl retention --dry-run`. No `enforce apply`. |
 | `policy.yaml`: `personal_time` | Live: the capture supervisor and the notify tick re-read it every minute, with the active grants. Preview: `sudo familymonctl personal-time`. No `enforce apply`. |
 | `schedule.yaml` | Live. Every consumer re-reads it each run (notify-tick every minute, web-block every minute, `classify` every 5 minutes, dashboard per request). The capture loop does not read it. |
 | `schedule_extras.yaml` | Not live. Run `sudo familymonctl schedule refresh` (or `schedule import`). |
@@ -108,18 +101,7 @@ Not conffiles:
 
 Policy files are re-read by every command on every run. No process caches `policy.yaml`.
 
-`familymonctl policy set` (and the `policy_set` MCP tool) applies nothing to timekpr; hours, limits, lockout and game budgets need `enforce plan` then `enforce apply`, and `user`, `personal_time`, `web_block` and `retention` are read by their own timers and act within minutes (`retention` irreversibly: it deletes screenshots). It reports, for each changed top-level key, what makes the change take effect, from this table (`takes_effect` in the result):
-
-| Changed key | Reported as |
-|---|---|
-| `user`, `lockout`, `allowed_hours`, `daily_limits` | `enforce plan, then enforce apply (or the hourly reconciler)` |
-| `games` | the same, plus `charge_browser_games* take effect at the next chargeback tick` |
-| `web_block` | `live at the next web-block tick (every minute)` |
-| `retention` | `next retention run (daily); preview with retention --dry-run` |
-| `personal_time` | `live within a minute (capture and notify re-read it every tick)` |
-| anything else | `unknown key` (familymon ignores it; usually a typo) |
-
-`familymonctl config set <name>` (and `config_set`) keeps the existing `<name>.prev` when the new text is identical to the current override, and reports one `takes effect` text per file, matching the rows above: `schedule_extras.yaml` not live (run `schedule refresh`), `messaging_apps.yaml` next capture tick, `game_apps.yaml` next game-library scan or a capture restart, `domains_starter.yaml` next web-block tick, notify tick and classify run, `title_brands.yaml` next process start of each consumer.
+`familymonctl policy set` (and the `policy_set` MCP tool) applies nothing to timekpr. Hours, limits, lockout and game budgets need `enforce plan` then `enforce apply`. `user`, `personal_time`, `web_block` and `retention` are read by their own timers and act within minutes (`retention` irreversibly: it deletes screenshots). The result says, for each changed top-level key, what makes it take effect (`takes_effect`); `unknown key` means familymon ignores it, usually a typo. `familymonctl config set` (and `config_set`) reports the same kind of `takes effect` text for the file it wrote.
 
 ## 3. `policy.yaml`
 
@@ -186,11 +168,11 @@ Notes:
 
 - Steam masks are generated at apply time from the kid's scanned Steam library as `.*common.<installdir>.*`. They are not configured in `policy.yaml`.
 - Chargeback bills only captures with `game_running` false and a browser-like window class, up to 1800 seconds per run. It reads the kid's capture DB strictly read-only.
-- timekpr prerequisite: PlayTime has no effect until the global PlayTime switches (including the enhanced activity monitor) are enabled in `/etc/timekpr/timekpr.conf`. Familymon does not edit that file. See [troubleshoot](../operate/troubleshoot.md).
+- timekpr prerequisite: PlayTime has no effect until the global PlayTime switches are on in `/etc/timekpr/timekpr.conf`. Familymon does not edit that file. See [Game time is not counted](../operate/troubleshoot.md#game-time-is-not-counted).
 
 ### 3.6 `web_block`
 
-Applies during a lesson, which is a `school` block in `schedule.yaml` (breaks suspend blocks), in the `lead_minutes` before one, and under the `morning` rule from the start of the day until the first lesson has ended. Outside that there is no `URLBlocklist`; the base policy, the extension entries and (with `block_private: always`) the private-window policies remain. A routine switched on by hand goes first (see [cli.md](cli.md#routine)): `school` raises the block now, lesson or not (refused while `enabled` is false; on a school-break day without lessons `morning.break_allow_domains` stay open), and `free` keeps it down, lead window and morning rule included.
+Applies during a lesson, which is a `school` block in `schedule.yaml` (breaks suspend blocks), in the `lead_minutes` before one, and under the `morning` rule from the start of the day until the first lesson has ended. Outside that there is no `URLBlocklist`; the base policy, the extension entries and (with `block_private: always`) the private-window policies remain. A routine switched on by hand goes first ([Switch a routine](../dashboard/README.md#switch-a-routine), [`routine`](cli.md#routine)): `school` raises the block now, lesson or not (refused while `enabled` is false; on a school-break day without lessons `morning.break_allow_domains` stay open), and `free` keeps it down, lead window and morning rule included.
 
 | Key | Type | Default | Validation and effect |
 |---|---|---|---|
@@ -198,7 +180,7 @@ Applies during a lesson, which is a `school` block in `schedule.yaml` (breaks su
 | `categories` | list of str (a bare str is wrapped) | `[messaging, social, games]` | Entries are lowercased; whitespace inside an entry is rejected. Each must be one of `school, homework, games, social, messaging, video, code, productivity, browsing_other, idle, unknown`. Their domains from `domains_starter.yaml` form the block set. `video` is deliberately not default. Parent decides. |
 | `extra_domains` | list of str | `[]` | Added to the block set. A bare host covers its subdomains. |
 | `allow_domains` | list of str | `[]` | Added to the allow set and removed from the block set. |
-| `forbid_other_browsers` | bool | `true` | Closes other browsers (hard-coded lists of executables and Flatpak ids) during a lesson. |
+| `forbid_other_browsers` | bool | `true` | Closes other browsers (hard-coded lists of executables and Flatpak ids) during a lesson. An executable matches by a whole path component, optionally followed by `-`, `.` or `_`, not by substring (`zenity` is not `zen`). |
 | `forbid_apps` | list of mask str | `[]` | Extra apps to close during a lesson. Masks are wrapped as `.*mask.*`, must compile as a Python regex, and are fully matched (case-insensitive) against `"<exe> <cmdline>"`. `;` and nested `[]` are rejected. |
 | `block_private` | str | `lessons` | `lessons`: block incognito and guest during lessons. `always`: always. `off`: never. Anything else raises. |
 | `lead_minutes` | int | `0` | Raise the block this many minutes (0 to 30) before each lesson. Chrome reloads the policy file a few seconds after it changes and the extension moves open tabs after that, so with `0` a chat tab can stay live for the first seconds of class. Bools, floats and strings are rejected. The sweep of other browsers and `forbid_apps` starts early too; the extension's page then says when the lesson starts. |
@@ -242,19 +224,19 @@ web_block:
 |---|---|---|---|
 | Read | `familymonctl policy get` | root | The file as it is, comments included. `--json` adds the parsed meaning. |
 | Check | `familymonctl policy validate FILE` (or `-` for stdin) | no for your own file | Every parser that reads the file; one error per failing section; exit 1 when invalid. Shows the resolved per-day windows and limits. Show the parent that summary. |
-| Write | `familymonctl policy set FILE` (or `-`) | root | Validates again, keeps the old file as `policy.yaml.prev`, writes the whole document verbatim (mode 0600), writes a `policy_changed` event. Applies nothing to timekpr; prints what makes each changed key take effect (section 2). Text identical to the current file keeps the existing `.prev`. |
-| Preview | `familymonctl enforce plan` | root or `timekpr` group | Prints the timekpra changes and any safety refusal. Never refuses. It may prune expired grants from `grants.json`. |
-| Apply | `familymonctl enforce apply` | root or `timekpr` group | Idempotent, writes only deltas, allowed hours last. Writes a `policy_applied` event when something changed. |
-| Verify | `familymonctl enforce show` | root or `timekpr` group | Reads live timekpr state over D-Bus for the policy user (or a USER given). |
-| Undo | `familymonctl policy set /var/lib/familymon/policy.yaml.prev`, then `plan` and `apply` | root | One level only: each `policy set` overwrites `.prev`. Editing the file by hand also works but keeps no copy. |
+| Write | `familymonctl policy set FILE` (or `-`) | root | Validates again, keeps the old file as `policy.yaml.prev`, writes the whole document verbatim (mode 0600), writes a `policy_changed` event. Applies nothing to timekpr; prints what makes each changed key take effect (section 2). |
+| Preview | `familymonctl enforce plan` | root | Prints the timekpr changes and any safety refusal. Never refuses, and changes nothing in timekpr. It may prune expired grants from `grants.json` and record newly seen Steam games in `known_games.json`. |
+| Apply | `familymonctl enforce apply` | root | Idempotent, writes only deltas, allowed hours last. Writes a `policy_applied` event when something changed. |
+| Verify | `familymonctl enforce show` | root | Reads live timekpr state over D-Bus for the policy user (or a USER given). |
+| Undo | `familymonctl policy set /var/lib/familymon/policy.yaml.prev`, then `plan` and `apply` | root | One level only. Editing the file by hand also works but keeps no copy. All undo steps: [Undo reference](../operate/verify-and-health.md#8-undo-reference). |
 
 The same steps exist as MCP tools (`policy_get`, `policy_validate`, `policy_set`, `enforce_plan`, `enforce_apply`, `enforce_show`); see [mcp.md](mcp.md). Run each step separately and read its output before the next.
 
-Root: timekpr's admin surface needs root or `timekpr` group membership (same for `enforce grant`, `grants`, `revoke`). A non-root run uses its own `state_dir()`, so it reads a different `policy.yaml` and `grants.json` unless `FAMILYMON_STATE_DIR` is set.
+Root: run these with `sudo`, also `enforce grant`, `grants` and `revoke`. A non-root run uses its own `state_dir()` (1.3), so it reads a different `policy.yaml` and `grants.json` unless `FAMILYMON_STATE_DIR` is set.
 
 Safety guard: while `kid` has a logind session, `apply` refuses (exit code 3) if today's new window excludes the current time, or if today's daily limit would be lower than the live one. The window check is skipped when the live hours already exclude the current time and the change does not bring in a `terminate`, `kill` or `shutdown` lockout. `--force` overrides. The limit check is conservative and ignores time already spent. If loginctl fails, a session is assumed. Apply during hours that stay allowed, or when `kid` is logged out. Do not use `--force` without the parent's decision.
 
-One-off extensions: use grants (`familymonctl enforce grant ...`), never raw `timekpra --setallowedhours`. Grants are date-bound, stored in `grants.json`, widen only today's hours, and expire on their own. The hourly reconciler reverts manual edits.
+One-off extensions: use grants ([`enforce grant`](cli.md#enforce-grant)), never raw `timekpra --setallowedhours`, which the hourly reconciler reverts.
 
 ### 3.9 `retention`
 
@@ -275,11 +257,11 @@ Per-day map (3.2) of `{from: "HH:MM"}` or `{from: "HH:MM", until: "HH:MM"}`; a d
 
 While the window is in effect, every tick: the probe takes no screenshot (skip reason `personal_time`; a locked or inactive session keeps its own reason and still classifies as `idle`), window class and title are recorded as usual, and the capture row is flagged `personal_time`. The classifier and `enforce chargeback` treat the row like any other, so browser-game minutes keep counting. The dashboard and `/api/captures` return the category and the time span but `null` for app, title, evidence and skip reason, and tag the span "personal time"; `/api/stats` counts the categories normally. `familymonctl personal-time` shows the day's window and the hidden counts. The kid gets one desktop notice per day while the window is in effect (`schedule notify-tick`).
 
-Live: the capture supervisor and the notify tick re-read the key every minute. No `enforce apply`. An unusable section is logged by the supervisor (`personal time: policy unusable`), reported by `personal-time`, and monitoring continues in full. Not masked: `familymonctl conflicts` and the live lesson warning. The window is meant for the evening, after lessons.
+Live: the capture supervisor and the notify tick re-read the key every minute. No `enforce apply`. An unusable section is logged by the supervisor (`personal time: policy unusable`), reported by `personal-time`, and monitoring continues in full. Not masked: `familymonctl conflicts` and the live lesson warning, and lessons inside the window are still blocked. The window is meant for the evening, after lessons.
 
 ## 4. `schedule.yaml`
 
-Location: `state_dir()/schedule.yaml`, which in production is `/var/lib/familymon/schedule.yaml`. Normally written by `schedule import` / `schedule refresh`, but it can be written by hand. No importer is required. All times are the kid's local time.
+Location: `state_dir()/schedule.yaml`, which in production is `/var/lib/familymon/schedule.yaml`. Normally written by `schedule import` / `schedule refresh`, but it can be written by hand. No importer is required. A hand-written file must be root:`familymon` 0640, or the dashboard cannot read it. All times are the kid's local time. If a mapping repeats a key, the last one silently wins.
 
 Loading: an empty file loads as an empty schedule. A non-mapping top level raises a raw `AttributeError`.
 
@@ -335,11 +317,11 @@ Caveats:
 
 ## 5. `schedule_extras.yaml`
 
-Resolved via section 1.1 (normally `/etc/familymon/schedule_extras.yaml`, a conffile). Consumed only by `schedule import` and `schedule refresh`. Edits are not live: run `sudo familymonctl schedule refresh`. Read it with `familymonctl config get schedule_extras.yaml` and replace it with `sudo familymonctl config set schedule_extras.yaml FILE` (or `-`), which runs this loader before writing and keeps the previous override as `schedule_extras.yaml.prev`. A missing file is treated as empty. A non-mapping top level raises `ValueError`. Unknown keys are ignored.
+Resolved via section 1.1 (normally `/etc/familymon/schedule_extras.yaml`, a conffile). Consumed only by `schedule import` and `schedule refresh`. Edits are not live: run `sudo familymonctl schedule refresh`. A missing file is treated as empty. A non-mapping top level raises `ValueError`. Unknown keys are ignored.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `exclude_subjects` | list of str | `[]` | Drops imported lessons whose `subject` matches (stripped, case-insensitive). |
+| `exclude_subjects` | list of str | `[]` | Drops imported lessons whose `subject` matches (stripped, case-insensitive). Removing a name and running `refresh` does not bring the lessons back, because `refresh` rebuilds from the schedule that no longer has them: run `schedule import` again. |
 | `blocks` | list of blocks | `[]` | Extra blocks, same shape as 4.2. `end` must be after `start`, else `ValueError`. Duplicates are not added. The result is sorted by day and start. |
 | `breaks` | list of breaks | `[]` | Same shape as 4.3. They replace the schedule's breaks (not merged). |
 
@@ -355,21 +337,36 @@ breaks:
 
 ## 6. `messaging_apps.yaml` (privacy contract)
 
-Conffile `/etc/familymon/messaging_apps.yaml`. Window metadata is always recorded. For every visible matching window (not only the focused one) the capture backend blacks out that window's region in the screenshot. If the region cannot be located safely, the whole screenshot is skipped. An unredacted messaging window is never persisted as an image.
+Conffile `/etc/familymon/messaging_apps.yaml`. Every visible window that matches this list is blacked out in the screenshot, or the whole screenshot is skipped; window metadata is always recorded. Only windows on the list are protected. In a browser the list goes by the tab's title: the shipped patterns cover WhatsApp Web, Discord, Messenger and Telegram Web, with gaps. A web chat they miss is captured in full, and `health` cannot notice. The gaps: [Messaging redaction](../concepts.md#82-messaging-redaction).
+
+To add a chat, edit a copy of the whole list:
+
+```bash
+sudo familymonctl config get messaging_apps.yaml > chats.yaml
+nano chats.yaml
+sudo familymonctl config set messaging_apps.yaml chats.yaml
+```
+
+- For an app, add a line under `window_classes`: the grey app name on the dashboard.
+- For a web chat, add a line under `title_patterns`: words from the tab's title in single quotes, for example `- 'Example Chat'`. Every browser window with these words in its title is then blacked out.
+
+It works from the next capture, within a minute. Undo: `sudo familymonctl config set messaging_apps.yaml /etc/familymon/messaging_apps.yaml.prev`.
 
 | Key | Type | Effect |
 |---|---|---|
 | `window_classes` | list of str | Lowercased. A window is skipped if its lowercased class, or any underscore-separated segment of it, matches. |
 | `title_patterns` | list of regex | Compiled case-insensitive, matched with `.search` on the window title. An invalid regex raises `re.error` at load. |
 
-Both keys are optional. An empty file raises `AttributeError` (no `or {}` guard), so keep at least `window_classes: []`; `config set messaging_apps.yaml` rejects an empty file, unknown keys, an invalid regex, and a file with no window classes and no title patterns (it would capture messaging windows to image) before writing. Edit with `config get` / `config set` (previous override kept as `messaging_apps.yaml.prev`). Apply: next capture tick, or `sudo systemctl restart familymon-capture.service`.
+Both keys are optional. An empty file raises `AttributeError` (no `or {}` guard), so keep at least `window_classes: []`; `config set messaging_apps.yaml` rejects an empty file, unknown keys, an invalid regex, and a file with no window classes and no title patterns (it would capture messaging windows to image) before writing. Apply: next capture tick, or `sudo systemctl restart familymon-capture.service`.
 
 Safety: weakening this list exposes private messages to screenshots. Do not remove entries without the parent's decision.
+
+The example shows the shape only: used as an override it would drop the other bundled entries.
 
 ```yaml
 window_classes: [whatsapp, signal]
 title_patterns:
-  - '^(?:\(\d+\)\s*)?WhatsApp\s+[—–-]\s+'
+  - '^(?:\(\d+\)\s*)?WhatsApp(?:\s+Web)?\s*(?:\s[—–-]\s|$)'
 ```
 
 ## 7. `game_apps.yaml`
@@ -381,7 +378,7 @@ Conffile `/etc/familymon/game_apps.yaml`. A curated list that supplements the in
 | `window_classes` | list of str | Lowercased. Matched against the whole window class or any underscore segment. |
 | `binaries` | list of str | Lowercased. Matched against the basename of the window process's executable path or of any of its command-line arguments. |
 
-An empty file gives empty lists (an unreadable file also does; the resolver always finds at least the bundled copy). Parse errors are not caught at load; `config set game_apps.yaml` checks first that only `window_classes` and `binaries` are present, each a list of strings, and keeps the previous override as `game_apps.yaml.prev`. The bundled file already lists common launchers and emulators; an override replaces it entirely, so start from `familymonctl config get game_apps.yaml`. This example uses placeholder names. Apply: `sudo systemctl restart familymon-capture.service` (or wait for the 30-minute rescan). `enforce apply` re-scans on every run.
+An empty file gives empty lists (an unreadable file also does; the resolver always finds at least the bundled copy). Parse errors are not caught at load; `config set game_apps.yaml` checks first that only `window_classes` and `binaries` are present, each a list of strings. The bundled file already lists common launchers and emulators. This example uses placeholder names. Apply: `sudo systemctl restart familymon-capture.service` (or wait for the 30-minute rescan). `enforce apply` re-scans on every run.
 
 ```yaml
 window_classes: [example-launcher]
@@ -390,11 +387,11 @@ binaries: [example-game-bin]
 
 ## 8. `domains_starter.yaml`, `title_brands.yaml` and `app_categories.yaml`
 
-All three are mappings of `category -> list`. Overrides go in `/etc/familymon/<name>` or `$FAMILYMON_CONFIG_DIR`. Start from the file in effect (`familymonctl config get <name>`), then edit, because an override replaces the bundled file entirely. Write it with `sudo familymonctl config set <name> FILE` (or `-`): it rejects a key that is not a known category and a value that is not a list of strings, and keeps the previous override as `<name>.prev`.
+All three are mappings of `category -> list`. Overrides go in `/etc/familymon/<name>` or `$FAMILYMON_CONFIG_DIR` (1.1). `config set` rejects a key that is not a known category and a value that is not a list of strings.
 
 | File | Value list | Matching | Consumers |
 |---|---|---|---|
-| `domains_starter.yaml` | domains | Apex suffix (`m.youtube.com` matches `youtube.com`). Lowercased, trailing `.` stripped. First occurrence of a domain wins. | classifier, `enforce web-block` (block set) |
+| `domains_starter.yaml` | domains | Apex suffix (`m.youtube.com` matches `youtube.com`). Lowercased, trailing `.` stripped. First occurrence of a domain wins. | `classify`, live warnings, `focused` chargeback, `enforce web-block` (block set) |
 | `title_brands.yaml` | brand substrings | Lowercase substring on the window title. First match in file order wins. The schedule's `group_name` values are appended as `school` brands. | `classify`, live warnings, `focused` chargeback |
 | `app_categories.yaml` | window classes of native apps | Case-insensitive, same candidates as the `.desktop` scan (the class, and its parts split on `_`). Wins over the category from the app's `.desktop` file; a later entry for the same class wins. Browser windows are never matched (they are classified by title). The bundled file sets nothing. An unreadable override is logged and ignored, and the `.desktop` categories apply. | `classify`, live warnings |
 
@@ -404,7 +401,7 @@ Rules:
 - Bundled categories: `domains_starter.yaml` has `video, messaging, social, games, code, school, productivity`. `title_brands.yaml` has `video, social, messaging, code, school, productivity, games`.
 - The classifier skips unknown category names silently (a hand-written override can contain them; `config set` refuses them). `web-block` keeps all keys but only blocks the categories named in `web_block.categories`.
 - Empty files are tolerated. A non-mapping raises (`PolicyError` in `web-block`).
-- Apply: next tick or process start (see section 2). To relabel history after a change, use `familymonctl classify --redo`. Check first what it would do to old rows: captures from before the stacking order was recorded (2026-12-16) count every window that is not minimized, even one covered by another, so a category raised for a background app can outrank what was really on screen. `classify --redo` which discards heuristic-sourced classifications and re-runs the heuristics over the whole history (VLM and bootstrap labels are kept).
+- Apply: next tick or process start (see section 2). To relabel history after a change, use `familymonctl classify --redo`. Check first what it would do to old rows: captures from before the stacking order was recorded (2026-12-16) count every window that is not minimized, even one covered by another, so a category raised for a background app can outrank what was really on screen. `classify --redo` discards heuristic-sourced classifications and re-runs the heuristics over the whole history (VLM and bootstrap labels are kept).
 
 ```yaml
 games:
@@ -428,7 +425,7 @@ Parent decides: category membership of a domain changes what is blocked and how 
 | `DeveloperToolsAvailability` | `0` | `web_block.enabled` |
 | `IncognitoModeAvailability` | `1` | private windows blocked per `block_private` |
 | `BrowserGuestModeEnabled` | `false` | private windows blocked |
-| `URLBlocklist` | sorted domains | only during a lesson |
+| `URLBlocklist` | sorted domains | only while the block is up: a lesson, lead window, short break, morning rule, or school time switched on by hand (3.6) |
 | `URLAllowlist` | never-block hosts plus `allow_domains` | with `URLBlocklist`, if non-empty |
 | `ExtensionInstallForcelist` | `["<id>;<update_url>"]` | the package ships the extension |
 | `3rdparty.extensions.<id>` | managed storage object (9.2) | same |
@@ -444,6 +441,7 @@ Defined in `familymon/chrome_extension/schema.json`. No required keys.
 | `allowed` | array of string | the allow set, `[]` when nothing is blocked |
 | `subject` | string | block subject, or `""` |
 | `until` | string | block end as `HH:MM`, or `""` |
+| `starts` | string | lesson start as `HH:MM` while the block is up ahead of the lesson (lead window or short break), else `""` |
 
 The extension (Manifest V3, Chrome 120 or later, permissions `tabs`, `storage`, `alarms`) redirects matching tabs to its own `blocked.html` page, on policy change, install, startup, tab update and a 1-minute alarm. It does not run in private windows, hence `block_private`. If the package ships no extension, the extension keys are omitted.
 
@@ -451,17 +449,19 @@ The extension (Manifest V3, Chrome 120 or later, permissions `tabs`, `storage`, 
 
 Create `/etc/familymon/dashboard.env`, owner root:root, mode 0600 (the package's postinst forces that mode if the file exists). It is a systemd environment file, one `KEY=value` per line, read by systemd as root before `familymon-dashboard.service` drops to the `familymon` user, so neither the dashboard process nor the kid can read the password. Not shipped, not a conffile. Without it the unit is skipped.
 
+The recommended file (home network, port 443, HTTPS):
+
 ```
 FAMILYMON_DASH_USER=parent
-FAMILYMON_DASH_PASS=change-me
-FAMILYMON_DASH_BIND=192.0.2.10
-FAMILYMON_DASH_PORT=8765
+FAMILYMON_DASH_PASS=<long random string>
+FAMILYMON_DASH_PORT=443
+FAMILYMON_DASH_BIND=0.0.0.0
 FAMILYMON_DASH_TLS=on
 ```
 
-For the routine buttons on the dashboard set `FAMILYMON_DASH_PORT=443`, `FAMILYMON_DASH_TLS=on` and a LAN or VPN bind, then open `https://192.0.2.10/` from another device. On a port from 1024 up the page is view-only ([cli.md](cli.md#dashboard)).
+What each variable accepts: section 1.4. The steps, including the drop-in that keeps the kid's laptop itself off the page: [Set up the dashboard](../dashboard/setup.md#recommended-setup-home-network-port-443-https). Without the last three lines the page is view-only plain HTTP on `127.0.0.1:8765` ([Only from the laptop or through SSH](../dashboard/setup.md#only-from-the-laptop-or-through-ssh)).
 
-Safety: the default bind is `127.0.0.1`. Binding to `0.0.0.0` or a LAN address exposes captured activity to that network behind basic auth only. Parent decides. Apply: `sudo systemctl restart familymon-dashboard.service`.
+Safety: a `0.0.0.0` or LAN bind exposes captured activity to that network behind the password only (with a throttle on wrong passwords); without TLS the password crosses the network in clear. Parent decides. The file is read at start only: `sudo systemctl restart familymon-dashboard.service`.
 
 ## 11. Common mistakes
 

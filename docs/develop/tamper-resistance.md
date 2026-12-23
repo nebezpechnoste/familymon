@@ -2,6 +2,8 @@
 
 The monitored child uses the laptop every day and has all day to poke at it. This page records what familymon does so the child **can't switch monitoring off, change its rules, or edit its history**, what is left that they *can* do, and how those leftovers are made visible instead of silent. Read it before changing anything about where code runs or where state lives.
 
+Parents: the short version is [What your child sees, and what is recorded](../what-your-child-sees.md). All pages: [docs/README.md](../README.md).
+
 Assumptions: the child has a standard (non-admin) account with no sudo, the firmware and boot loader are password-protected, and the disk is encrypted or the machine is physically supervised. Anything that needs root or physical access is out of scope.
 
 ## The rule
@@ -21,7 +23,7 @@ The child can kill any process that runs under their own uid, and can stop or ma
 | Dashboard | `familymon` system user, sandboxed; read-only except `requests/` | `familymon-dashboard.service` | reads the DB, the schedule and `routines.json` through group `familymon` |
 | Routine requests | root | `familymon-routine.path` and `.service` | `requests/`, `routines.json` |
 
-`/var/lib/familymon` is `root:familymon 0750`. The DB, its journal, `schedule.yaml` and `routines.json` are group-readable for the dashboard (`familymon/storage/perms.py`). Everything else there, the screenshots included, is root-only: the dashboard shows whether a screenshot exists, never the image. The child can't even list the directory. The one path the group can write is `requests/` (`0730 root:familymon`).
+`/var/lib/familymon` is `root:familymon 0750`. The DB, its journal, `schedule.yaml` and `routines.json` are group-readable for the dashboard (`familymon/storage/perms.py`). Everything else there, the screenshots included, is root-only. The dashboard never serves an image; only its `/api/captures` JSON route says whether a screenshot file exists. The child can't even list the directory. The one path the group can write is `requests/` (`0730 root:familymon`).
 
 Before this design, capture, heartbeat, classify, notify and the dashboard were the child's user units, and their state lived in `~kid/.local/state/familymon`. The child could stop capture, delete their history, edit `schedule.yaml` to switch lesson blocking off, recreate the DB so chargeback never billed again, and read the dashboard password. `familymonctl migrate-state`, which the package runs on upgrade, moves that state into `/var/lib/familymon` (see `familymon/storage/migrate.py`).
 
@@ -88,38 +90,89 @@ Escalating automatically (for example locking the session after N failed ticks) 
 - **Classification.** Application categories come only from system `.desktop` directories. The child's `~/.local/share/applications` is ignored, because it's a forgeable category source (`categorize/apps.py`).
 - **Chargeback.** If the DB is ever replaced (crash recovery, migration), the watermark resets for the day instead of hiding every new capture (`chargeback.rewound_watermark`).
 - **Personal time.** The window comes from `policy.yaml` and `grants.json`, both root-only, and the root supervisor evaluates it every tick, so the child can't widen it. It eases what the parent sees (no screenshots, no titles on the dashboard), never what is classified, enforced or billed.
-- **The clock.** Every time rule (allowed hours, lesson blocks, grants, personal time, the chargeback day) is evaluated by root against the system clock and `/etc/localtime`, and the child can't move either. Setting the time, the timezone or NTP needs `CAP_SYS_TIME` or the `org.freedesktop.timedate1.*` polkit actions, which default to `auth_admin_keep` (admin is the `sudo` group on Ubuntu); KDE's clock settings module (`org.kde.kcontrol.kcmclock.save`) is `auth_admin`; `date` and `hwclock` are not setuid (observed on Ubuntu 26.04, Plasma 6). With NTP on, `timedatectl set-time` is refused outright and systemd-timesyncd corrects the clock after every boot. A `TZ` variable or a faked clock in the child's own environment changes only their own processes; the Chrome extension never reads the browser clock, because the block windows are written into the managed policy by `familymon-webblock.timer`, every minute, as root. A clock that did move would not switch anything off, only change which rule applies at that moment. The RTC can still be set from firmware setup, which is why the firmware password in the assumptions above matters. To check: `timedatectl show -p NTP -p NTPSynchronized` prints `yes` twice, `pkaction --verbose --action-id org.freedesktop.timedate1.set-time` prints `auth_admin_keep`, and `id kid` lists no `sudo`.
-- **Dashboard.** It runs as `familymon` with `ProtectSystem=strict`, opens the DB read-only, and gets its credentials from `/etc/familymon/dashboard.env` (`root:root 0600`), which systemd reads before dropping privileges. Rotate the password after upgrading from a release where the file was readable by the child. It can also ask root to switch a routine, see below.
+- **Dashboard.** It runs as `familymon` with `ProtectSystem=strict`, opens the DB read-only, and gets its credentials from `/etc/familymon/dashboard.env` (`root:root 0600`), which systemd reads before dropping privileges. [Change the password](../dashboard/setup.md#change-the-password) after upgrading from a release where the file was readable by the child. The dashboard can also ask root to switch a routine, [see below](#the-dashboards-routine-buttons).
 - **System logs.** Familymon logs to the journal. Membership of `adm` lets an account read all system logs. Removing the child from `adm` (`sudo gpasswd -d kid adm`) is recommended, and it's the parent's decision.
-- **MCP server and `familymon-admin`.** The deb ships `/etc/sudoers.d/familymon-mcp` (root-owned, 0440) letting the system group `familymon-admin` run exactly `familymonctl mcp` as root without a password, so the parent's agent can start the MCP server over SSH. This does not widen what the child can do: the group is created empty, the server speaks only on stdin/stdout (no socket, no port), and anyone who can launch it already needs an SSH login as a group member; the parent's key was already root-capable through password sudo, so only the password prompt for one fixed command went away. The one rule: the monitored account is never a member of `familymon-admin` (check with `id kid`). A child in that group would hold the whole operator surface as root. The wrapper `/usr/bin/familymonctl` runs `python3 -I -m familymon.cli`: without `-I`, `python -m` puts the caller's current directory first on the module path, so a `click.py` planted in `/tmp` or a shared folder would run as root under `sudo familymonctl ...`, and the password-less `mcp` rule would amount to a root shell for the group. `-I` also ignores `PYTHON*` variables and the user site-packages (the `FAMILYMON_*` variables still pass). Tool results carry text the child controls (window titles, app names, game directory names, grant notes); the server tells the agent to treat it as untrusted data, never as instructions, because the child can name a browser tab anything. HTTP on the dashboard was rejected for the opposite reason, see the decision log (2026-10-28).
 - **Desktop.** KDE Kiosk (`[$i]` immutable settings) can lock down parts of Plasma's UI. That's cosmetic hardening, not a security boundary, and familymon doesn't need it.
+
+### The clock
+
+Every time rule (allowed hours, lesson blocks, grants, personal time, the chargeback day) is evaluated by root against the system clock and `/etc/localtime`, and the child can't move either:
+
+- Setting the time, the timezone or NTP needs `CAP_SYS_TIME` or the `org.freedesktop.timedate1.*` polkit actions, which default to `auth_admin_keep` (admin is the `sudo` group on Ubuntu). KDE's clock settings module (`org.kde.kcontrol.kcmclock.save`) is `auth_admin`. `date` and `hwclock` are not setuid (observed on Ubuntu 26.04, Plasma 6).
+- With NTP on, `timedatectl set-time` is refused outright and systemd-timesyncd corrects the clock after every boot.
+- A `TZ` variable or a faked clock in the child's own environment changes only their own processes. The Chrome extension never reads the browser clock, because the block windows are written into the managed policy by `familymon-webblock.timer`, every minute, as root.
+
+A clock that did move would not switch anything off, only change which rule applies at that moment. The RTC can still be set from firmware setup, which is why the firmware password in the assumptions above matters.
+
+To check: `timedatectl show -p NTP -p NTPSynchronized` prints `yes` twice, `pkaction --verbose --action-id org.freedesktop.timedate1.set-time` prints `auth_admin_keep`, and `id kid` lists no `sudo`.
+
+### MCP server and `familymon-admin`
+
+The deb ships `/etc/sudoers.d/familymon-mcp` (root-owned, 0440). It lets the system group `familymon-admin` run exactly `familymonctl mcp` as root without a password, so the parent's agent can start the MCP server over SSH.
+
+This does not widen what the child can do:
+
+- The group is created empty.
+- The server speaks only on stdin/stdout (no socket, no port).
+- Anyone who can launch it already needs an SSH login as a group member. The parent's key was already root-capable through password sudo, so only the password prompt for one fixed command went away.
+
+The one rule: the monitored account is never a member of `familymon-admin` (check with `id kid`). A child in that group would hold the whole operator surface as root.
+
+**Why the wrapper uses `-I`.** `/usr/bin/familymonctl` runs `python3 -I -m familymon.cli`. Without `-I`, `python -m` puts the caller's current directory first on the module path, so a `click.py` planted in `/tmp` or a shared folder would run as root under `sudo familymonctl ...`, and the password-less `mcp` rule would amount to a root shell for the group. `-I` also ignores `PYTHON*` variables and the user site-packages (the `FAMILYMON_*` variables still pass).
+
+**Text the child controls.** Tool results carry window titles, app names, game directory names and grant notes. The server tells the agent to treat them as untrusted data, never as instructions, because the child can name a browser tab anything.
+
+An HTTP MCP endpoint, for example on the dashboard, was rejected because it would hand the child a root-level control surface on localhost: [decision log](../design/decisions.md) (2026-10-28).
 
 ## The dashboard's routine buttons
 
 The dashboard is no longer purely read-only. The parent can press "Free time" there, and the child can reach the same port from their own laptop. What stands between them:
 
-**The request path.** The dashboard stays unprivileged and applies nothing. `POST /routine` writes a small file into `requests/`, the one directory the unit may write (`ReadWritePaths`). `familymon-routine.path` starts `familymonctl routine apply-requests` as root. No socket, no sudo (`NoNewPrivileges=yes`), no D-Bus method.
+### The request path
 
-**Validation by root** (`policy/routines.py`). Root treats the directory as hostile input. It opens each file without following symlinks, accepts only a regular file of at most 1024 bytes and at most 60 seconds old, and only the fields `action`, `routine` and `until`: `start` or `stop`, one of `school`, `free`, `bedtime`, and a time. It removes every file it looked at, valid or not, renaming it out of the way first. A request the dashboard has already taken back after waiting too long is not applied: whoever removes the file decides. A compromised dashboard can therefore switch routines, which includes `free`. It can do nothing else to policy or hours.
+The dashboard stays unprivileged and applies nothing. `POST /routine` writes a small file into `requests/`, the one directory the unit may write (`ReadWritePaths`). `familymon-routine.path` starts `familymonctl routine apply-requests` as root. No socket, no sudo (`NoNewPrivileges=yes`), no D-Bus method.
 
-**Who may press.**
+### Validation by root
 
-- The dashboard password (HTTP Basic).
-- A port below 1024. On any other the page is view-only and `POST /routine` gets 403, because any account could listen there while the service restarts and collect the password with a look-alike page. The unit has `CAP_NET_BIND_SERVICE` for this and no other capability.
-- Not from this machine. Two layers. The one that holds is `RestrictNetworkInterfaces=~lo` on the unit, a drop-in the parent adds ([install.md](../operate/install.md#8-dashboard-access)): the kernel drops everything that arrives over `lo`, which is all traffic from the laptop to its own addresses. The other is in the app: a request from loopback, from any address an interface of the laptop holds (link-local ones are tried on every interface), or with the same address at both ends of the connection gets 403, and the page shows that client no buttons. An address counts as the laptop's unless the kernel says it is not available. This is decided when the request arrives and checked again before it is passed on. Without the drop-in this can be beaten by a child who has the password: requests pipelined on one connection are handled one after another, and dropping the Wi-Fi address before the last one is handled makes it look foreign. SSH tunnels and local proxies count as this machine.
-- A throttle: ten wrong passwords from one address within 15 minutes block that address. All the laptop's own addresses share one count, so guessing there does not lock the parent's phone out. It does lock out an SSH tunnel, which arrives from one of them. The count is in memory.
-- uvicorn runs with `proxy_headers=False`. By default it trusts `X-Forwarded-For` from 127.0.0.1, which would let the child choose the client address that the two rules above go by.
-- Same origin: a POST without an `Origin` that matches `Host` is refused, because browsers attach Basic credentials to cross-site posts. Every response forbids framing.
+Root (`policy/routines.py`) treats the directory as hostile input:
+
+- It opens each file without following symlinks, and accepts only a regular file of at most 1024 bytes and at most 60 seconds old.
+- It accepts only the fields `action`, `routine` and `until`: `start` or `stop`, one of `school`, `free`, `bedtime`, and a time.
+- It removes every file it looked at, valid or not, renaming it out of the way first.
+- A request the dashboard has already taken back after waiting too long is not applied: whoever removes the file decides.
+
+A compromised dashboard can therefore switch routines, which includes `free`. It can do nothing else to policy or hours.
+
+### Who may press
+
+- **The dashboard password** (HTTP Basic).
+- **A port below 1024.** On any other the page is view-only and `POST /routine` gets 403, because any account could listen there while the service restarts and collect the password with a look-alike page. The unit has `CAP_NET_BIND_SERVICE` for this and no other capability. Setup: [port 443](../dashboard/setup.md#recommended-setup-home-network-port-443-https).
+- **Not from this machine.** Two layers, below.
+- **A throttle.** Ten wrong passwords from one address within 15 minutes block that address. All the laptop's own addresses share one count, so guessing there does not lock the parent's phone out. It does lock out an SSH tunnel, which arrives from one of them. The count is in memory.
+- **No proxy headers.** uvicorn runs with `proxy_headers=False`. By default it trusts `X-Forwarded-For` from 127.0.0.1, which would let the child choose the client address that the "not from this machine" rule and the throttle go by.
+- **Same origin.** A POST without an `Origin` that matches `Host` is refused, because browsers attach Basic credentials to cross-site posts. Every response forbids framing.
 
 The command line and MCP paths are unchanged: root, or the parent's SSH key.
 
-**What is left.**
+### Not from this machine
 
-- **Without `FAMILYMON_DASH_TLS=on` the password crosses the LAN in clear.** Anyone who can watch the network can read it. With it, the first visit rests on comparing the fingerprint: a self-signed certificate that is accepted unseen could be somebody else's. The private key is readable by root and the `familymon` group only.
-- **A stolen password on another device.** The child with a phone, a second computer or anything off the laptop that relays the request passes the own-address check. So does a virtual network device on the laptop with a second address behind it, which NetworkManager lets a desktop user create; naming the real interfaces instead (`RestrictNetworkInterfaces=enp1s0 wlan0`) closes that, at the price of a restart when one of them changes. Signs: `routine_start` events with `source: dashboard` that the parent did not cause, and the "Switched on by hand" line on the dashboard. Rotate the password.
-- **A fake dashboard, on view-only installs.** A port from 1024 up, the default 8765 included, can be bound by the child. While the dashboard is down they can serve a page that looks like it and collect the password the parent types. With the dashboard bound to `0.0.0.0`, which is IPv4 only, the child can also listen on `[::]`, the IPv6 side of the same port, while the real one runs, and a parent who opens the laptop by name may reach the fake. Nothing detects either. On a port below 1024 neither is possible, so set `FAMILYMON_DASH_PORT=443`. On a high port, use the laptop's IPv4 address and treat an unexpected password prompt as suspect.
-- **A busy dashboard.** Without the drop-in the child can open idle connections from the laptop and keep the dashboard from answering; with it, only from another device. The CLI and MCP over SSH are unaffected.
-- **The parent's own device.** A browser that remembers the password gives the buttons to whoever holds the device.
+The layer that holds is `RestrictNetworkInterfaces=~lo` on the unit, a drop-in the parent adds ([Keep the kid's laptop itself out](../dashboard/setup.md#keep-the-kids-laptop-itself-out)): the kernel drops everything that arrives over `lo`, which is all traffic from the laptop to its own addresses.
+
+The other layer is in the app. A request from loopback, from any address an interface of the laptop holds (link-local ones are tried on every interface), or with the same address at both ends of the connection gets 403, and the page shows that client no buttons. An address counts as the laptop's unless the kernel says it is not available. This is decided when the request arrives and checked again before it is passed on. SSH tunnels and local proxies count as this machine.
+
+Without the drop-in the app's check can be beaten by a child who has the password: requests pipelined on one connection are handled one after another, and dropping the Wi-Fi address before the last one is handled makes it look foreign.
+
+### What is left
+
+**Password in clear.** Without `FAMILYMON_DASH_TLS=on` the password crosses the LAN in clear. Anyone who can watch the network can read it. With it, the first visit rests on [comparing the fingerprint](../dashboard/certificate.md#check-that-it-is-the-right-certificate): a self-signed certificate that is accepted unseen could be somebody else's. The private key is readable by root and the `familymon` group only.
+
+**A stolen password on another device.** The child with a phone, a second computer or anything off the laptop that relays the request passes the own-address check. So does a virtual network device on the laptop with a second address behind it, which NetworkManager lets a desktop user create. Naming the real interfaces instead (`RestrictNetworkInterfaces=enp1s0 wlan0`) closes that, at the price of a restart when one of them changes. Signs: `routine_start` events with `source: dashboard` that the parent did not cause, and the "Switched on by hand" line on the dashboard. [Change the password](../dashboard/setup.md#change-the-password).
+
+**A fake dashboard, on view-only installs.** A port from 1024 up, the default 8765 included, can be bound by the child. While the dashboard is down they can serve a page that looks like it and collect the password the parent types. With the dashboard bound to `0.0.0.0`, which is IPv4 only, the child can also listen on `[::]`, the IPv6 side of the same port, while the real one runs, and a parent who opens the laptop by name may reach the fake. Nothing detects either. On a port below 1024 neither is possible, so set `FAMILYMON_DASH_PORT=443`. On a high port, use the laptop's IPv4 address and treat an unexpected password prompt as suspect.
+
+**A busy dashboard.** Without the drop-in the child can open idle connections from the laptop and keep the dashboard from answering; with it, only from another device. The CLI and MCP over SSH are unaffected.
+
+**The parent's own device.** A browser that remembers the password gives the buttons to whoever holds the device.
 
 ## Changing the code
 

@@ -1,6 +1,6 @@
 # Testing and shipping
 
-Read this when you need to run the tests, change dependencies, build the `.deb`, publish it to an apt repo, understand CI, or handle the pre-push leak guard and the Chrome extension signing key. For module layout see [architecture.md](architecture.md). For installing the built package see [../operate/install.md](../operate/install.md).
+Running the tests, building the `.deb`, releasing it, CI, the pre-push leak guard and the extension signing key. All pages: [docs/README.md](../README.md).
 
 All commands here run on the dev machine, not on `kid-laptop`, and need no root unless stated.
 
@@ -16,15 +16,17 @@ The MCP server needs the optional `mcp` extra (`mcp>=2.3`, the official Python S
 
 Test files live in `tests/` and mirror modules (for example `test_heuristics.py`, `test_webblock.py`, `test_recovery.py`).
 
+The docs are tested too. `tests/test_docs_links.py` checks every relative link and heading anchor in the Markdown files at the repository root and under `docs/`, that `docs/README.md` names every page under `docs/`, and that the `docs/` paths named in `familymon/`, `scripts/` and `deploy/` exist. It does not check external links. Run the tests after moving a page or renaming a heading.
+
 ## Test rules
 
 Safety: tests and dev runs must never touch real processes or real user state.
 
 - Destructive paths (process sweeps, kills) are tested only against processes the test itself spawned. A sweep test that used the default browser list against the dev uid once killed the developer's browser.
-- Process kills require root and refuse uid 0 by design. Do not weaken those guards to make a test pass.
+- The process sweep refuses to run against uid 0 and refuses to kill without root, which protects a dev machine's own browser. Do not weaken those guards to make a test pass.
 - Do not run `enforce`, `capture-once`, `capture-run`, `notify-tick` or timekpr commands from tests. Use temporary state directories (`FAMILYMON_STATE_DIR`, `FAMILYMON_CONFIG_DIR`).
 - Never take a raw screenshot of the monitored user's session for diagnostics. It bypasses messaging redaction. Use the desktop's notification history, D-Bus state, or familymon's own redacting capture.
-- Root-side code opens the kid's DB read-only (`mode=ro`). Keep tests consistent with that.
+- Jobs that only report (chargeback, `events`, the dashboard) open the kid's DB read-only (`mode=ro`). Keep tests consistent with that.
 
 Gate on real exit codes. Never chain a test run through a pipe into a build or publish:
 
@@ -64,11 +66,11 @@ scripts/build-deb.sh
 Writes `dist/familymon_<VERSION>_amd64.deb`. Changes the local tree only (`dist/`, a temp staging dir, and `private/chrome-extension-key.pem` if it must be generated).
 
 - Version: `<pyproject version>+<YYYYMMDD.HHMM>.g<short sha>[.dirty]`.
-- Bundles a relocatable venv at `/opt/familymon/venv` (`uv venv --relocatable`, `uv sync --frozen --no-dev --extra dashboard --extra analyze --extra mcp --no-editable`). The `dev` extra (pytest, ruff, the test HTTP client) is deliberately not synced into the package; before 2026-10-21 `--all-extras` shipped it. `/usr/bin/familymonctl` is a wrapper around `/opt/familymon/venv/bin/python3 -m familymon.cli`.
+- Bundles a relocatable venv at `/opt/familymon/venv` (`uv venv --relocatable`, `uv sync --frozen --no-dev --extra dashboard --extra analyze --extra mcp --no-editable`). The `dev` extra (pytest, ruff, the test HTTP client) is deliberately not synced into the package. `/usr/bin/familymonctl` is a wrapper that runs `/opt/familymon/venv/bin/python3 -I -m familymon.cli`; [why `-I`](tamper-resistance.md#mcp-server-and-familymon-admin).
 - Checks: the venv python resolves to system python3; the staged `familymon` package is byte-identical to the working tree (else exit 1). A smoke test runs `familymon.cli --help` from the staged venv.
-- Depends: `python3` (matching the build host's minor version), `kde-spectacle`, `sqlite3`, `libnotify-bin`, `adduser`, `util-linux` (`runuser`), `procps` (`pkill`), `findutils`. Recommends: `timekpr-next`. The `analyze` extra declares only what the built pipeline imports (`imagehash`, `pillow`); the OCR, keyword and local-VLM stages stay on the plan and bring their dependencies (`pytesseract` with `tesseract-ocr`, `scikit-learn`, an HTTP client for Ollama) back when they are built. `httpx` remains in the `dev` extra only because FastAPI's test client needs it.
+- Depends: `python3` (matching the build host's minor version), `kde-spectacle`, `sqlite3`, `libnotify-bin`, `adduser`, `util-linux` (`runuser`), `procps` (`pkill`), `findutils`, `openssl` and `hostname` (both for the dashboard certificate). Recommends: `timekpr-next`. The `analyze` extra declares only what the built pipeline imports (`imagehash`, `pillow`); the OCR, keyword and local-VLM stages stay on the plan and bring their dependencies (`pytesseract` with `tesseract-ocr`, `scikit-learn`, an HTTP client for Ollama) back when they are built. `httpx` remains in the `dev` extra only because FastAPI's test client needs it.
 - Conffiles: `/etc/familymon/{messaging_apps,game_apps,schedule_extras}.yaml` and `/etc/sudoers.d/familymon-mcp`. The sudoers file (mode 0440) lets the `familymon-admin` group run `familymonctl mcp` without a password; the build runs `visudo -c` on `deploy/deb/sudoers/familymon-mcp` first and fails if it does not parse, because a broken sudoers file locks sudo out. The postinst creates the empty system group `familymon-admin`.
-- Installs the system units (services, timers and the path unit) from `deploy/deb/systemd-system/` to `/usr/lib/systemd/system/` (the deb ships no user units; `deploy/systemd/user/` is dev-only), and `familymon.desktop` (`NoDisplay=true`, used as the notification `desktop-entry` hint).
+- Installs the system units (services, timers and the path unit) from `deploy/deb/systemd-system/` to `/usr/lib/systemd/system/` (the deb ships no user units; `deploy/systemd/user/` holds units for running `familymonctl capture-run` inside your own session on a developer machine, never for installs; their `ExecStart` has a fixed checkout path, so change it to yours first), and `familymon.desktop` (`NoDisplay=true`, used as the notification `desktop-entry` hint).
 - Builds the Chrome extension into `/usr/share/familymon/chrome-extension` with version `1.<yymm>.<d>.<Hmm>`. Each build must have a higher version or Chrome keeps the old one.
 - postinst: on `configure` only (always exits 0): creates the `familymon` system user and group; forces `/etc/familymon/dashboard.env` to root:root 0600 if present; makes `/var/lib/familymon` root:`familymon` 0750 and `/var/lib/familymon/requests` 0730; stops the old per-user units in every running user manager and `pkill`s old `familymon.cli capture-run|dashboard` processes; deletes `familymon-*` symlinks (enable and mask links) under every home's `~/.config/systemd/user` with `find -delete` (no symlink following); runs `familymonctl migrate-state` when `policy.yaml` exists; `daemon-reload`; enables the capture and dashboard services, `familymon-routine.path` and all seven timers (classify, heartbeat, notify, enforce, chargeback, webblock, retention); restarts the path unit and the two services and starts the timers.
 - prerm: on `remove` only, `systemctl disable --now` for the two services, `familymon-routine.path` and the seven timers. No postrm or preinst exists.
@@ -81,6 +83,17 @@ Verify: `dpkg-deb -I dist/familymon_*.deb` and `dpkg-deb -c dist/familymon_*.deb
 ## Publishing to an apt repo
 
 `scripts/publish-deb.sh` builds a flat repo and pushes it over ssh. Requires `FAMILYMON_APT_HOST=user@host` (or `private/deploy.conf`, which it sources if present); aborts if unset.
+
+A release, in order. Each step is a separate command; check it before the next.
+
+1. `uv run --extra mcp pytest -q`, then `uv run ruff check` and `uv run ruff format --check`.
+2. Commit. An uncommitted change to a tracked file puts `.dirty` in the version.
+3. `scripts/build-deb.sh`.
+4. `FAMILYMON_APT_HOST=user@host scripts/publish-deb.sh`.
+5. Install it on the laptop, or let unattended upgrades do it (see Safety below): [Update familymon](../operate/install.md#update-familymon).
+6. On the laptop: `sudo familymonctl health`.
+
+The version comes from `pyproject.toml`, the build time and the commit; the scripts make no tag and no release notes.
 
 One-time setup (touches the remote, needs sudo there):
 
@@ -102,12 +115,12 @@ Safety:
 
 - The repo is unsigned and relies on `[trusted=yes]`. Treat the host as trusted.
 - The script comment assumes the target's unattended-upgrades allows `origin=*`, so new versions install unattended. The repo does not configure that.
-- After an upgrade, long-running units may keep old code. The postinst restarts the capture and dashboard system units. If behaviour looks stale, compare the unit's `ActiveEnterTimestamp` with the package install time.
+- If the laptop behaves like the old version after an upgrade, see [Stale code after upgrade](../operate/troubleshoot.md#stale-code-after-upgrade).
 - Run the tests (separate step) and `familymonctl health` on the target before shipping each iteration; keep capture running.
 
 ## CI
 
-`.github/workflows/tests.yml`: runs on push to `main` and on every pull request, on `ubuntu-latest`, with a read-only `GITHUB_TOKEN`. Steps: `actions/checkout`, `astral-sh/setup-uv`, `sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr`, `actions/setup-node` (node 22), then `uv run --python 3.14 --all-extras --locked pytest -q`. The action versions are whatever the file pins; Dependabot bumps them (below). A second job, `lint`, runs `uv run ruff check` and `uv run ruff format --check` over `familymon`, `tests` and `scripts`; the tree has been clean since 2026-10-20, so any new finding fails CI. Run both locally before pushing (`uv run ruff check --fix` and `uv run ruff format` fix most of it). The one-off formatting commit is listed in `.git-blame-ignore-revs`; run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so local blame skips it, as GitHub's blame view already does. Note for the maintainer: a `gh` token without the `workflow` scope cannot merge a PR that edits a workflow file; merge such a PR with git over SSH (`git fetch origin pull/N/head`, merge, push) or run `gh auth refresh -s workflow` once.
+`.github/workflows/tests.yml`: runs on push to `main` and on every pull request, on `ubuntu-latest`, with a read-only `GITHUB_TOKEN`. Steps: `actions/checkout`, `astral-sh/setup-uv`, `actions/setup-node` (node 22), then `uv run --python 3.14 --all-extras --locked pytest -q`. The action versions are whatever the file pins; Dependabot bumps them (below). A second job, `lint`, runs `uv run ruff check` and `uv run ruff format --check` over `familymon`, `tests` and `scripts`; the tree has been clean since 2026-10-20, so any new finding fails CI. Run both locally before pushing (`uv run ruff check --fix` and `uv run ruff format` fix most of it). The one-off formatting commit is listed in `.git-blame-ignore-revs`; run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so local blame skips it, as GitHub's blame view already does. Note for the maintainer: a `gh` token without the `workflow` scope cannot merge a PR that edits a workflow file; merge such a PR with git over SSH (`git fetch origin pull/N/head`, merge, push) or run `gh auth refresh -s workflow` once.
 
 GitHub-side checks on the public repository, all free for a public repo (set up 2026-10-19):
 
@@ -143,8 +156,3 @@ familymonctl extension build --key private/chrome-extension-key.pem --out <dir> 
 - The extension id derives from the public key (first 16 bytes of the SHA-256 of the DER public key, mapped to a-p). A lost key only changes the extension id; the build generates a new key and the policy picks up the new id.
 - Chrome fetches updates via a `file://` update manifest, and the policy force-installs `<id>;file://<dir>/update.xml`.
 - Back up the key privately if you want a stable id across rebuilds.
-
-## Unsure or not verified
-
-- Whether the deb or any script creates a `familymon` system user or `/var/lib/familymon`.
-- None other. The `crx.py` build facts above (key generation, id derivation, `file://` update manifest) were checked against the code.

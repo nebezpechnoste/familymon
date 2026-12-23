@@ -1,6 +1,6 @@
 """`familymonctl mcp`: the operator surface as MCP tools over stdio.
 
-The parent's AI agent is familymon's UI (AGENTS.md). Over SSH it has always
+The parent's AI agent is familymon's UI for every setting (AGENTS.md). Over SSH it has always
 been able to run `familymonctl`; this module offers the same operations
 (familymon/ops.py, one implementation shared with the CLI) as typed tools,
 so an agent can read the policy, validate and replace it, plan and apply,

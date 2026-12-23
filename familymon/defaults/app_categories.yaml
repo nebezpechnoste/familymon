@@ -4,7 +4,7 @@
 # and that is sometimes wrong for this family: a chatbot app that declares
 # itself a developer tool, an editor used for homework. Entries here win over
 # the .desktop file. Window classes match case-insensitively; find one in
-# `familymonctl timeline` or the dashboard (the grey app name on each row).
+# the dashboard (the grey app name on each row).
 #
 # Shape: category -> list of window classes. Categories: school, homework,
 # games, social, messaging, video, code, productivity, browsing_other.

@@ -1,0 +1,73 @@
+# What your child sees, and what is recorded
+
+This page is for you as the parent, and you can read it together with your child. Familymon does not hide: tell your child about it before you install it, and again when you change something that matters. You decide the rules.
+
+## What the child sees
+
+These messages pop up on the child's screen, under the name "familymon":
+
+| When | What it says, for example |
+|---|---|
+| A timetable entry begins, if you asked for a reminder | "Maths: 09:00–09:45, time for Maths" |
+| A game, chat, social media or a known video site is seen during a lesson | "Maths, lesson in progress: A game seen at 09:12 during Maths (until 09:45). This is logged." At most every five minutes for the same kind. |
+| Another browser or a listed app is closed during a lesson | "Firefox isn't available during Maths (until 09:45). Use Chrome for lessons." |
+| You switch school time, free time or bedtime on by hand | "Switched on by your parent until 18:00." When you stop it, a message says so too. |
+| Bedtime is switched on by hand | "The laptop locks at 20:03 … Save your work now." This is two to three minutes ahead. |
+| Private evening time begins, if you set one | Until when no pictures are taken, and that game time still counts. |
+
+An app that is closed gets three seconds to finish. Work that was not saved in it is lost.
+
+In Chrome, while the school block is up:
+
+- A tab that is open on a blocked site changes to a page that says "… isn't available right now" and until when. After the block, Back returns to the site.
+- A blocked site that is opened new shows Chrome's own page for blocked sites.
+- Private windows (Incognito) and guest windows are off, unless you changed that.
+- The extension "familymon lesson block" is in Chrome's list of extensions at all times. It cannot be removed there.
+
+When the normal bedtime comes or the time is used up, the laptop locks, or does what you chose instead. Familymon sends no message of its own for that; the program that keeps the hours, timekpr-next, has its own.
+
+There is **no sign at the moment a picture is taken**. The child cannot open the dashboard without the password, and cannot see the records. If you want, look at a day together.
+
+## What is recorded
+
+Once a minute, while the child is logged in:
+
+- **Every open window:** the name of the app, the window title, and where it is on the screen, also when it is minimized. A title can say a lot: the name of a video, the subject of an email, or, if a chat app puts it there, the name of a contact.
+- **A picture of the whole screen,** but only when it looks different from the last ones. None is taken while the screen is locked. Chats on the list below are blacked out first.
+- **What kind of activity it was,** worked out on the laptop from titles and app names: school, games, video, chat and so on. It can be wrong.
+
+It also keeps a record of what familymon did: sites blocked, apps closed, extra time given, routines switched on by hand, and recordings that failed.
+
+**Who can see it.** The dashboard shows times, app names and titles, never the pictures. The pictures can be opened only by somebody with administrator rights on the laptop. They never leave it. If you use an AI agent, it can read titles and app names, and may pass them on to the company that runs its model.
+
+**For how long.** Pictures are deleted after 90 days, or [after the time you set](reference/config.md#39-retention). Titles, app names and activities are kept.
+
+## What is not recorded
+
+- **What is written in the chats on the list.** Their windows are black in every picture. If familymon cannot tell exactly where such a window is, it keeps no picture at all. The list as shipped: Telegram, Discord, Signal, Element, WhatsApp, Messenger, Skype and Viber as apps, the mail programs Thunderbird and Betterbird, and in a browser WhatsApp Web, Discord, Messenger (not verified) and Telegram Web, as far as the title of the tab gives them away.
+- **What is typed, said or filmed.** Familymon does not record keys, the microphone or the camera.
+- **Pictures during private evening time,** if you set one. The dashboard then shows only the kind of activity and how long. Titles are still stored, because game time is counted from them.
+- **Phones, other computers and other accounts on the laptop.**
+
+**Other chats are in the pictures.** Familymon knows a chat in a browser only by the title of its tab. It misses Telegram Web when the title is just the name of the chat, a chat inside Facebook's own pages, mail in a browser, and every site that is not on the list. The same goes for every installed program that is not on the list, for example Slack, or the chat in Steam or inside a game. A message that pops up as a desktop notification is not blacked out either. Say this to your child plainly. More chats can be put on the list: [how the blackout works](concepts.md#82-messaging-redaction), [how to add one](reference/config.md#6-messaging_appsyaml-privacy-contract).
+
+## What the child can get around
+
+With a normal account, without administrator rights, the child cannot stop familymon, change its rules, read or delete its records, or move the clock. Some things remain:
+
+| The child can… | Do you notice? |
+|---|---|
+| Disturb the recording, for example by stopping its helper program every minute | Yes: a red line on the dashboard, and "stale" or "DOWN" |
+| Log out or lock the screen | Yes, but it is normal: "Not logged in", or `idle` |
+| Turn off familymon's messages in the desktop settings | **No.** Blocking goes on, the child just gets no warning |
+| Log in on a text screen without a desktop | Nothing is recorded there |
+| Watch video during a lesson | Yes, known video sites are listed as a conflict. They are not blocked unless you add them |
+| Use a site or game that familymon does not recognise | Only from the title in the timeline |
+| Use a phone or another computer | No |
+| Press the dashboard's buttons from another device, if they know the password | Yes: "Switched on by hand" on the dashboard. [Change the password](dashboard/setup.md#change-the-password) |
+
+Outside the school block no site is blocked and every browser may be used. Allowed hours and game time still hold.
+
+Somebody with administrator rights, or who can start the laptop from a USB stick, can get around everything. Give the child a normal account, and protect the firmware settings with a password.
+
+The full account, with the technical reasons, is in [Tamper resistance](develop/tamper-resistance.md#detection-what-the-child-can-still-do-and-how-it-shows).
