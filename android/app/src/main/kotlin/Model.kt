@@ -1,0 +1,222 @@
+package io.github.nebezpechnoste.familymon
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNamingStrategy
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/** The version of docs/reference/dashboard-api.md this app understands. */
+const val API_VERSION = 1
+
+@OptIn(ExperimentalSerializationApi::class)
+val json = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+    explicitNulls = false
+    namingStrategy = JsonNamingStrategy.SnakeCase
+}
+
+/** A laptop the parent has paired. `pin` is the hex SHA-256 of its public key. */
+@Serializable
+data class Laptop(
+    val id: String,
+    val label: String,
+    val address: String,
+    val pin: String,
+    val user: String,
+    val password: String,
+) {
+    /** Without the password, which must not end up in a log or a crash report. */
+    override fun toString() = "Laptop($id)"
+}
+
+// --- GET /api/state ----------------------------------------------------------
+
+@Serializable
+data class State(
+    val api: Int = API_VERSION,
+    val date: String = "",
+    val routine: Routine? = null,
+    val block: Block = Block(),
+    val limits: Limits? = null,
+    val extra: Extra = Extra(),
+    val control: Control = Control(),
+    val lastRequest: LastRequest? = null,
+    val heartbeat: Heartbeat? = null,
+    val captureProblems: Map<String, Int> = emptyMap(),
+    val secondsPerCategory: Map<String, Double> = emptyMap(),
+    val conflicts: List<Conflict> = emptyList(),
+    val schoolBreak: String? = null,
+)
+
+@Serializable
+data class Routine(
+    val active: String,
+    val label: String = "",
+    val start: String = "",
+    val end: String = "",
+    val restOfDay: Boolean = false,
+    val pending: Boolean = false,
+    val then: Routine? = null,
+)
+
+@Serializable
+data class Block(val up: Boolean = false, val subject: String? = null, val until: String? = null)
+
+@Serializable
+data class Limits(
+    val gamesLeftSeconds: Double? = null,
+    val gamesLimitSeconds: Double? = null,
+    val timeLeftSeconds: Double? = null,
+    val openNow: Boolean = true,
+    val openUntil: String? = null,
+)
+
+@Serializable
+data class Extra(
+    val gamesMinutesGiven: Int = 0,
+    val gamesMinutesMax: Int = 120,
+    val openUntil: String? = null,
+)
+
+@Serializable
+data class Control(
+    val enabled: Boolean = false,
+    val whyNot: String? = null,
+    val breakMinutes: Int = 30,
+)
+
+/** How the last press went, from whichever client it came: `id` says which one it was. */
+@Serializable
+data class LastRequest(val id: String? = null, val ok: Boolean = false, val error: String? = null)
+
+@Serializable
+data class Heartbeat(
+    val status: String = "",
+    val session: String? = null,
+    val ageSeconds: Double? = null,
+)
+
+@Serializable
+data class Conflict(
+    val start: String = "",
+    val end: String = "",
+    val durationSeconds: Double = 0.0,
+    val category: String = "",
+    val subject: String? = null,
+)
+
+// --- GET /api/day ------------------------------------------------------------
+
+@Serializable
+data class Day(
+    val date: String = "",
+    val blocks: List<TimeBlock> = emptyList(),
+    val secondsPerCategory: Map<String, Double> = emptyMap(),
+    val schoolBreak: String? = null,
+    val routines: List<ManualRoutine> = emptyList(),
+)
+
+@Serializable
+data class ManualRoutine(val label: String = "", val start: String = "", val end: String = "")
+
+@Serializable
+data class TimeBlock(
+    val start: String = "",
+    val end: String = "",
+    val durationSeconds: Double = 0.0,
+    val category: String = "unknown",
+    val also: List<String> = emptyList(),
+    @SerialName("wm_class") val app: String? = null,
+    val title: String? = null,
+    val personalTime: Boolean = false,
+    val conflictSubject: String? = null,
+)
+
+// --- the buttons -------------------------------------------------------------
+
+@Serializable
+data class Outcome(val outcome: String = "", val error: String? = null, val id: String? = null)
+
+@Serializable
+data class Detail(val detail: String? = null)
+
+/** One press, as the form the laptop takes. */
+sealed interface Press {
+    val path: String
+    val fields: Map<String, String>
+
+    /** `routine` is one of the contract's names; `until` null means its usual length. */
+    data class Switch(val routine: String, val until: LocalTime? = null) : Press {
+        override val path = "routine"
+        override val fields = buildMap {
+            put("routine", routine)
+            until?.let { put("until", it.hhmm()) }
+        }
+    }
+
+    data class Games(val minutes: Int) : Press {
+        override val path = "extra"
+        override val fields = mapOf("games" to "$minutes")
+    }
+
+    data class OpenUntil(val until: LocalTime) : Press {
+        override val path = "extra"
+        override val fields = mapOf("until" to until.hhmm())
+    }
+}
+
+const val SCHOOL = "school"
+const val FREE = "free"
+const val BREAK = "break"
+const val BEDTIME = "bedtime"
+const val SCHEDULE = "schedule"
+const val END_BREAK = "end-break"
+
+// --- text and addresses ------------------------------------------------------
+
+private val HHMM = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+
+fun LocalTime.hhmm(): String = format(HHMM)
+
+/** "2027-01-11T16:23:00" -> "16:23"; whatever is no time gives "". */
+fun clock(stamp: String): String =
+    runCatching { LocalDateTime.parse(stamp.take(19)).toLocalTime().hhmm() }.getOrDefault("")
+
+fun parseDate(day: String): LocalDate? = runCatching { LocalDate.parse(day) }.getOrNull()
+
+fun parseTime(text: String?): LocalTime? =
+    runCatching { LocalTime.parse(text.orEmpty()) }.getOrNull()
+
+/** What a title from the child's screen may take up here; it is their text, not ours. */
+fun childText(text: String): String =
+    text.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.trim().let {
+        if (it.length <= 200) it else it.take(200) + "…"
+    }
+
+/** What the parent typed as the address, as the base of all requests. Null when unusable. */
+fun parseAddress(text: String): HttpUrl? {
+    val typed = text.trim()
+    if (typed.isEmpty() || typed.startsWith("http://", ignoreCase = true)) return null
+    val bare = if (typed.startsWith("https://", ignoreCase = true)) typed.drop(8) else typed
+    if ('@' in bare || "://" in bare) return null
+    val url = "https://$bare".toHttpUrlOrNull() ?: return null
+    return HttpUrl.Builder().scheme("https").host(url.host).port(url.port).build()
+}
+
+/** The value of Host, and of Origin after "https://": a port only when it is not 443. */
+fun HttpUrl.authority(): String {
+    val name = if (':' in host) "[$host]" else host
+    return if (port == 443) name else "$name:$port"
+}
+
+/** "3F2A 91C4 07BE 55D0 A1E9": what the parent compares when pairing. */
+fun phoneCode(pin: String): String = pin.take(20).uppercase(Locale.ROOT).chunked(4).joinToString(" ")

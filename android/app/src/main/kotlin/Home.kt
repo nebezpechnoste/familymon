@@ -1,0 +1,617 @@
+package io.github.nebezpechnoste.familymon
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card as Panel
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+private val GAME_MINUTES = listOf(15, 30, 60)
+
+/** Lets the four routines stand in one row on most phones. */
+private val TIGHT = PaddingValues(11.dp, 8.dp)
+
+@Composable
+fun App(model: AppModel, cards: List<Card>?, network: Network, onAllow: () -> Unit) {
+    when (val at = model.screen) {
+        is Screen.Home -> Home(
+            cards = cards,
+            network = network,
+            lost = model.lost,
+            refreshing = model.refreshing,
+            onAllow = onAllow,
+            onRefresh = model::refresh,
+            onPress = model::press,
+            onNoticeSeen = model::forgetNotice,
+            onAdd = model::add,
+            onTimeline = { model.timeline(it, null) },
+            onChange = model::edit,
+            onPairAgain = model::pairAgain,
+            onLostSeen = model::forgetNoticeOfLoss,
+        )
+        is Screen.Timeline -> Timeline(
+            at = at,
+            card = cards?.find { it.laptop.id == at.id },
+            onBack = model::home,
+            onDay = { model.timeline(at.id, it) },
+        )
+        is Screen.Edit -> Edit(
+            draft = at.draft,
+            network = network,
+            onAllow = onAllow,
+            onBack = model::home,
+            onEdit = model::change,
+            onNext = model::next,
+            onPairAgain = { at.draft.id?.let(model::pairAgain) },
+            onForget = { at.draft.id?.let(model::forget) },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Home(
+    cards: List<Card>?,
+    network: Network,
+    lost: Boolean = false,
+    refreshing: Boolean = false,
+    onAllow: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+    onPress: (String, Press) -> Unit = { _, _ -> },
+    onNoticeSeen: (String) -> Unit = {},
+    onAdd: () -> Unit = {},
+    onTimeline: (String) -> Unit = {},
+    onChange: (String) -> Unit = {},
+    onPairAgain: (String) -> Unit = {},
+    onLostSeen: () -> Unit = {},
+) {
+    // "<laptop id> <question>", as text so that a turned phone keeps the question open.
+    var asking by rememberSaveable { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                actions = {
+                    IconButton(onAdd) {
+                        Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_laptop))
+                    }
+                },
+            )
+        },
+    ) { inside ->
+        PullToRefreshBox(refreshing, onRefresh, Modifier.padding(inside).fillMaxSize()) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (lost) item {
+                    Warning(stringResource(R.string.lost_text), Modifier.wide()) {
+                        TextButton(onLostSeen) { Text(stringResource(R.string.close)) }
+                    }
+                }
+                if (network != Network.ALLOWED && !cards.isNullOrEmpty()) item {
+                    NetworkRequest(network, onAllow, Modifier.wide())
+                }
+                if (cards != null && cards.isEmpty()) item {
+                    Column(
+                        Modifier.wide().padding(24.dp, 48.dp),
+                        Arrangement.spacedBy(12.dp),
+                        Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            stringResource(R.string.empty_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                        Text(stringResource(R.string.empty_text))
+                        Button(onAdd) { Text(stringResource(R.string.add_laptop)) }
+                    }
+                }
+                items(cards.orEmpty(), key = { it.laptop.id }) { card ->
+                    LaptopCard(
+                        card,
+                        network == Network.ALLOWED,
+                        Modifier.wide(),
+                        onAsk = { asking = "${card.laptop.id} $it" },
+                        onPress = { onPress(card.laptop.id, it) },
+                        onNoticeSeen = { onNoticeSeen(card.laptop.id) },
+                        onTimeline = { onTimeline(card.laptop.id) },
+                        onChange = { onChange(card.laptop.id) },
+                        onPairAgain = { onPairAgain(card.laptop.id) },
+                    )
+                }
+            }
+        }
+    }
+
+    val card = cards?.find { it.laptop.id == asking?.substringBefore(' ') }
+    val question = asking?.substringAfter(' ')
+    if (card != null && question != null) {
+        Question(card, question, onDismiss = { asking = null }) {
+            asking = null
+            onPress(card.laptop.id, it)
+        }
+    }
+}
+
+private fun Modifier.wide() = widthIn(max = 640.dp).fillMaxWidth()
+
+@Composable
+fun NetworkRequest(network: Network, onAllow: () -> Unit, modifier: Modifier = Modifier) {
+    val denied = network == Network.DENIED
+    Surface(
+        modifier,
+        RoundedCornerShape(12.dp),
+        MaterialTheme.colorScheme.primaryContainer,
+        MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.network_title),
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(stringResource(if (denied) R.string.network_denied else R.string.network_text))
+            if (denied) Text(stringResource(R.string.network_settings_hint))
+            Button(onAllow) {
+                Text(stringResource(if (denied) R.string.network_settings else R.string.network_allow))
+            }
+        }
+    }
+}
+
+@Composable
+fun Warning(
+    text: String,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    buttons: (@Composable () -> Unit)? = null,
+) = Surface(
+    modifier.fillMaxWidth(),
+    RoundedCornerShape(8.dp),
+    MaterialTheme.colorScheme.errorContainer,
+    MaterialTheme.colorScheme.onErrorContainer,
+) {
+    Column(Modifier.padding(12.dp, 8.dp)) {
+        if (title != null) Text(title, fontWeight = FontWeight.SemiBold)
+        if (text.isNotEmpty()) Text(text)
+        buttons?.invoke()
+    }
+}
+
+@Composable
+private fun LaptopCard(
+    card: Card,
+    network: Boolean,
+    modifier: Modifier,
+    onAsk: (String) -> Unit,
+    onPress: (Press) -> Unit,
+    onNoticeSeen: () -> Unit,
+    onTimeline: () -> Unit,
+    onChange: () -> Unit,
+    onPairAgain: () -> Unit,
+) = Panel(
+    modifier,
+    RoundedCornerShape(16.dp),
+    CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow),
+    CardDefaults.cardElevation(1.dp),
+) {
+    val fresh = card.fresh && network
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                card.laptop.label,
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (card.readAt != null) {
+                Quiet(stringResource(R.string.as_of, card.readAt.toLocalTime().hhmm()))
+            }
+        }
+        if (card.trouble != null) TroubleBox(card, onChange, onPairAgain)
+        if (card.state == null) {
+            if (card.trouble == null && network) Quiet(stringResource(R.string.reading))
+        } else {
+            Column(Modifier.alpha(if (fresh) 1f else 0.55f), Arrangement.spacedBy(10.dp)) {
+                Now(card.state)
+                Figures(card.state)
+                Today(card.state)
+            }
+            if (card.trouble == null) Buttons(card, card.state, fresh, onAsk, onPress)
+        }
+        card.notice?.let { NoticeBox(it, onNoticeSeen) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onTimeline, enabled = network && card.trouble != Trouble.WRONG_PASSWORD) {
+                Text(stringResource(R.string.timeline))
+            }
+            TextButton(onChange) { Text(stringResource(R.string.change)) }
+        }
+    }
+}
+
+@Composable
+private fun Quiet(text: String, modifier: Modifier = Modifier) = Text(
+    text,
+    modifier,
+    MaterialTheme.colorScheme.onSurfaceVariant,
+    style = MaterialTheme.typography.bodyMedium,
+)
+
+@Composable
+private fun TroubleBox(card: Card, onChange: () -> Unit, onPairAgain: () -> Unit) {
+    val since = card.troubleSince?.toLocalTime()?.hhmm().orEmpty()
+    val (title, text) = when (card.trouble) {
+        Trouble.NO_ANSWER -> stringResource(R.string.no_answer_since, since) to
+            stringResource(
+                if (card.state != null) R.string.no_answer_text else R.string.no_answer_never
+            )
+        Trouble.WRONG_KEY ->
+            stringResource(R.string.wrong_key) to stringResource(R.string.wrong_key_text)
+        Trouble.WRONG_PASSWORD ->
+            stringResource(R.string.wrong_password) to stringResource(R.string.wrong_password_text)
+        Trouble.TOO_MANY_TRIES ->
+            stringResource(R.string.too_many_tries) to stringResource(R.string.too_many_tries_text)
+        Trouble.TOO_OLD -> stringResource(R.string.too_old) to stringResource(R.string.too_old_text)
+        Trouble.TOO_NEW -> stringResource(R.string.too_new) to stringResource(R.string.too_new_text)
+        Trouble.ODD_ANSWER, null -> stringResource(R.string.odd_answer) to ""
+    }
+    Warning(text, title = title, buttons = when (card.trouble) {
+        Trouble.WRONG_KEY -> {
+            { TextButton(onPairAgain) { Text(stringResource(R.string.pair_again)) } }
+        }
+        Trouble.WRONG_PASSWORD -> {
+            { TextButton(onChange) { Text(stringResource(R.string.enter_password)) } }
+        }
+        else -> null
+    })
+}
+
+// --- what holds now ----------------------------------------------------------
+
+@Composable
+fun routineTitle(name: String, fallback: String = name): String = when (name) {
+    SCHOOL -> stringResource(R.string.school)
+    FREE -> stringResource(R.string.free)
+    BEDTIME -> stringResource(R.string.bedtime)
+    BREAK -> stringResource(R.string.take_break)
+    else -> fallback
+}
+
+@Composable
+private fun span(r: Routine): String =
+    if (r.restOfDay) stringResource(R.string.rest_of_day)
+    else stringResource(R.string.until, clock(r.end))
+
+@Composable
+private fun Now(state: State) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val routine = state.routine
+    val title = routine?.let { routineTitle(it.active, it.label) }.orEmpty()
+    Text(
+        when {
+            routine == null -> stringResource(R.string.on_schedule)
+            routine.pending ->
+                stringResource(R.string.routine_pending, title, clock(routine.start), span(routine))
+            else -> stringResource(R.string.routine_now, title, span(routine))
+        },
+        style = MaterialTheme.typography.titleMedium,
+    )
+    routine?.then?.let {
+        Text(stringResource(R.string.routine_then, routineTitle(it.active, it.label), span(it)))
+    }
+    val subject = state.block.subject?.takeIf { it.isNotBlank() }?.let(::childText)
+    val until = state.block.until?.takeIf { it.isNotBlank() }
+    Text(
+        when {
+            !state.block.up -> stringResource(R.string.block_down)
+            subject != null && until != null ->
+                stringResource(R.string.block_up_subject_until, subject, until)
+            subject != null -> stringResource(R.string.block_up_subject, subject)
+            until != null -> stringResource(R.string.block_up_until, until)
+            else -> stringResource(R.string.block_up)
+        }
+    )
+    state.schoolBreak?.let { Text(stringResource(R.string.school_break, it)) }
+    Recording(state)
+}
+
+@Composable
+private fun Recording(state: State) {
+    val beat = state.heartbeat
+    val text = stringResource(
+        when (beat?.status) {
+            "ok" -> R.string.capture_ok
+            "idle" -> R.string.capture_idle
+            "never" -> R.string.capture_never
+            "stale" -> R.string.capture_stale
+            "dead" -> R.string.capture_dead
+            "watcher_down" -> R.string.capture_watcher
+            else -> R.string.capture_unknown
+        }
+    )
+    if (beat?.status in setOf("ok", "idle", "never")) {
+        Text(text)
+    } else {
+        val age = beat?.ageSeconds
+        Warning(
+            if (age == null) text else stringResource(R.string.capture_last, text, duration(age))
+        )
+    }
+    val failed = state.captureProblems["capture_failed"] ?: 0
+    val forged = state.captureProblems["capture_tamper"] ?: 0
+    if (failed > 0) Warning(stringResource(R.string.capture_failed, failed))
+    if (forged > 0) Warning(stringResource(R.string.capture_tamper, forged))
+}
+
+@Composable
+private fun Figure(name: String, value: String) = FlowRow(
+    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+    Arrangement.SpaceBetween,
+    itemVerticalAlignment = Alignment.CenterVertically,
+) {
+    Quiet(name, Modifier.padding(end = 12.dp))
+    Text(value, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun timeName(hhmm: String) =
+    if (hhmm == "24:00") stringResource(R.string.midnight) else hhmm
+
+@Composable
+private fun Figures(state: State) {
+    val limits = state.limits ?: return Quiet(stringResource(R.string.limits_unknown))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val left = limits.gamesLeftSeconds
+        val limit = limits.gamesLimitSeconds
+        if (left != null && limit != null) {
+            Figure(
+                stringResource(R.string.games_left),
+                if (left < 1) stringResource(R.string.games_none_left, duration(limit))
+                else stringResource(R.string.games_left_value, duration(left), duration(limit)),
+            )
+        }
+        limits.timeLeftSeconds?.let { Figure(stringResource(R.string.time_left), duration(it)) }
+        val until = limits.openUntil
+        when {
+            !limits.openNow ->
+                Figure(stringResource(R.string.laptop), stringResource(R.string.closed_now))
+            until != null -> Figure(
+                stringResource(R.string.open_until),
+                timeName(until).let {
+                    // During the notice of a break it closes earlier than the extra time says.
+                    if (state.extra.openUntil == until) stringResource(R.string.open_until_extra, it)
+                    else it
+                },
+            )
+        }
+    }
+}
+
+// --- today -------------------------------------------------------------------
+
+@Composable
+private fun Today(state: State) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val all = state.secondsPerCategory.filterValues { it > 0 }.toList().sortedByDescending { it.second }
+    if (all.isEmpty()) {
+        Quiet(stringResource(R.string.nothing_today))
+    } else {
+        Shares(all)
+        val rest = all.drop(MOST_PILLS)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            all.take(MOST_PILLS).forEach { (name, seconds) -> Pill(name, duration(seconds)) }
+            if (rest.isNotEmpty()) {
+                Quiet(
+                    stringResource(R.string.other_categories) + " " +
+                        duration(rest.sumOf { it.second })
+                )
+            }
+        }
+    }
+    if (state.conflicts.isNotEmpty()) {
+        Warning(
+            pluralStringResource(R.plurals.conflicts, state.conflicts.size, state.conflicts.size)
+        )
+    }
+}
+
+private const val MOST_PILLS = 5
+
+/** The day as one bar. Said in words by the pills under it, so silent to a screen reader. */
+@Composable
+fun Shares(all: List<Pair<String, Double>>) = Row(
+    Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)),
+    Arrangement.spacedBy(2.dp),
+) {
+    val total = all.sumOf { it.second }
+    all.forEach { (name, seconds) ->
+        val share = (seconds / total).toFloat()
+        if (share > 0.005f) {
+            val c = Category.of(name) ?: Category.UNKNOWN
+            Box(Modifier.weight(share).fillMaxHeight().background(c.bar))
+        }
+    }
+}
+
+@Composable
+fun Pill(category: String, detail: String? = null) {
+    val c = Category.of(category) ?: Category.UNKNOWN
+    Text(
+        listOfNotNull(categoryTitle(category), detail).joinToString(" · "),
+        Modifier.background(c.fill, RoundedCornerShape(50)).padding(10.dp, 3.dp),
+        c.text,
+        style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+// --- buttons -----------------------------------------------------------------
+
+@Composable
+private fun Buttons(
+    card: Card,
+    state: State,
+    fresh: Boolean,
+    onAsk: (String) -> Unit,
+    onPress: (Press) -> Unit,
+) {
+    HorizontalDivider()
+    if (!state.control.enabled) {
+        state.control.whyNot?.let { Quiet(it) }
+        return
+    }
+    val can = fresh && !card.pressing
+    val active = state.routine?.active
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (name in listOf(SCHOOL, FREE, BREAK, BEDTIME)) {
+                val on = active == name
+                val how = Modifier.semantics { selected = on }
+                if (on) Button({ onAsk(name) }, how, can, contentPadding = TIGHT) { Text(routineTitle(name)) }
+                else FilledTonalButton({ onAsk(name) }, how, can, contentPadding = TIGHT) { Text(routineTitle(name)) }
+            }
+            if (active == BREAK) {
+                OutlinedButton({ onPress(Press.Switch(END_BREAK)) }, enabled = can) {
+                    Text(stringResource(R.string.end_break))
+                }
+            } else if (active != null) {
+                OutlinedButton({ onPress(Press.Switch(SCHEDULE)) }, enabled = can) {
+                    Text(stringResource(R.string.back_to_schedule))
+                }
+            }
+        }
+        // With no budget there is nothing to add to. Not known is not the same as none.
+        if (state.limits == null || state.limits.gamesLimitSeconds != null) {
+            Quiet(stringResource(R.string.extra_games))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val room = state.extra.gamesMinutesMax - state.extra.gamesMinutesGiven
+                for (minutes in GAME_MINUTES) {
+                    val spoken = stringResource(R.string.plus_minutes_spoken, minutes)
+                    OutlinedButton(
+                        { onAsk("$GAMES$minutes") },
+                        Modifier.semantics { contentDescription = spoken },
+                        can && minutes <= room,
+                    ) { Text(stringResource(R.string.plus_minutes, minutes)) }
+                }
+            }
+            if (state.extra.gamesMinutesGiven > 0) {
+                Quiet(
+                    stringResource(
+                        R.string.extra_given,
+                        state.extra.gamesMinutesGiven,
+                        state.extra.gamesMinutesMax,
+                    )
+                )
+            }
+        }
+        OutlinedButton({ onAsk(OPEN) }, enabled = can) { Text(stringResource(R.string.open_later)) }
+        if (card.pressing) {
+            Quiet(
+                stringResource(R.string.pressing),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
+    val text = when (notice) {
+        is Notice.Done -> when (val p = notice.press) {
+            is Press.Games -> stringResource(R.string.done_games, p.minutes)
+            is Press.OpenUntil -> stringResource(
+                R.string.done_open,
+                if (p.until.hhmm() == "00:00") stringResource(R.string.midnight) else p.until.hhmm(),
+            )
+            is Press.Switch -> stringResource(
+                when (p.routine) {
+                    SCHOOL -> R.string.done_school
+                    FREE -> R.string.done_free
+                    END_BREAK -> R.string.done_end_break
+                    SCHEDULE -> R.string.done_schedule
+                    else -> R.string.done_locking
+                }
+            )
+        }
+        is Notice.Refused -> notice.reason?.let { stringResource(R.string.refused, it) }
+            ?: stringResource(R.string.refused_no_reason)
+        is Notice.StillWorking -> stringResource(R.string.still_working)
+        Notice.NothingHappened -> stringResource(R.string.nothing_happened)
+        Notice.NotKnown -> stringResource(R.string.not_known)
+    }
+    val spoken = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
+    if (notice.good || notice is Notice.StillWorking) {
+        Surface(
+            spoken.fillMaxWidth(),
+            RoundedCornerShape(8.dp),
+            MaterialTheme.colorScheme.primaryContainer,
+        ) { Text(if (notice.good) "✓ $text" else text, Modifier.padding(12.dp, 8.dp)) }
+    } else {
+        Warning(text, spoken) {
+            TextButton(onSeen) { Text(stringResource(R.string.close)) }
+        }
+    }
+}

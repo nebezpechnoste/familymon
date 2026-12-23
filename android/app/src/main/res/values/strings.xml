@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">familymon</string>
+
+    <!-- general -->
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="add_laptop">Add a laptop</string>
+    <string name="under_a_minute">under 1 min</string>
+    <string name="minutes">%1$d min</string>
+    <string name="hours">%1$d h</string>
+    <string name="hours_minutes">%1$d h %2$d min</string>
+    <string name="until">until %1$s</string>
+    <string name="rest_of_day">for the rest of the day</string>
+
+    <!-- first start -->
+    <string name="empty_title">No laptop yet</string>
+    <string name="empty_text">Add each laptop that familymon runs on. You need its address and the login of its dashboard.</string>
+    <string name="lost_text">The saved laptops cannot be read any more, for example after the phone was restored from another one. Please add them again.</string>
+
+    <!-- the permission for the home network -->
+    <string name="network_title">Access to your home network</string>
+    <string name="network_text">The laptops are in your home network. Android asks whether this app may talk to devices there. Without it the app cannot reach them. It looks for nothing else.</string>
+    <string name="network_denied">This app may not use your home network, so it cannot ask the laptops. What you see below may be old.</string>
+    <string name="network_allow">Allow access</string>
+    <string name="network_settings">Open the settings</string>
+    <string name="network_settings_hint">In the settings choose Permissions, then Nearby devices, then Allow.</string>
+
+    <!-- what holds now -->
+    <string name="on_schedule">On schedule</string>
+    <string name="routine_now">%1$s %2$s</string>
+    <string name="routine_pending">%1$s: locks at %2$s, %3$s</string>
+    <string name="routine_then">Then on with %1$s %2$s.</string>
+    <string name="block_up">School block is up</string>
+    <string name="block_up_subject">School block is up: %1$s</string>
+    <string name="block_up_until">School block is up until %1$s</string>
+    <string name="block_up_subject_until">School block is up: %1$s, until %2$s</string>
+    <string name="block_down">No school block right now</string>
+    <string name="school_break">School break: %1$s</string>
+    <string name="as_of">as of %1$s</string>
+    <string name="reading">Asking the laptop…</string>
+
+    <!-- is it recording -->
+    <string name="capture_ok">● Recording</string>
+    <string name="capture_idle">○ Nobody is logged in</string>
+    <string name="capture_never">— Nothing recorded yet</string>
+    <string name="capture_stale">⚠ Recording is behind</string>
+    <string name="capture_dead">✕ Not recording</string>
+    <string name="capture_watcher">✕ Recording is not being checked</string>
+    <string name="capture_unknown">⚠ Not known whether it is recording</string>
+    <string name="capture_last">%1$s. Last record %2$s ago.</string>
+    <string name="capture_failed">⚠ Pictures that failed today: %1$d</string>
+    <string name="capture_tamper">⚠ Forged window lists rejected today: %1$d</string>
+
+    <!-- figures -->
+    <string name="games_left">Games left</string>
+    <string name="games_left_value">%1$s of %2$s</string>
+    <string name="games_none_left">none of %1$s</string>
+    <string name="open_until">Open until</string>
+    <string name="open_until_extra">%1$s (extra time)</string>
+    <string name="closed_now">closed now</string>
+    <string name="laptop">Laptop</string>
+    <string name="midnight">midnight</string>
+    <string name="time_left">Time left today</string>
+    <string name="limits_unknown">Game time and closing time are not known right now.</string>
+    <string name="nothing_today">Nothing recorded today.</string>
+    <string name="other_categories">Others</string>
+    <plurals name="conflicts">
+        <item quantity="one">⚠ %1$d distraction during a lesson</item>
+        <item quantity="other">⚠ %1$d distractions during lessons</item>
+    </plurals>
+
+    <!-- trouble with a laptop -->
+    <string name="no_answer_since">Not reachable since %1$s</string>
+    <string name="no_answer_text">It may be off, asleep or in another network. Below is the last known state.</string>
+    <string name="no_answer_never">It may be off, asleep or in another network, or the address is wrong.</string>
+    <string name="wrong_key">Something else answers at this address</string>
+    <string name="wrong_key_text">It does not have the key of the laptop you paired. Your password was not sent. Either the laptop has a new key, or another device has its address. Pair again only if you know why.</string>
+    <string name="wrong_password">The password is refused</string>
+    <string name="wrong_password_text">The app has stopped asking, so that the laptop does not shut this phone out. Enter the new password.</string>
+    <string name="too_many_tries">Too many wrong passwords</string>
+    <string name="too_many_tries_text">The laptop refuses this phone for up to 15 minutes. The app tries again by itself.</string>
+    <string name="too_old">familymon on this laptop is too old for the app</string>
+    <string name="too_old_text">Update familymon on the laptop.</string>
+    <string name="too_new">This app is too old for the laptop</string>
+    <string name="too_new_text">Update the app.</string>
+    <string name="odd_answer">The laptop gave an answer the app does not understand</string>
+    <string name="pair_again">Pair again</string>
+    <string name="enter_password">Enter the password</string>
+
+    <!-- buttons -->
+    <string name="school">School time</string>
+    <string name="free">Free time</string>
+    <string name="bedtime">Bedtime</string>
+    <string name="take_break">Break</string>
+    <string name="back_to_schedule">Back to schedule</string>
+    <string name="end_break">End the break</string>
+    <string name="extra_games">More game time today</string>
+    <string name="plus_minutes">+%1$d min</string>
+    <string name="plus_minutes_spoken">%1$d more minutes of games</string>
+    <string name="extra_given">Given with the buttons today: %1$d of at most %2$d min</string>
+    <string name="open_later">Laptop open until…</string>
+    <string name="timeline">Timeline</string>
+    <string name="change">Change</string>
+    <string name="pressing">Sending to the laptop…</string>
+
+    <!-- questions before a press; %1$s is the laptop's name -->
+    <string name="ask_routine">%2$s for %1$s?</string>
+    <string name="ask_school">Blocks chat, social media and game sites, as in a lesson. Other browsers close, and unsaved work in them is lost.</string>
+    <string name="ask_free">No lesson block, also during lessons. This gives no extra game time.</string>
+    <string name="ask_bedtime">The laptop locks in two to three minutes.</string>
+    <string name="ask_break">The laptop locks in two to three minutes. Afterwards it opens again by itself.</string>
+    <string name="ask_for_day">For the rest of the day</string>
+    <string name="ask_for_minutes">For %1$d minutes</string>
+    <string name="ask_until">Until a time</string>
+    <string name="start">Start</string>
+    <string name="ask_games">%2$d more minutes of games for %1$s?</string>
+    <string name="ask_games_text">They count for today only. You cannot take them back.</string>
+    <string name="give">Give</string>
+    <string name="ask_open">%1$s: open until when today?</string>
+    <string name="ask_open_text">Only for today. 00:00 means midnight. It cannot be earlier than the normal closing time; for that, use Bedtime.</string>
+    <string name="ask_open_now">It closes at %1$s now.</string>
+    <string name="set">Set</string>
+
+    <!-- what became of a press -->
+    <string name="done_school">School time is on. The block follows in a few seconds.</string>
+    <string name="done_free">Free time is on. The block goes away in a few seconds.</string>
+    <string name="done_locking">Done. The laptop locks in two to three minutes.</string>
+    <string name="done_schedule">Back on schedule.</string>
+    <string name="done_end_break">The break is over.</string>
+    <string name="done_games">%1$d more minutes of games given.</string>
+    <string name="done_open">The laptop stays open until %1$s today.</string>
+    <string name="refused">Not done: %1$s</string>
+    <string name="refused_no_reason">Not done. The laptop gave no reason.</string>
+    <string name="still_working">The laptop is still working on it. The result follows here.</string>
+    <string name="nothing_happened">Nothing was changed: the laptop did not take the request.</string>
+    <string name="not_known">The connection broke off. It is not known whether it worked, so look at what the laptop shows now before you press again.</string>
+
+    <!-- timeline -->
+    <string name="day_before">Previous day</string>
+    <string name="day_after">Next day</string>
+    <string name="timeline_empty">Nothing recorded on this day.</string>
+    <string name="timeline_loading">Loading…</string>
+    <string name="time_span">%1$s–%2$s</string>
+    <string name="personal_time">Personal time: names and titles are hidden</string>
+    <string name="during_lesson">⚠ during %1$s</string>
+    <string name="also">also: %1$s</string>
+    <string name="by_hand">Switched on by hand: %1$s</string>
+    <string name="try_again">Try again</string>
+    <string name="day_no_answer">The laptop does not answer.</string>
+
+    <!-- categories -->
+    <string name="cat_school">School</string>
+    <string name="cat_homework">Homework</string>
+    <string name="cat_games">Games</string>
+    <string name="cat_social">Social media</string>
+    <string name="cat_messaging">Messaging</string>
+    <string name="cat_video">Video</string>
+    <string name="cat_code">Code</string>
+    <string name="cat_music">Music</string>
+    <string name="cat_productivity">Productivity</string>
+    <string name="cat_browsing_other">Other browsing</string>
+    <string name="cat_unknown">Unknown</string>
+    <string name="cat_idle">Idle</string>
+
+    <!-- adding and changing a laptop -->
+    <string name="step_address">Add a laptop</string>
+    <string name="step_pair_again">Pair again</string>
+    <string name="step_code">Compare the code</string>
+    <string name="step_login">Log in</string>
+    <string name="step_change">Change %1$s</string>
+    <string name="label">Name</string>
+    <string name="label_hint">As you want to see it here, for example the child\'s name</string>
+    <string name="address">Address</string>
+    <string name="address_hint">As in the browser, for example 192.0.2.10</string>
+    <string name="user">User name of the dashboard</string>
+    <string name="user_hint">The one you use in the browser</string>
+    <string name="password">Password of the dashboard</string>
+    <string name="password_keep_hint">Leave it empty to keep the current one</string>
+    <string name="connect">Connect</string>
+    <string name="code_text">This is the code of the laptop that answered:</string>
+    <string name="code_compare">Compare it with the phone code at the foot of the dashboard page, opened on your own computer. Or run this on the laptop:</string>
+    <string name="code_warning">If it is not the same, do not go on: something else answers at this address. Your password has not been sent.</string>
+    <string name="code_same">The codes are the same</string>
+    <string name="log_in">Log in and save</string>
+    <string name="save">Save</string>
+    <string name="remove">Remove this laptop</string>
+    <string name="remove_ask">Remove %1$s from this phone?</string>
+    <string name="remove_text">Nothing changes on the laptop. To get it back here, you add it again.</string>
+    <string name="remove_do">Remove</string>
+    <string name="busy">Please wait…</string>
+    <string name="err_no_label">Give it a name.</string>
+    <string name="err_bad_address">This is not an address the app can use. It must be an HTTPS address, for example 192.0.2.10.</string>
+    <string name="err_no_answer">Nobody answers there. Is the laptop on, is the phone in the same network, and does the dashboard use HTTPS?</string>
+    <string name="err_already_paired">This laptop is in the app already.</string>
+    <string name="err_no_login">Enter the user name and the password.</string>
+    <string name="err_wrong_password">The laptop refuses this user name or password.</string>
+    <string name="err_wrong_key">Something else answered this time. Your password was not sent. Go back and compare the code again.</string>
+</resources>

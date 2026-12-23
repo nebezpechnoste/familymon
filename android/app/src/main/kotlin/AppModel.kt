@@ -1,0 +1,443 @@
+package io.github.nebezpechnoste.familymon
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+
+/** Why a card has nothing fresh to show. */
+enum class Trouble { NO_ANSWER, WRONG_KEY, WRONG_PASSWORD, TOO_MANY_TRIES, TOO_OLD, TOO_NEW, ODD_ANSWER }
+
+/** What became of the last press, for the card to say in words. */
+sealed interface Notice {
+    val good get() = false
+
+    data class Done(val press: Press) : Notice {
+        override val good get() = true
+    }
+
+    data class Refused(val reason: String?) : Notice
+
+    /** The answer follows as the laptop's last request, under the same `id`. */
+    data class StillWorking(val press: Press, val id: String?) : Notice
+
+    /** The laptop never took it, or it never left the phone. */
+    data object NothingHappened : Notice
+
+    /** It left the phone and no answer came. */
+    data object NotKnown : Notice
+}
+
+/** One laptop on the home screen. `state` is the last one read, however old. */
+data class Card(
+    val laptop: Laptop,
+    val state: State? = null,
+    val readAt: LocalDateTime? = null,
+    val trouble: Trouble? = null,
+    val troubleSince: LocalDateTime? = null,
+    val pressing: Boolean = false,
+    val notice: Notice? = null,
+) {
+    val fresh get() = state != null && trouble == null
+}
+
+sealed interface Screen {
+    data object Home : Screen
+
+    data class Timeline(
+        val id: String,
+        val date: LocalDate?,
+        val day: Day? = null,
+        val trouble: Trouble? = null,
+        val loading: Boolean = true,
+    ) : Screen
+
+    data class Edit(val draft: Draft) : Screen
+}
+
+enum class Step { ADDRESS, CODE, LOGIN, CHANGE }
+
+enum class DraftError {
+    NO_LABEL, BAD_ADDRESS, NO_ANSWER, ALREADY_PAIRED, NO_LOGIN,
+    WRONG_PASSWORD, TOO_MANY_TRIES, TOO_OLD, WRONG_KEY, ODD_ANSWER,
+}
+
+/** A laptop being added or changed. Nothing of it is stored before the end. */
+data class Draft(
+    val id: String? = null,
+    val label: String = "",
+    val address: String = "",
+    val user: String = "",
+    val password: String = "",
+    val pin: String? = null,
+    val step: Step = Step.ADDRESS,
+    val busy: Boolean = false,
+    val error: DraftError? = null,
+) {
+    override fun toString() = "Draft($id, $step)"
+}
+
+private fun Reply<*>.trouble(): Trouble? = when (this) {
+    is Reply.Ok -> null
+    is Reply.NoAnswer -> Trouble.NO_ANSWER
+    is Reply.Refused -> Trouble.ODD_ANSWER
+    Reply.WrongKey -> Trouble.WRONG_KEY
+    Reply.WrongPassword -> Trouble.WRONG_PASSWORD
+    Reply.TooManyTries -> Trouble.TOO_MANY_TRIES
+    Reply.TooOld -> Trouble.TOO_OLD
+}
+
+class AppModel(
+    private val store: Store,
+    private val connect: (HttpUrl, Laptop) -> Dashboard = ::LaptopClient,
+    private val keyAt: suspend (HttpUrl) -> String? = ::readKey,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val now: () -> LocalDateTime = LocalDateTime::now,
+) : ViewModel() {
+    private val _cards = MutableStateFlow<List<Card>?>(null)
+
+    /** Null until the stored laptops are read. */
+    val cards: StateFlow<List<Card>?> = _cards
+
+    var screen by mutableStateOf<Screen>(Screen.Home)
+        private set
+
+    /** The stored laptops could not be read back, so they have to be paired again. */
+    var lost by mutableStateOf(false)
+        private set
+
+    var refreshing by mutableStateOf(false)
+        private set
+
+    private val dashboards = mutableMapOf<String, Pair<Laptop, Dashboard?>>()
+    private val reading = mutableMapOf<String, Mutex>()
+    private var timelineJob: Job? = null
+    private var draftJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val stored = withContext(io) { store.load() }
+            lost = stored == null
+            _cards.value = stored.orEmpty().map { Card(it) }
+        }
+    }
+
+    private fun card(id: String) = _cards.value?.find { it.laptop.id == id }
+
+    private fun change(id: String, how: (Card) -> Card) =
+        _cards.update { all -> all?.map { if (it.laptop.id == id) how(it) else it } }
+
+    private fun dashboard(laptop: Laptop): Dashboard? {
+        val known = dashboards[laptop.id]
+        if (known != null && known.first == laptop) return known.second
+        val made = parseAddress(laptop.address)?.let { connect(it, laptop) }
+        dashboards[laptop.id] = laptop to made
+        return made
+    }
+
+    // --- reading -------------------------------------------------------------
+
+    /** Reads every laptop again and again, each at its own pace, until cancelled. */
+    suspend fun poll() {
+        _cards.map { all -> all?.map { it.laptop.id } }.distinctUntilChanged().collectLatest { ids ->
+            coroutineScope {
+                ids?.forEach { id ->
+                    launch {
+                        while (true) {
+                            if (card(id)?.pressing != true) read(id)
+                            delay(POLL)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        viewModelScope.launch {
+            try {
+                coroutineScope { _cards.value?.forEach { launch { read(it.laptop.id) } } }
+            } finally {
+                refreshing = false
+            }
+        }
+    }
+
+    private suspend fun read(id: String) = reading.getOrPut(id, ::Mutex).withLock {
+        val card = card(id) ?: return@withLock
+        // Ten wrong passwords shut the phone out, so one is where asking stops.
+        if (card.trouble == Trouble.WRONG_PASSWORD) return@withLock
+        if (card.trouble == Trouble.TOO_MANY_TRIES &&
+            card.troubleSince?.plusSeconds(WAIT_SECONDS)?.isAfter(now()) == true
+        ) return@withLock
+        val reply = dashboard(card.laptop)?.state() ?: Reply.NoAnswer(sent = false)
+        change(id) { c ->
+            if (c.laptop != card.laptop) return@change c // edited meanwhile
+            if (reply is Reply.Ok && reply.value.api <= API_VERSION) {
+                c.copy(state = reply.value, readAt = now(), trouble = null, troubleSince = null).settled()
+            } else {
+                val trouble = reply.trouble() ?: Trouble.TOO_NEW
+                val since = when (trouble) {
+                    c.trouble if trouble != Trouble.TOO_MANY_TRIES -> c.troubleSince
+                    Trouble.NO_ANSWER -> c.readAt ?: now()
+                    else -> now()
+                }
+                c.copy(trouble = trouble, troubleSince = since)
+            }
+        }
+        val settled = card(id)?.notice
+        if (card.notice is Notice.StillWorking && settled?.good == true) {
+            viewModelScope.launch { fade(id, settled) }
+        }
+    }
+
+    /** Any other id is an earlier press, or one from another phone, and answers nothing here. */
+    private fun Card.settled(): Card {
+        val open = notice as? Notice.StillWorking ?: return this
+        val last = state?.lastRequest?.takeIf { it.id != null && it.id == open.id } ?: return this
+        return copy(notice = if (last.ok) Notice.Done(open.press) else Notice.Refused(last.error))
+    }
+
+    // --- the buttons ---------------------------------------------------------
+
+    /** Sends one press, once. Goes on when the parent leaves the app meanwhile. */
+    fun press(id: String, press: Press) {
+        val card = card(id) ?: return
+        if (card.pressing) return
+        change(id) { it.copy(pressing = true, notice = null) }
+        viewModelScope.launch {
+            val reply = dashboard(card.laptop)?.press(press) ?: Reply.NoAnswer(sent = false)
+            val notice = when (reply) {
+                is Reply.Ok -> when (reply.value.outcome) {
+                    "ok" -> Notice.Done(press)
+                    "refused" -> Notice.Refused(reply.value.error)
+                    "timeout" -> Notice.NothingHappened
+                    "pending" -> Notice.StillWorking(press, reply.value.id)
+                    else -> Notice.NotKnown
+                }
+                is Reply.NoAnswer -> if (reply.sent) Notice.NotKnown else Notice.NothingHappened
+                is Reply.Refused -> Notice.Refused(reply.reason)
+                else -> {
+                    change(id) { it.copy(trouble = reply.trouble(), troubleSince = now()) }
+                    Notice.NothingHappened
+                }
+            }
+            read(id)
+            change(id) { it.copy(pressing = false, notice = notice).settled() }
+            if (notice.good) {
+                // The lesson block follows a few seconds after the answer.
+                delay(4.seconds)
+                read(id)
+                fade(id, notice)
+            }
+        }
+    }
+
+    private suspend fun fade(id: String, notice: Notice) {
+        delay(12.seconds)
+        change(id) { if (it.notice === notice) it.copy(notice = null) else it }
+    }
+
+    fun forgetNotice(id: String) = change(id) { it.copy(notice = null) }
+
+    // --- screens -------------------------------------------------------------
+
+    fun home() {
+        timelineJob?.cancel()
+        draftJob?.cancel()
+        screen = Screen.Home
+    }
+
+    /** `date` null: today, as the laptop has it. */
+    fun timeline(id: String, date: LocalDate?) {
+        val laptop = card(id)?.laptop ?: return
+        timelineJob?.cancel()
+        screen = Screen.Timeline(id, date)
+        timelineJob = viewModelScope.launch {
+            val reply = dashboard(laptop)?.day(date) ?: Reply.NoAnswer(sent = false)
+            if (reply is Reply.WrongPassword) {
+                change(id) { it.copy(trouble = Trouble.WRONG_PASSWORD, troubleSince = now()) }
+            }
+            val day = (reply as? Reply.Ok)?.value
+            screen = Screen.Timeline(
+                id,
+                date ?: day?.date?.let(::parseDate),
+                day,
+                reply.trouble(),
+                loading = false,
+            )
+        }
+    }
+
+    fun add() {
+        screen = Screen.Edit(Draft())
+    }
+
+    fun edit(id: String) {
+        val l = card(id)?.laptop ?: return
+        screen = Screen.Edit(
+            Draft(l.id, l.label, l.address, l.user, pin = l.pin, step = Step.CHANGE)
+        )
+    }
+
+    fun change(how: (Draft) -> Draft) {
+        val at = screen as? Screen.Edit ?: return
+        screen = Screen.Edit(how(at.draft))
+    }
+
+    fun forget(id: String) {
+        _cards.update { all -> all?.filterNot { it.laptop.id == id } }
+        dashboards -= id
+        persist()
+        home()
+    }
+
+    fun forgetNoticeOfLoss() {
+        lost = false
+    }
+
+    /** Pairs an already known laptop again: a new key, so the password is asked for again too. */
+    fun pairAgain(id: String) {
+        val l = card(id)?.laptop ?: return
+        screen = Screen.Edit(Draft(l.id, l.label, l.address, l.user))
+    }
+
+    /** The one button at the foot of each step. */
+    fun next() {
+        val draft = (screen as? Screen.Edit)?.draft ?: return
+        if (draft.busy) return
+        when (draft.step) {
+            Step.ADDRESS -> readCode(draft)
+            Step.CODE -> change { it.copy(step = Step.LOGIN, error = null) }
+            Step.LOGIN -> logIn(draft)
+            Step.CHANGE -> saveChange(draft)
+        }
+    }
+
+    private fun flaw(draft: Draft): DraftError? = when {
+        draft.label.isBlank() -> DraftError.NO_LABEL
+        parseAddress(draft.address) == null -> DraftError.BAD_ADDRESS
+        else -> null
+    }
+
+    private fun work(job: suspend () -> Unit) {
+        change { it.copy(busy = true, error = null) }
+        draftJob = viewModelScope.launch {
+            job()
+            change { it.copy(busy = false) }
+        }
+    }
+
+    private fun fail(error: DraftError) = change { it.copy(error = error) }
+
+    private fun readCode(draft: Draft) {
+        flaw(draft)?.let { return fail(it) }
+        work {
+            val pin = keyAt(parseAddress(draft.address)!!)
+            when {
+                pin == null -> fail(DraftError.NO_ANSWER)
+                _cards.value.orEmpty().any { it.laptop.pin == pin && it.laptop.id != draft.id } ->
+                    fail(DraftError.ALREADY_PAIRED)
+                else -> change { it.copy(pin = pin, step = Step.CODE) }
+            }
+        }
+    }
+
+    private fun logIn(draft: Draft) {
+        if (draft.user.isBlank() || draft.password.isEmpty()) return fail(DraftError.NO_LOGIN)
+        val laptop = Laptop(
+            id = draft.id ?: UUID.randomUUID().toString(),
+            label = draft.label.trim(),
+            address = draft.address.trim(),
+            pin = draft.pin ?: return,
+            user = draft.user.trim(),
+            password = draft.password,
+        )
+        work {
+            when (val reply = connect(parseAddress(laptop.address)!!, laptop).state()) {
+                is Reply.Ok -> {
+                    keep(laptop, reply.value.takeIf { it.api <= API_VERSION })
+                    screen = Screen.Home
+                }
+                is Reply.NoAnswer -> fail(DraftError.NO_ANSWER)
+                is Reply.Refused -> fail(DraftError.ODD_ANSWER)
+                Reply.WrongPassword -> fail(DraftError.WRONG_PASSWORD)
+                Reply.TooManyTries -> fail(DraftError.TOO_MANY_TRIES)
+                Reply.WrongKey -> fail(DraftError.WRONG_KEY)
+                Reply.TooOld -> fail(DraftError.TOO_OLD)
+            }
+        }
+    }
+
+    /** Saved without asking the laptop, which may be off; its card says what is wrong. */
+    private fun saveChange(draft: Draft) {
+        flaw(draft)?.let { return fail(it) }
+        if (draft.user.isBlank()) return fail(DraftError.NO_LOGIN)
+        val old = draft.id?.let { card(it) }?.laptop ?: return
+        val laptop = old.copy(
+            label = draft.label.trim(),
+            address = draft.address.trim(),
+            user = draft.user.trim(),
+            password = draft.password.ifEmpty { old.password },
+        )
+        // Typed again counts too: the laptop may take the same password now.
+        val connectAgain = draft.password.isNotEmpty() || laptop != old.copy(label = laptop.label)
+        if (connectAgain) keep(laptop, null)
+        else change(old.id) { it.copy(laptop = laptop) }
+        persist()
+        screen = Screen.Home
+        if (connectAgain) viewModelScope.launch { read(laptop.id) }
+    }
+
+    private fun keep(laptop: Laptop, state: State?) {
+        val fresh = Card(laptop, state, if (state != null) now() else null)
+        _cards.update { all ->
+            val known = all.orEmpty()
+            if (known.any { it.laptop.id == laptop.id }) {
+                known.map { if (it.laptop.id == laptop.id) fresh else it }
+            } else {
+                known + fresh
+            }
+        }
+        persist()
+    }
+
+    private val saving = Mutex()
+
+    private fun persist() {
+        viewModelScope.launch {
+            saving.withLock {
+                val laptops = _cards.value.orEmpty().map { it.laptop }
+                withContext(io) { store.save(laptops) }
+            }
+        }
+    }
+
+    private companion object {
+        val POLL = 10.seconds
+        const val WAIT_SECONDS = 60L
+    }
+}

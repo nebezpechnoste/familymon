@@ -1,0 +1,9 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# Signing keys never belong into the repository.
+*.jks
+*.keystore
+*.p12
+__pycache__/
