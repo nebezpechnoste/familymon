@@ -37,10 +37,8 @@ picks up and validates (`take_requests`).
 
 import json
 import logging
-import os
 import secrets
 import shutil
-import stat
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, time, timedelta
@@ -48,6 +46,7 @@ from pathlib import Path
 from typing import Any
 
 from familymon.policy.schedule import Schedule, ScheduleBlock
+from familymon.storage.untrusted import read_untrusted
 
 logger = logging.getLogger(__name__)
 
@@ -335,14 +334,9 @@ def write_request(
 def _read_request(path: Path, now: float) -> Request:
     # The directory belongs to an unprivileged service: no symlinks, no
     # devices or FIFOs, nothing large, and only the known fields.
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    with os.fdopen(fd, "rb") as f:
-        st = os.fstat(f.fileno())
-        if not stat.S_ISREG(st.st_mode):
-            raise ValueError("not a regular file")
-        if not -5 <= now - st.st_mtime <= REQUEST_MAX_AGE_SECONDS:
-            raise ValueError("too old, press the button again")
-        data = f.read(REQUEST_MAX_BYTES + 1)
+    data, st = read_untrusted(path, REQUEST_MAX_BYTES + 1)
+    if not -5 <= now - st.st_mtime <= REQUEST_MAX_AGE_SECONDS:
+        raise ValueError("too old, press the button again")
     if len(data) > REQUEST_MAX_BYTES:
         raise ValueError("too large")
     raw = json.loads(data)

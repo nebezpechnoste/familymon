@@ -43,12 +43,10 @@ def make_engine(db_path: Path) -> Engine:
     # the deployed box). The damaged original is kept aside; see recovery.py.
     from .recovery import ensure_intact
 
-    recovery = ensure_intact(db_path)
+    ensure_intact(db_path)
     engine = create_engine(f"sqlite:///{db_path}", echo=False, future=True)
     Base.metadata.create_all(engine)
     _migrate(engine)
-    if recovery is not None:
-        _record_recovery(engine, recovery)
     # The DB holds sensitive monitoring metadata (window titles, classification
     # evidence). SQLite creates the file with default perms (0644 & ~umask), so
     # tighten it, and re-assert the parent, since mkdir(mode=) above only takes
@@ -66,28 +64,6 @@ def make_engine(db_path: Path) -> Engine:
     ):
         secure(name, shared=True)
     return engine
-
-
-def _record_recovery(engine: Engine, recovery) -> None:
-    """Leave an Event row so `familymonctl health` can show what happened."""
-    from datetime import datetime
-
-    from .models import Event
-
-    with Session(engine) as s:
-        s.add(
-            Event(
-                at=datetime.now(),
-                kind="db_recovered",
-                data={
-                    "method": recovery.method,
-                    "finding": recovery.detail,
-                    "damaged_backup": str(recovery.damaged_backup),
-                    "salvaged_tables": recovery.salvaged_tables,
-                },
-            )
-        )
-        s.commit()
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

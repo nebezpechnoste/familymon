@@ -10,6 +10,12 @@ teen can't `mkdir steamapps/common/fakegame` and run anything from it — they'd
 have to actually install a game (or forge a manifest, a far higher bar than
 `gamemoderun firefox`).
 
+The library lies in the monitored user's home, and root scans it. So every
+file goes through `read_untrusted`, and the numbers of libraries, manifests
+and remembered games are limited. Flooding the list hides nothing: once it is
+full, everything under a Steam library counts (policy/enforcement.py,
+`steam_masks`).
+
 Detection ties a *window* to a game via its process: a window's `/proc/<pid>/exe`
 or `cmdline` referencing an installed-game dir flags it — this catches native
 games (exe under common/<dir>/) and Proton games (the wine process's cmdline
@@ -17,14 +23,19 @@ points at the game .exe under common/<dir>/).
 """
 
 import contextlib
+import itertools
 import json
 import logging
+import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
 
 import yaml
+
+from familymon.storage.untrusted import read_untrusted
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +61,15 @@ _TOOL_HINTS = (
 )
 
 
+# Far above any real library, small enough to be read in a moment.
+_MAX_LIBRARIES = 32
+_MAX_DIR_ENTRIES = 20_000
+_MAX_MANIFESTS = 1_000
+_MAX_FILE_BYTES = 256 * 1024
+# A full list, see the module docstring.
+MAX_KNOWN_GAMES = 300
+
+
 def _steam_roots(home: Path | None = None) -> list[Path]:
     """Steam install roots under `home` (default: the current user's).
 
@@ -70,15 +90,34 @@ def _library_dirs(steam_root: Path) -> list[Path]:
     """Library steamapps dirs from libraryfolders.vdf (plus the root's own)."""
     libs = [steam_root / "steamapps"]
     vdf = steam_root / "steamapps" / "libraryfolders.vdf"
-    try:
-        text = vdf.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return libs
-    for path in _PATH_RE.findall(text):
+    text = _read_steam_file(vdf)
+    for path in itertools.islice(_PATH_RE.findall(text), _MAX_LIBRARIES):
         sapps = Path(path) / "steamapps"
-        if sapps.is_dir() and sapps not in libs:
-            libs.append(sapps)
+        with contextlib.suppress(OSError, ValueError):  # a NUL, a name too long
+            if sapps.is_dir() and sapps not in libs:
+                libs.append(sapps)
     return libs
+
+
+def _read_steam_file(path: Path) -> str:
+    """The start of a manifest, or "" for anything that is not a plain file."""
+    try:
+        data, _ = read_untrusted(path, _MAX_FILE_BYTES)
+    except (OSError, ValueError) as e:
+        if not isinstance(e, FileNotFoundError):
+            logger.warning("game library: skipping %s: %s", path, e)
+        return ""
+    return data.decode("utf-8", "replace")
+
+
+def _manifests(sapps: Path) -> Iterator[Path]:
+    try:
+        with os.scandir(sapps) as entries:
+            for entry in itertools.islice(entries, _MAX_DIR_ENTRIES):
+                if entry.name.startswith("appmanifest_") and entry.name.endswith(".acf"):
+                    yield Path(entry.path)
+    except OSError as e:
+        logger.warning("game library: cannot list %s: %s", sapps, e)
 
 
 def _is_tool(name: str, installdir: str) -> bool:
@@ -87,25 +126,27 @@ def _is_tool(name: str, installdir: str) -> bool:
 
 
 def _scan_steam_game_dirs(home: Path | None = None) -> set[str]:
+    # ~/.steam/steam, ~/.steam/root and ~/.local/share/Steam are mostly the
+    # same place under three names.
+    libraries = dict.fromkeys(
+        sapps.resolve() for root in _steam_roots(home) for sapps in _library_dirs(root)
+    )
+    manifests = itertools.chain.from_iterable(_manifests(sapps) for sapps in libraries)
     dirs: set[str] = set()
-    for root in _steam_roots(home):
-        for sapps in _library_dirs(root):
-            for acf in sapps.glob("appmanifest_*.acf"):
-                try:
-                    text = acf.read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    continue
-                m = _INSTALLDIR_RE.search(text)
-                if not m:
-                    continue
-                installdir = m.group(1)
-                name_m = _NAME_RE.search(text)
-                name = name_m.group(1) if name_m else ""
-                if _is_tool(name, installdir):
-                    continue
-                game_dir = sapps / "common" / installdir
-                if game_dir.is_dir():
-                    dirs.add(str(game_dir.resolve()))
+    for acf in itertools.islice(manifests, _MAX_MANIFESTS):
+        text = _read_steam_file(acf)
+        m = _INSTALLDIR_RE.search(text)
+        if not m:
+            continue
+        installdir = m.group(1)
+        name_m = _NAME_RE.search(text)
+        name = name_m.group(1) if name_m else ""
+        if _is_tool(name, installdir):
+            continue
+        game_dir = acf.parent / "common" / installdir
+        with contextlib.suppress(OSError, ValueError):
+            if game_dir.is_dir():
+                dirs.add(str(game_dir.resolve()))
     return dirs
 
 
@@ -144,14 +185,21 @@ def remember_games(path: Path, scanned: set[str]) -> set[str]:
     The Steam library lives in the monitored user's home, so they could hide
     a game from the scan (delete its appmanifest, move the library) and with
     it the game's PlayTime mask. Remembered dirs keep the mask until the
-    parent removes it (`familymonctl enforce games --forget`)."""
+    parent removes it (`familymonctl enforce games --forget`). The list stops
+    growing at MAX_KNOWN_GAMES; what is installed now is returned anyway."""
     known = load_known_games(path)
-    merged = known | scanned
-    if merged != known:
-        save_known_games(path, merged)
-        for d in sorted(merged - known):
+    new = sorted(scanned - known)
+    room = max(0, MAX_KNOWN_GAMES - len(known))
+    if new[:room]:
+        save_known_games(path, known | set(new[:room]))
+        for d in new[:room]:
             logger.info("game library: remembering %s", d)
-    return merged
+    if len(known) + len(new) >= MAX_KNOWN_GAMES:
+        logger.warning(
+            "game library: %d games, the list is full; every Steam game counts now",
+            len(known) + len(new),
+        )
+    return known | scanned
 
 
 @dataclass(frozen=True)

@@ -50,7 +50,7 @@ Root reads and writes `/var/lib/familymon`. A run without `sudo` uses a separate
 |---|---|---|
 | `FAMILYMON_CONFIG_DIR` | unset | First lookup directory for bundled YAMLs (1.1). Also where `config set` writes, and where the dashboard certificate and key are kept (default `/etc/familymon`). |
 | `FAMILYMON_STATE_DIR` | unset | Overrides `state_dir()`. The dashboard unit sets it to `/var/lib/familymon` because the dashboard runs as the non-root `familymon` user; root jobs use `/var/lib/familymon` by default. |
-| `FAMILYMON_USER` | unset | The monitored account. Overrides the `user:` key of `policy.yaml` for `capture-supervise`, `heartbeat-once`, `migrate-state` and `schedule notify-tick`. Normally leave it unset. |
+| `FAMILYMON_USER` | unset | The monitored account. Overrides the `user:` key of `policy.yaml` for `capture-supervise`, `heartbeat-once` and `schedule notify-tick`. Normally leave it unset. |
 | `XDG_STATE_HOME` | `~/.local/state` | Non-root state dir base. |
 | `FAMILYMON_INTERVAL` | `60` (parsed with `float()`) | Capture interval in seconds. Also used by `conflicts` and chargeback arithmetic. The deb's capture unit does not set it, so the default 60 applies. |
 | `FAMILYMON_DASH_USER` | none, required | Dashboard basic-auth user. The dashboard raises `RuntimeError` if user or password is empty. |

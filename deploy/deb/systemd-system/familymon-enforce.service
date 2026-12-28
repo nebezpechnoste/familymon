@@ -9,4 +9,7 @@ After=timekpr.service
 
 [Service]
 Type=oneshot
+# It holds the lock that every routine and grant waits for. systemd's default
+# for a oneshot is no limit at all, and then the timer never starts it again.
+TimeoutStartSec=120
 ExecStart=/usr/bin/familymonctl enforce apply

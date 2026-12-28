@@ -271,11 +271,11 @@ The package enables these on every install and upgrade, so a disabled timer mean
 
 **Symptom.** `familymonctl health` prints `! DB was auto-recovered: ...`, or exits 4 with "DB INTEGRITY: ... (automatic recovery failed)".
 
-**How it works.** Every read-write DB open (capture, classify, heartbeat, `health`, `conflicts`) runs `PRAGMA quick_check(5)` first. The dashboard and `events` open the DB read-only and check and repair nothing. A "locked" or "busy" result counts as ok. On damage familymon:
+**How it works.** Every read-write DB open (capture, classify, heartbeat, `health`, `conflicts`) runs `PRAGMA quick_check(5)` first. The dashboard and `events` open the DB read-only and check and repair nothing. An error that does not mean damage, such as "locked", counts as ok. On damage familymon:
 
-1. Renames the file to `captures.db.corrupt-<YYYYmmdd-HHMMSS>`, together with its `-journal`, `-wal` and `-shm` siblings. The damaged file is never deleted.
-2. Tries, in order: `sqlite3 <damaged> .recover` piped into a fresh DB (needs the `sqlite3` binary), Python `iterdump` (best effort, stops at the first unreadable page), then a fresh empty DB.
-3. Records an event of kind `db_recovered` with `method`, `finding`, `damaged_backup` and `salvaged_tables`.
+1. Builds a fresh DB from its own table definitions and copies every row it can still read, stepping over unreadable places. When nothing can be read, the fresh DB stays empty.
+2. Records in it an event of kind `db_recovered` with `method`, `finding`, `damaged_backup` and `salvaged_tables`.
+3. Renames the damaged file to `captures.db.corrupt-<YYYYmmdd-HHMMSS>`, together with its `-journal`, `-wal` and `-shm` siblings, and puts the fresh one in its place. The damaged file is never deleted.
 
 Monitoring continues in every case.
 
@@ -291,7 +291,7 @@ Exit codes from `health`: 2 is a privacy violation (checked first), 4 is integri
 **Fix.**
 
 - Exit 0 with the auto-recovered note: no action needed. Keep the `.corrupt-*` file until the parent is satisfied that the salvaged data is adequate. Nothing purges it.
-- Exit 4: recovery failed to produce a healthy file. Check free disk space and that `sqlite3` is installed (it is a package dependency). Inspect the journal of the unit that opened the DB. Do not delete the `.corrupt-*` file.
+- Exit 4: recovery failed to produce a healthy file. Check free disk space. Inspect the journal of the unit that opened the DB. Do not delete the `.corrupt-*` file.
 - Exit 2 (privacy violation): a capture with a messaging window present has an un-redacted screenshot on disk. Treat as a bug. Stop and report to the parent. Do not open the screenshots to investigate. Identify affected rows by metadata only.
 
 **Safety.** Recovery of rows depends on the damage. Salvaged tables are listed with row counts. The fresh-DB fallback loses history from the live file, though the damaged file remains on disk.
@@ -358,7 +358,7 @@ Check, in order:
 
    The second one matches command lines, which Wine/Proton and Flatpak games need. Until both are on, the per-user enable is silently masked. Familymon never reads or writes this file. After editing it, `sudo systemctl restart timekpr`.
 2. **`games.enabled: true`** in `policy.yaml`. When games are disabled, familymon writes PlayTime limits of 0 and no activities.
-3. **Masks.** timekpr PlayTime masks are effectively full-match against the process path and cmdline. Masks must look like `.*something.*`. Familymon wraps bare `games.extra_masks` entries as `.*mask.*`. Steam game masks are generated from installed `appmanifest_*.acf` entries as `.*common.<installdir>.*`, covering native and Proton games.
+3. **Masks.** timekpr PlayTime masks are effectively full-match against the process path and cmdline. Masks must look like `.*something.*`. Familymon wraps bare `games.extra_masks` entries as `.*mask.*`. Steam game masks are generated from installed `appmanifest_*.acf` entries as `.*common.<installdir>.*`, covering native and Proton games. With 300 games or more there are two masks for all of Steam instead (`enforce games` lists the names).
 4. **Flatpak apps** appear as their `bwrap` wrapper, so a mask on the app name may not match. Use a mask that matches the wrapper's command line, and verify against a real process listing. The bundled `policy_example.yaml` shows this shape for a Flatpak Roblox client: `.*bwrap.*sober.*[Roblox]` (the bracketed part is the activity description).
 5. **Poll delay.** timekpr applies a play-time-left change on its next poll, about 3 s (timekpr-next behaviour, observed with 0.5.10; not defined in familymon's code). Read back after a few seconds.
 6. **Browser games** are invisible to timekpr. They are billed by `enforce chargeback`, which needs `games.enabled` and `games.charge_browser_games` in `policy.yaml`. Preview with:

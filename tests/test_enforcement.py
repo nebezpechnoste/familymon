@@ -461,3 +461,41 @@ def test_another_failure_is_passed_on(monkeypatch):
         with pytest.raises(type(error)):
             timekpr_admin.LiveTimekpr().apply(changes)
         assert len(calls) == n
+
+
+def _matches(acts, path: str) -> bool:
+    return any(re.fullmatch(a.mask, path) for a in acts)
+
+
+@pytest.mark.parametrize(
+    "flood",
+    [
+        {f"/g/steamapps/common/{i}" for i in range(400)},
+        {f"/g/steamapps/common/{i:0240}" for i in range(150)},
+    ],
+    ids=["many", "long"],
+)
+def test_a_flood_of_games_turns_into_every_steam_game(flood):
+    """The next real game must be on the budget, and the argument must stay
+    short enough for Linux to start timekpra (128 KiB)."""
+    acts = steam_masks(flood)
+    assert len(";".join(a.as_cli() for a in acts)) < 1000
+    assert _matches(acts, "/home/kid/.local/share/Steam/steamapps/common/New Game/bin/game")
+    assert _matches(acts, r"S:\common\New Game\game.exe")
+    assert _matches(acts, r"Z:\mnt\steamapps\common\New Game\game.exe")
+    assert not _matches(acts, "/usr/bin/kate /home/kid/common/homework.txt")
+    assert not _matches(acts, "/usr/share/Steam/ubuntu12_32/steam")
+
+
+def test_steam_masks_hold_no_character_that_dbus_refuses():
+    (act,) = steam_masks({"/g/common/a\nb\udcffc"})
+    act.as_cli().encode()  # no lone surrogate
+    assert act.as_cli().isprintable()
+    assert re.fullmatch(act.mask, "/g/common/a\nb\udcffc/run", re.DOTALL)
+
+
+def test_a_game_with_a_forbidden_character_in_its_name_is_still_matched():
+    for name in ("Game [Demo]", "Ca$h; Grab^2", "50% Off (Really)"):
+        (act,) = steam_masks({f"/g/steamapps/common/{name}"})
+        assert not set("[]^$;") & set(act.mask)
+        assert _matches([act], f"/g/steamapps/common/{name}/bin/game")

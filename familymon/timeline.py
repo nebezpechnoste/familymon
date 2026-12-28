@@ -31,14 +31,30 @@ def load_captures(sessions: sessionmaker, target: date) -> list[dict[str, Any]]:
     start, end = day_bounds(target)
     with sessions() as session:
         rows = session.execute(
-            select(Capture, Classification)
+            # Only these columns: `windows` can be large, nobody here shows it,
+            # and the app asks for the day every few seconds.
+            select(
+                Capture.id,
+                Capture.captured_at,
+                Capture.active_wm_class,
+                Capture.active_title,
+                Capture.same_as_prev,
+                Capture.screenshot_skipped_reason,
+                Capture.screenshot_path,
+                Capture.personal_time,
+                Classification.category,
+                Classification.confidence,
+                Classification.source,
+                Classification.evidence_text,
+                Classification.present_categories,
+            )
             .outerjoin(Classification, Classification.capture_id == Capture.id)
             .where(Capture.captured_at >= start, Capture.captured_at < end)
             .order_by(Capture.captured_at)
         ).all()
 
     out: list[dict[str, Any]] = []
-    for cap, cls in rows:
+    for cap in rows:
         # Personal time (policy `personal_time`): the category stays, so game
         # time is still accounted for; the app, the title, the evidence (which
         # quotes the title) and the skip reason go. The parent chose not to
@@ -53,11 +69,11 @@ def load_captures(sessions: sessionmaker, target: date) -> list[dict[str, Any]]:
                 "same_as_prev": cap.same_as_prev,
                 "screenshot_skipped_reason": None if hidden else cap.screenshot_skipped_reason,
                 "screenshot_on_disk": cap.screenshot_path is not None,
-                "category": cls.category if cls else None,
-                "confidence": cls.confidence if cls else None,
-                "source": cls.source if cls else None,
-                "evidence": None if hidden else (cls.evidence_text if cls else None),
-                "present_categories": (cls.present_categories if cls else None) or [],
+                "category": cap.category,
+                "confidence": cap.confidence,
+                "source": cap.source,
+                "evidence": None if hidden else cap.evidence_text,
+                "present_categories": cap.present_categories or [],
                 "personal_time": hidden,
             }
         )

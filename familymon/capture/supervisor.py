@@ -185,7 +185,8 @@ async def run_probe(
         return ProbeOutcome(None, f"probe timed out after {timeout:.0f}s")
     if proc.returncode != 0:
         tail = err.decode(errors="replace").strip().splitlines()[-3:]
-        return ProbeOutcome(None, f"probe exited {proc.returncode}: {' | '.join(tail)}")
+        # Kept in an event, so not at any length.
+        return ProbeOutcome(None, f"probe exited {proc.returncode}: {' | '.join(tail)[:500]}")
     if len(out) > MAX_PROBE_OUTPUT_BYTES:
         return ProbeOutcome(None, f"probe output too large ({len(out)} bytes)")
     try:

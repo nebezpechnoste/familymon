@@ -10,7 +10,7 @@ Side-effect classes used below:
 | WRITES-STATE | Writes familymon files, DB rows or events. |
 | TOUCHES-PROCESSES | Changes timekpr, Chrome policy, notifications, kills processes, or runs a long-lived process or server. |
 
-"Root?" says whether you need `sudo` on the kid's laptop. All state is in `/var/lib/familymon`, which the monitored user cannot read, so run commands as `sudo familymonctl ...`. `yes in practice` means the code does not check the uid, but without `sudo` the command reads a separate dev state directory, or is refused access, and so does not act on the real one. `capture-supervise` and `migrate-state` do check.
+"Root?" says whether you need `sudo` on the kid's laptop. All state is in `/var/lib/familymon`, which the monitored user cannot read, so run commands as `sudo familymonctl ...`. `yes in practice` means the code does not check the uid, but without `sudo` the command reads a separate dev state directory, or is refused access, and so does not act on the real one. `capture-supervise` does check.
 
 ## Entry point
 
@@ -40,7 +40,7 @@ Config files (`schedule_extras.yaml`, `domains_starter.yaml`, ...) resolve in or
 |---|---|---|
 | `FAMILYMON_STATE_DIR` | see above | all |
 | `FAMILYMON_CONFIG_DIR` | unset | config lookup; `config set` target; the dashboard certificate |
-| `FAMILYMON_USER` | `user:` in `policy.yaml` | `capture-supervise`, `heartbeat-once`, `migrate-state`, `schedule notify-tick` (the monitored account) |
+| `FAMILYMON_USER` | `user:` in `policy.yaml` | `capture-supervise`, `heartbeat-once`, `schedule notify-tick` (the monitored account) |
 | `FAMILYMON_INTERVAL` | `60` (seconds) | `capture-run`, `capture-supervise`, `conflicts` (duration estimate) |
 | `FAMILYMON_DASH_USER`, `_PASS`, `_BIND`, `_PORT`, `_TLS` | see [Environment variables](config.md#14-environment-variables) | `dashboard`; `_TLS` also `dashboard-cert --if-enabled` |
 
@@ -59,7 +59,6 @@ Safety: run production commands with `sudo`. A non-root run silently reports on 
 | [`capture-run`](#capture-run) | WRITES-STATE, TOUCHES-PROCESSES | no (dev loop) | none |
 | [`capture-supervise`](#capture-supervise) | WRITES-STATE, TOUCHES-PROCESSES | yes (refuses otherwise) | none |
 | `capture-probe` (hidden, internal) | TOUCHES-PROCESSES | no | none |
-| [`migrate-state`](#migrate-state) | WRITES-STATE | yes (refuses otherwise) | none (idempotent) |
 | [`events`](#events) | READ-ONLY | yes in practice | itself |
 | [`retention`](#retention) | WRITES-STATE (deletes files) | yes in practice | `--dry-run` |
 | [`personal-time`](#personal-time) | READ-ONLY | yes in practice | itself |
@@ -100,7 +99,7 @@ Command tree:
 ```
 familymonctl [-v]
   status | capture-once | capture-run | capture-supervise | capture-probe (hidden) | classify | health
-         | heartbeat-once | migrate-state | events | retention | personal-time | conflicts | dashboard
+         | heartbeat-once | events | retention | personal-time | conflicts | dashboard
          | dashboard-cert
   mcp
   schedule  {import, refresh, show, notify-tick}
@@ -268,26 +267,6 @@ familymonctl heartbeat-once
 - Exit code: `ok`=0, `idle`=0, `stale`=1, `dead`=2, `never`=3. A non-zero exit is deliberate: it marks the systemd unit failed. What each status means and its thresholds: [verify, Heartbeat](../operate/verify-and-health.md#3-heartbeat).
 - Safe preview: `sudo familymonctl health` shows the same freshness without writing an event.
 - Normally run by `familymon-heartbeat.timer` (root, every minute).
-
-## migrate-state
-
-Move a monitored user's old per-user state (releases before the root deployment kept it in `<home of kid>/.local/state/familymon`) into the root state dir.
-
-The package's postinst does the whole switch by itself: it stops the old user units, kills old capture and dashboard processes, removes their unit links from the home directories, runs `migrate-state` when `policy.yaml` exists, and enables the new units ([package steps](files-and-units.md#24-package-payload-deb)). Run it by hand if it failed or there was no `policy.yaml` yet (then add `--user kid`).
-
-```
-familymonctl migrate-state [--user TEXT]
-```
-
-| Option | Type | Default | Meaning |
-|---|---|---|---|
-| `--user` | text | the monitored user (`$FAMILYMON_USER`, else `user:` in `policy.yaml`) | Account whose `~/.local/state/familymon` to migrate. |
-
-- Root: required. Class: WRITES-STATE. Stop the user's old capture service first (the postinst does).
-- Copies the old `captures.db` with the SQLite backup API (screenshot paths rewritten, root's own events and any captures root took meanwhile appended), moves the screenshots, copies `schedule.yaml`, `notified.json` and `warned.json` only where root has none, then moves the leftover directory to `/var/lib/familymon/migrated/<user>-<timestamp>/` (root-only backup; nothing is deleted). Writes the marker `/var/lib/familymon/.migrated-from-<user>`.
-- Idempotent and resumable: on failure it says "migration failed (safe to re-run)". Refuses a symlinked state dir and never follows symlinks inside it.
-- Output: `<user>: nothing to migrate`, or a one-line summary of what moved and where the backup is.
-- Undo: restore from the backup directory by hand; there is no automatic reverse.
 
 ## retention
 
@@ -609,7 +588,7 @@ familymonctl enforce chargeback [--dry-run]
 | `--dry-run` | flag | off | Report what would be charged; change nothing. |
 
 - Root for a real run (`timekpra` needs root or the `timekpr` group; the watermark is in the root state directory). Class: TOUCHES-PROCESSES and WRITES-STATE: subtracts from the timekpr PlayTime counter (`timekpra --setplaytimeleft`), writes `playtime_charges.json`, writes a `playtime_chargeback` event to the DB. `--dry-run` is READ-ONLY.
-- Reads `/var/lib/familymon/captures.db` strictly read-only. If the stored watermark is above the DB's newest capture id (the DB was replaced, recovered or migrated), the watermark is reset for today instead of silently never charging again.
+- Reads `/var/lib/familymon/captures.db` strictly read-only. If the stored watermark is above the DB's newest capture id (the DB was replaced or recovered), the watermark is reset for today instead of silently never charging again.
 - Policy keys: `games.enabled` and `games.charge_browser_games` must both be true, otherwise it prints `chargeback disabled (needs games.enabled and games.charge_browser_games)` and exits 0. `games.charge_browser_games_when` is `visible` (default) or `focused`; any other value is an error. The per-run cap is 1800 s.
 - No capture DB yet: prints `<user>: no capture DB at ... yet — nothing to charge`, exit 0.
 - Output (dry run): `<user>: [when] N uncharged browser-game capture(s) (~Ns); charged today so far Ns`. Real run: `<user>: charged Ns for N browser-game capture(s)` (suffix ` (capped; more next tick)`), or `<user>: nothing new to charge`.
@@ -701,6 +680,7 @@ familymonctl enforce games [--forget DIR]... [--json]
 - Root: needed in practice (`known_games.json` is root-only). Without `--forget` it is READ-ONLY and prints one line per dir, adding `(not installed now)` for dirs that no longer exist.
 - A game seen installed stays on the list after it disappears from the Steam library, so hiding a game's files does not remove its PlayTime mask. Only the parent removes one, with `--forget`. A dir that is still installed is re-added on the next scan. A dir that is not remembered is an error.
 - The next `enforce apply` (hourly) updates timekpr's masks.
+- The list takes at most 300 games. When it is full, everything under a Steam library counts as a game, and timekpr shows `Steam games` instead of the single names. If the names look made up, forget them.
 - `--forget` copies `known_games.json` to `known_games.json.prev` before rewriting it (one level of undo, by hand as root).
 - Parent decides which games stay on the budget.
 
@@ -729,7 +709,7 @@ familymonctl enforce web-block [--dry-run] [--schedule FILE]
 - No schedule file and web-block enabled: prints a warning that nothing will be blocked until one is imported.
 - While `web_block.enabled` is true the file always holds the base keys `DnsOverHttpsMode: "off"`, `EncryptedClientHelloEnabled: false`, `DeveloperToolsAvailability: 0`, plus `ExtensionInstallForcelist` and a `3rdparty` entry for the extension (from [`extension build`](#extension-build)) when the build ships one. `web_block.block_private` is `lessons` (default), `always` or `off`; when private windows are blocked (`always`, or `lessons` during a lesson) the keys `IncognitoModeAvailability: 1` and `BrowserGuestModeEnabled: false` are added. During a lesson the document also gets `URLBlocklist` and, if there are allowed domains, `URLAllowlist`. Default blocked categories: `messaging`, `social`, `games`. Never blocked: `meet.google.com`, `teams.microsoft.com`, `zoom.us`.
 - Dry-run output: the plan description, a school-break line if any, and when a document exists the extension, private-window setting, policy file path (exists or absent), block set, the desired JSON and `change needed: yes|no`; then, when enabled, `forbidden apps running now (closed only during a lesson): ...`.
-- A real run without `--schedule` first looks after a manual [`break`](#routine-start): it gives timekpr the hours after the break once it has begun, keeps the laptop awake, and after the end puts the hours and the lockout back. A `terminate`, `kill` or `shutdown` lockout waits until the current time is allowed again. It prints `break: <setting>: <old> -> <new>` for each change. An error there is printed and does not stop the web block. This part does not need `web_block.enabled`.
+- A real run without `--schedule` then looks after a manual [`break`](#routine-start), once the block and the sweep are done or have failed: it gives timekpr the hours after the break once it has begun, keeps the laptop awake, and after the end puts the hours and the lockout back. A `terminate`, `kill` or `shutdown` lockout waits until the current time is allowed again. It prints `break: <setting>: <old> -> <new>` for each change. An error there is printed and does not stop the web block. This part does not need `web_block.enabled`.
 - Real output: `converged: ...`, `updated: ...`, or `closed during <subject>: names (N process(es))`.
 - Safety: this can kill the kid's browser mid-lesson. Chrome's URLBlocklist only applies on navigation; already-open tabs are sent to a "blocked" page by the extension. Chrome started with `--disable-extensions` runs without it, so the sweep closes it. Dry-run still scans processes (read-only).
 - Verify: `--dry-run`, then check the policy file. Undo: set `web_block.enabled: false` in `policy.yaml`; the next real run as root deletes `/etc/opt/chrome/policies/managed/familymon.json` entirely (base keys included) and records a `web_block` event. Disabled mode also skips the process sweep.

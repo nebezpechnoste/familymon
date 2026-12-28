@@ -96,7 +96,7 @@ Dated decisions with the reasoning, newest last. Each entry says what was decide
 
 **Why:** the child can kill any process under their own uid and can mask any user unit, including global ones. Before this change they could stop capture, delete their history, edit the schedule to switch lesson blocking off, recreate the database to escape browser-game billing, forge the window list, and read the dashboard password.
 
-**Consequences:** `familymon/capture/supervisor.py`, the window-list sink that trusts only KWin's own connection plus a per-tick nonce, `capture_failed` and `capture_tamper` events, a session-aware heartbeat, `migrate-state` for existing installs, remembered game directories. Full write-up: [../develop/tamper-resistance.md](../develop/tamper-resistance.md).
+**Consequences:** `familymon/capture/supervisor.py`, the window-list sink that trusts only KWin's own connection plus a per-tick nonce, `capture_failed` and `capture_tamper` events, a session-aware heartbeat, remembered game directories. Full write-up: [../develop/tamper-resistance.md](../develop/tamper-resistance.md).
 
 ## 2026-10-19 · A window on another virtual desktop is not on screen
 

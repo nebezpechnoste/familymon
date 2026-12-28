@@ -1,11 +1,14 @@
 # Lesson-time web blocking: reconcile Chrome's managed policy to the school
 # schedule (URLBlocklist during a lesson, dropped otherwise). One tick; driven
 # by familymon-webblock.timer. Root: writes /etc/opt/chrome/policies/managed.
-# The same tick looks after a break started by hand (ops.routine_tick).
+# The same tick then looks after a break started by hand (ops.routine_tick).
 [Unit]
 Description=familymon lesson-time web block (Chrome managed policy)
 ConditionPathExists=/var/lib/familymon/policy.yaml
 
 [Service]
 Type=oneshot
+# systemd's default for a oneshot is no limit at all: one tick that hangs would
+# be the last one.
+TimeoutStartSec=120
 ExecStart=/usr/bin/familymonctl enforce web-block

@@ -338,9 +338,10 @@ What stays:
 
 ## 12. Upgrading from a per-user release
 
-Only for releases before 2026-10-19, which ran under the kid's account. The new package moves the old data by itself. Afterwards:
+Only for releases before 2026-10-19, which ran under the kid's account. The package retires their old units, but takes no old data over: the kid could have changed it. Recordings start afresh. Then:
 
-1. [Change the dashboard password](../dashboard/setup.md#change-the-password). The kid could read the old one.
-2. Take the kid out of the group `adm` ([section 3](#3-create-the-kids-standard-account)).
-3. Do the [first-run checks](#10-first-run-checks). If the old recordings are missing, run `sudo familymonctl migrate-state` ([details](../reference/cli.md#migrate-state)).
-4. When all is well, you can delete the backup in `/var/lib/familymon/migrated/`.
+1. Write the [rules](#5-write-the-rules) and [import the timetable](#7-import-the-timetable) again.
+2. [Change the dashboard password](../dashboard/setup.md#change-the-password). The kid could read the old one.
+3. Take the kid out of the group `adm` ([section 3](#3-create-the-kids-standard-account)).
+4. Do the [first-run checks](#10-first-run-checks).
+5. The old recordings are still in `~/.local/state/familymon` of the kid's account. Delete that directory when you no longer want them.

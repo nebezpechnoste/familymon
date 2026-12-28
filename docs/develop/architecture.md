@@ -10,8 +10,8 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 
 | Module | Role |
 |---|---|
-| `cli.py` | All `familymonctl` commands (status, capture-once, capture-run, capture-supervise, capture-probe, classify, health, heartbeat-once, migrate-state, retention, events, personal-time, schedule, conflicts, enforce, policy, config, routine, extension, dashboard, dashboard-cert, mcp), with `--json` output on several read commands. See [cli.md](../reference/cli.md). |
-| `config.py` | `state_dir()`, `monitored_user()` (`FAMILYMON_USER`, else `user:` in `policy.yaml`), `user_state_dir(user)` (only for `migrate-state`), DB/screenshot/schedule/policy paths, `config_file(name)` override order, `capture_interval_seconds()`. |
+| `cli.py` | All `familymonctl` commands (status, capture-once, capture-run, capture-supervise, capture-probe, classify, health, heartbeat-once, retention, events, personal-time, schedule, conflicts, enforce, policy, config, routine, extension, dashboard, dashboard-cert, mcp), with `--json` output on several read commands. See [cli.md](../reference/cli.md). |
+| `config.py` | `state_dir()`, `monitored_user()` (`FAMILYMON_USER`, else `user:` in `policy.yaml`), DB/screenshot/schedule/policy paths, `config_file(name)` override order, `capture_interval_seconds()`. |
 | `ops.py` | The operations layer: one function per operator operation (status, health, events, timeline, schedule, policy get/validate/set, config get/set, enforce plan/apply/show, grants, games, manual routines, extra time from the dashboard's buttons, today's limits), returning plain data. The CLI commands and the MCP tools both call these, so the two surfaces cannot drift. |
 | `mcp_server.py` | The MCP server (`familymonctl mcp`): stdio transport, 24 typed tools over `ops.py`, each with read-only / destructive annotations. Needs the optional `mcp` extra (bundled in the deb). Tool list: [../reference/mcp.md](../reference/mcp.md). |
 | `timeline.py` | Pure day-building helpers (timeline segments with personal-time masking), shared by the dashboard (page and `/api/*`) and `ops.py` (the MCP `timeline` tool, and the day bounds in `health`). |
@@ -36,10 +36,10 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `categorize/brands.py`, `domains.py` | Title-brand and domain lookups from YAML. |
 | `storage/models.py` | SQLAlchemy tables `capture`, `classification`, `event`. |
 | `storage/session.py` | `make_engine` (integrity check, `create_all`, additive migration, permissions via `perms.py`) and `make_readonly_engine` (used by the dashboard, `events` and chargeback). |
-| `storage/perms.py` | `secure` / `secure_tree`: root-owned state, group-readable by `familymon` (0640/0750) for what the dashboard reads (DB, schedule, `routines.json`); 0600/0700 otherwise and in dev runs. |
-| `storage/migrate.py` | `migrate_user_state`: moves an older release's per-user state into the root state dir (behind `migrate-state`). |
+| `storage/perms.py` | `secure`: root-owned state, group-readable by `familymon` (0640/0750) for what the dashboard reads (DB, schedule, `routines.json`); 0600/0700 otherwise and in dev runs. |
 | `storage/retention.py` | `prune_screenshots` / `screenshot_days`: daily deletion of screenshot files older than `retention.screenshots_days`, clearing the rows' paths (behind `retention`). |
-| `storage/recovery.py` | Damaged-DB recovery (`ensure_intact`). |
+| `storage/recovery.py` | Damaged-DB recovery (`ensure_intact`): copies readable rows into a fresh DB, runs no stored SQL. |
+| `storage/untrusted.py` | `read_untrusted`: the only way root reads files that the kid or the dashboard's account can put there. |
 | `policy/schedule.py` | `Schedule`, `ScheduleBlock`, `SchoolBreak`, extras file. |
 | `policy/routines.py` | Manual routines: `Period`, `RoutineStore` (`routines.json`), `EffectiveSchedule` (the timetable minus free-time periods), the day's count of extra game minutes, and validation of the dashboard's request files. |
 | `policy/today.py` | Today's hours, limits and time left as timekpr has them: the `limits.json` document that root writes and the dashboard reads. |
@@ -98,7 +98,7 @@ Capture to dashboard:
 
 Capture to enforcement:
 
-- The reconcilers do not consume classifications directly, except `chargeback`. It reads the capture DB (read-only) and joins `capture` to `classification`, so it only sees captures that `classify` has already labelled `games`, where `game_running` is false and the active window is a browser. It runs only if `policy.yaml` has `games.enabled` and `games.charge_browser_games` set, and it records an audit `Event`. If its stored watermark is above the DB's newest capture id (DB replaced, recovered or migrated), it resets for today instead of never charging again.
+- The reconcilers do not consume classifications directly, except `chargeback`. It reads the capture DB (read-only) and joins `capture` to `classification`, so it only sees captures that `classify` has already labelled `games`, where `game_running` is false and the active window is a browser. It runs only if `policy.yaml` has `games.enabled` and `games.charge_browser_games` set, and it records an audit `Event`. If its stored watermark is above the DB's newest capture id (DB replaced or recovered), it resets for today instead of never charging again.
 - `enforce apply` converts `policy.yaml` (plus active grants, then a manual bedtime or break) into a minimal ordered list of `timekpra` calls. Allowed-hours changes go last.
 - `enforce web-block` (needs `web_block.enabled: true` in `policy.yaml`) takes the schedule's current `school` block (`/var/lib/familymon/schedule.yaml`) and writes `/etc/opt/chrome/policies/managed/familymon.json`. During a lesson the document carries `URLBlocklist`; outside lessons the file is kept with the always-on base keys and the extension entry but no `URLBlocklist`. The force-installed extension reads that policy via managed storage and redirects matching tabs. During a lesson the same tick also closes forbidden processes of the kid, writes `web_block` and `lesson_close` events, and notifies the kid.
 
@@ -114,7 +114,7 @@ Capture to enforcement:
 
 Boundary rules:
 
-- `state_dir()` resolution is in [State directory resolution](../reference/files-and-units.md#1-state-directory-resolution). Only `migrate-state` reads the old state directory in the kid's home (`user_state_dir(user)`). The one other thing root reads there is the Steam library, for game detection and the PlayTime masks.
+- `state_dir()` resolution is in [State directory resolution](../reference/files-and-units.md#1-state-directory-resolution). The one thing root reads in the kid's home is the Steam library, for game detection and the PlayTime masks, and only through `storage/untrusted.py`.
 - Why a probe at all: KWin authorizes window enumeration and screenshots by being a client of the user's own Plasma session; root cannot be one (tested: `spectacle` as root reports that KWin "does not seem to be available"). So root supervises and a short-lived helper observes. The helper's request (script path, nonce, suppress reason) arrives on stdin and its redacted `CaptureResult` JSON leaves on stdout; root re-stamps the capture time and does everything else.
 - The KWin script for each tick lives in `/run/familymon/kwin` (0711 dir, root-owned 0644 file with a random name, deleted after the tick), so the kid can neither list nor change it. The sink rejects pushes whose D-Bus sender is not KWin or whose nonce is wrong.
 - The capture unit has `PrivateTmp=yes`, so the probe's temporary screenshot file is in a `/tmp` the kid cannot see.

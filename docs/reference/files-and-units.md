@@ -14,8 +14,6 @@ Where each piece of familymon state lives (file, directory, systemd unit, databa
 
 `monitored_user()` is `$FAMILYMON_USER`, else the `user:` key of `policy.yaml`.
 
-`user_state_dir(user)` is `<home of user>/.local/state/familymon`, the old per-user location. Only [`migrate-state`](cli.md#migrate-state) reads it.
-
 A command run as your own login user (dev or inspection) sees your own `~/.local/state/familymon`, not `/var/lib/familymon`. Run production commands with `sudo`. `familymonctl status` prints the resolved state dir, DB path and screenshots dir (read-only).
 
 ## 2. Files and directories
@@ -52,13 +50,13 @@ Root only (0600, owner root):
 | `schedule.yaml.prev` | `schedule import`, `schedule refresh` | the schedule as it was before the last import or refresh; one level of undo (copy it back over `schedule.yaml` as root, keeping root:`familymon` 0640) |
 | `known_games.json.prev` | `enforce games --forget` | the remembered-games list before the last `--forget`; copy it back by hand as root |
 | `grants.json` | `enforce grant`, `enforce revoke`, `familymon-routine.service` | `{"grants":[{user, day, start, end, created_at, note}]}`. The dashboard's **Keep open** button keeps at most one, with the note `dashboard button`. Expired or other-day grants are pruned when active grants are evaluated (`GrantStore.active`) and when one is added; `enforce revoke` rewrites the file without the user's grants for today. Written through a temp file and a rename (atomic) |
-| `playtime_charges.json` | `enforce chargeback` | `{user: {day, last_capture_id, charged_seconds_today}}`. `charged_seconds_today` resets on a new day; the `last_capture_id` watermark is kept across days, but is reset for today if it is above the DB's newest capture id (DB replaced, recovered or migrated) |
+| `playtime_charges.json` | `enforce chargeback` | `{user: {day, last_capture_id, charged_seconds_today}}`. `charged_seconds_today` resets on a new day; the `last_capture_id` watermark is kept across days, but is reset for today if it is above the DB's newest capture id (DB replaced or recovered) |
 | `notified.json` | `schedule notify-tick` | `{"<ISO date>": ["HH:MM\|subject", ...]}`; overwritten with only today's key; makes block-start notifications fire at most once per day. An entry is written only when the notification was delivered |
 | `warned.json` | `schedule notify-tick` | `{"<key>": "<ISO timestamp>"}`; entries from other days pruned; drives the live-warning cooldown. Written only when the warning was delivered |
 | `personal_time_notified.json` | `schedule notify-tick` | `{"day": "<ISO date>", "until": "<ISO timestamp>"}`; the day the personal-time notice was delivered, so it fires once a day. Written only when delivered |
 | `known_games.json` | capture supervisor, `enforce games --forget` | game directories seen installed, so hiding a game's files does not remove its PlayTime mask. List with `enforce games` |
 
-Migration leftovers (root-only): `migrated/<user>-<YYYYmmdd-HHMMSS>/` (the old per-user state directory, kept as a backup by `migrate-state`) and the marker `.migrated-from-<user>`.
+Laptops upgraded from a release before 2026-10-19 may also hold `migrated/<user>-<YYYYmmdd-HHMMSS>/` (a root-only backup of the old per-user state) and the marker `.migrated-from-<user>`. Nothing uses them any more; both can be deleted.
 
 Runtime (not in the state dir): `/run/familymon/kwin/` (root, 0711, created by the unit's `RuntimeDirectory=familymon`) holds the current tick's KWin window-list script, `winlist-<random>.js`, mode 0644, deleted after the tick.
 
@@ -104,8 +102,7 @@ Not shipped: `/etc/familymon/dashboard.env` (you create it; section 3.4) and `po
 3. Makes `/var/lib/familymon` root:`familymon` 0750.
 4. Creates `/var/lib/familymon/requests` root:`familymon` 0730.
 5. Retires per-user units of earlier releases: stops them in every running user manager, kills old `familymon.cli capture-run|dashboard` processes, and deletes `familymon-*` symlinks (enable and mask links) under every home's `~/.config/systemd/user` with `find -delete`, which does not follow symlinks.
-6. Runs `familymonctl migrate-state` if `/var/lib/familymon/policy.yaml` exists (prints a re-run hint on failure).
-7. `systemctl daemon-reload`, enables `familymon-capture.service`, `familymon-dashboard.service`, `familymon-routine.path` and the seven timers (classify, heartbeat, notify, enforce, chargeback, webblock, retention), restarts the path unit and the two services and starts the timers.
+6. `systemctl daemon-reload`, enables `familymon-capture.service`, `familymon-dashboard.service`, `familymon-routine.path` and the seven timers (classify, heartbeat, notify, enforce, chargeback, webblock, retention), restarts the path unit and the two services and starts the timers.
 
 The dpkg conffiles are `/etc/familymon/messaging_apps.yaml`, `/etc/familymon/game_apps.yaml`, `/etc/familymon/schedule_extras.yaml` and `/etc/sudoers.d/familymon-mcp`; dpkg keeps local edits to them on upgrade.
 
@@ -160,13 +157,13 @@ All run as root except the dashboard. "Preview first" is the command that shows 
 | `familymon-notify.service` | oneshot, `ConditionPathExists` policy; delivers into the kid's session through `runuser` | `familymonctl schedule notify-tick` | |
 | `familymon-dashboard.service` | `User=familymon`, `Group=familymon`, `EnvironmentFile=/etc/familymon/dashboard.env`, `Environment=FAMILYMON_STATE_DIR=/var/lib/familymon`, `ConditionPathExists=/etc/familymon/dashboard.env`, `Restart=on-failure`, `RestartSec=10`, sandboxed (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `RestrictSUIDSGID`), `ReadWritePaths=-/var/lib/familymon/requests`, `AmbientCapabilities=CAP_NET_BIND_SERVICE`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`, `ExecStartPre=+familymonctl dashboard-cert --if-enabled` (as root), `WantedBy=multi-user.target` | `familymonctl dashboard` | |
 | `familymon-enforce.timer` | `OnActiveSec=5min`, `OnUnitActiveSec=1h`, `RandomizedDelaySec=5min`, `Persistent=true` | triggers `familymon-enforce.service` | `familymonctl enforce plan` |
-| `familymon-enforce.service` | oneshot, `After=timekpr.service`, `ConditionPathExists` policy; exit 3 means the apply guard refused (unit shows failed) | `familymonctl enforce apply` | |
+| `familymon-enforce.service` | oneshot, `TimeoutStartSec=120`, `After=timekpr.service`, `ConditionPathExists` policy; exit 3 means the apply guard refused (unit shows failed) | `familymonctl enforce apply` | |
 | `familymon-chargeback.timer` | `OnActiveSec=3min`, `OnUnitActiveSec=5min`, `Persistent=true` | triggers `familymon-chargeback.service` | `familymonctl enforce chargeback --dry-run` |
 | `familymon-chargeback.service` | oneshot, `After=timekpr.service`, `ConditionPathExists` policy | `familymonctl enforce chargeback` | |
 | `familymon-webblock.timer` | `OnCalendar=*-*-* *:*:00` (every minute), `AccuracySec=5s`, `Persistent=false` | triggers `familymon-webblock.service` | `familymonctl enforce web-block --dry-run` (scans processes, kills nothing) |
-| `familymon-webblock.service` | oneshot, `ConditionPathExists` policy | `familymonctl enforce web-block`; also looks after a manual break and writes `limits.json` | |
+| `familymon-webblock.service` | oneshot, `TimeoutStartSec=120`, `ConditionPathExists` policy | `familymonctl enforce web-block`; also looks after a manual break and writes `limits.json` | |
 | `familymon-routine.path` | `PathExistsGlob=/var/lib/familymon/requests/*.json`, `WantedBy=multi-user.target` | triggers `familymon-routine.service` | |
-| `familymon-routine.service` | oneshot, `StartLimitIntervalSec=0` | `familymonctl routine apply-requests` | |
+| `familymon-routine.service` | oneshot, `TimeoutStartSec=120`, `StartLimitIntervalSec=0` | `familymonctl routine apply-requests` | |
 | `familymon-awake.service` | transient (`systemd-run`), only while a manual break is on; no file on disk | `systemd-inhibit --what=sleep:handle-lid-switch --mode=block ... sleep <seconds>` | |
 | `familymon-retention.timer` | `OnCalendar=*-*-* 03:00:00`, `RandomizedDelaySec=1h`, `Persistent=true` | triggers `familymon-retention.service` | `familymonctl retention --dry-run` |
 | `familymon-retention.service` | oneshot, `ConditionPathExists` policy, `Nice=15`, `IOSchedulingClass=idle` | `familymonctl retention` | |
@@ -212,7 +209,7 @@ Engine: SQLAlchemy over SQLite (`familymon/storage/models.py`), tables created w
 | `active_pid` | int | nullable |
 | `active_exe` | str(512) | nullable |
 | `active_frame` | JSON | nullable; the active window's frame and stacking position `{x, y, width, height, stack}`. NULL on rows from before it was recorded |
-| `windows` | JSON | list of window dicts, default `[]` |
+| `windows` | JSON | list of window dicts, default `[]`; at most 64 KB, the windows on screen first |
 | `screenshot_path` | str(512) | nullable; path only |
 | `screenshot_phash` | str(32) | nullable, indexed |
 | `screenshot_skipped_reason` | str(64) | nullable, see below |
@@ -267,9 +264,9 @@ At open, missing columns are added with `ALTER TABLE` (idempotent): `capture.mes
 Every open goes through `make_engine`, which:
 
 1. Creates the DB parent directory and secures the DB, `-journal`, `-wal`, `-shm` and the directory (`storage/perms.py`): as root in production they become root-owned and group-readable by `familymon` (files 0640, directory 0750); in a dev run they are 0600 and 0700.
-2. Runs an integrity check first: `PRAGMA quick_check(5)` on a read-only connection. A "locked" or "busy" error counts as healthy.
-3. On damage, moves the file aside as `captures.db.corrupt-<YYYYmmdd-HHMMSS>` (siblings too) and recovers into a fresh DB, trying in order: `sqlite3 <damaged> .recover` piped to a new DB (needs the `sqlite3` binary), Python `iterdump`, then an empty DB. The damaged file is never deleted.
-4. Records a `db_recovered` event.
+2. Runs an integrity check first: `PRAGMA quick_check(5)` on a read-only connection. Damage is what the check reports, or an error that says the file is corrupt or no database at all. Any other error (locked, a journal left by a power cut that the next write rolls back) is logged and is not damage.
+3. On damage, builds a fresh DB beside it from familymon's own table definitions, copies every row of `capture`, `classification` and `event` that can still be read, and records a `db_recovered` event in it. No SQL text stored in the damaged file is run. One process does this at a time (`.captures.db.recover-lock`).
+4. Keeps the damaged file as `captures.db.corrupt-<YYYYmmdd-HHMMSS>` (siblings too) and puts the fresh one in its place. The damaged file is never deleted.
 
 Consequence: a command that opens the DB read-write, including `health` and `conflicts`, is not free of side effects (see [`familymonctl health`](../operate/verify-and-health.md#2-familymonctl-health)). The dashboard, `events` and chargeback use `make_readonly_engine`, which does none of that.
 
@@ -290,7 +287,7 @@ The only code paths that insert `event` rows are the ones below. The operator fu
 | `heartbeat` | `heartbeat-once` (root timer, every minute) | `status`, `session`, `age_seconds`, `last_capture_at` | Freshness of the newest capture and the kid's session. Statuses, thresholds and exit codes: [Heartbeat](../operate/verify-and-health.md#3-heartbeat). |
 | `capture_failed` | capture supervisor | `error`, `session` | A tick ran while the kid had a session, but the probe failed (timeout, crash, could not start) or the KWin window list did not arrive. No capture was written for that tick. See [../operate/troubleshoot.md](../operate/troubleshoot.md). |
 | `capture_tamper` | capture supervisor | `sink_rejected`, `session` | The window-list sink rejected a push: wrong D-Bus sender or wrong nonce. Something other than KWin's own script tried to deliver a window list. |
-| `db_recovered` | DB open (`make_engine`) | `method`, `finding`, `damaged_backup`, `salvaged_tables` | A damaged DB was set aside and rebuilt. `method` is `sqlite3-recover`, `iterdump` or `fresh`. `health` prints it. |
+| `db_recovered` | DB open (`make_engine`) | `method`, `finding`, `damaged_backup`, `salvaged_tables` | A damaged DB was set aside and rebuilt. `method` is `rows` (readable rows copied) or `fresh` (nothing could be read); before December 2026 also `sqlite3-recover` or `iterdump`. `health` prints it. |
 | `playtime_chargeback` | `enforce chargeback` | `user`, `captures`, `seconds`, `last_capture_id`, `capped` | Browser-game time was charged against PlayTime. `capped` is true when the per-run cap (1800 s) applied. |
 | `screenshots_pruned` | `retention` | `keep_days`, `cutoff`, `files`, `bytes`, `dirs`, `rows`, `first_day`, `last_day` | Screenshot files older than the retention age were deleted and the affected rows' `screenshot_path` cleared. Written only when something was deleted. |
 | `grant_hours` | `enforce grant` (`--until`), MCP `grant` (`until`), a dashboard request | `user`, `day`, `start`, `end`, `note`; from the dashboard `user`, `day`, `end`, `source` | A date-bound extension of allowed hours was granted. From the dashboard, `end` is the closing time and `source` is `dashboard`; it is also written when the press ends an extension. |

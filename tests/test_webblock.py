@@ -7,6 +7,7 @@ from datetime import datetime, time
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
 from familymon.policy.crx import ExtensionRef
 from familymon.policy.enforcement import PolicyError
@@ -19,6 +20,7 @@ from familymon.policy.webblock import (
     PRIVATE_WINDOWS_POLICY,
     ProcessInfo,
     WebBlockConfig,
+    _alive,
     build_blocklist,
     chrome_policy_document,
     close_forbidden,
@@ -348,6 +350,68 @@ def test_scan_and_close_a_fake_browser(tmp_path):
             if p.poll() is None:
                 p.kill()
                 p.wait(timeout=5)
+
+
+@pytest.mark.parametrize("name", [b"\xff", b"\rUid: 0", b"x\rUid: x", b"\x0bUid:", b") Z ("])
+def test_no_process_name_hides_a_process_or_stops_the_scan(tmp_path, name):
+    """The child names their processes; the name is in /proc/PID/status, ahead
+    of the uid, with only newline and backslash escaped."""
+    perl = shutil.which("perl")
+    if not perl:
+        pytest.skip("perl not available")
+    exe = os.fsencode(tmp_path) + b"/" + name
+    shutil.copy(perl, exe)
+    proc = subprocess.Popen([exe, "-e", "$|=1; print 1; sleep 300"], stdout=subprocess.PIPE)
+    try:
+        proc.stdout.read(1)  # exec is done, the name is set
+        mine = {p.pid: p for p in scan_processes(os.getuid())}
+        assert proc.pid in mine
+        mine[proc.pid].exe.encode()  # printable, no lone surrogate
+        assert _alive(proc.pid, Path("/proc"))
+    finally:
+        proc.kill()
+        proc.wait(timeout=5)
+        proc.stdout.close()
+
+
+def test_the_break_waits_until_the_block_is_up(tmp_path, monkeypatch):
+    """A break waits for timekpr and a lock. The block and the sweep must not
+    wait with it, and it must have its turn even when they fail."""
+    from familymon import cli
+    from familymon.policy import webblock
+
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setenv("FAMILYMON_STATE_DIR", str(state))
+    monkeypatch.setenv("FAMILYMON_CONFIG_DIR", str(tmp_path))
+    (state / "policy.yaml").write_text("user: kid\nweb_block: {enabled: true}\n")
+    done = []
+    monkeypatch.setattr(webblock, "reconcile", lambda *_: done.append("block") or False)
+    monkeypatch.setattr(cli, "_sweep_forbidden", lambda *_, **__: done.append("sweep") or [])
+    monkeypatch.setattr(cli, "_look_after_break", lambda: done.append("break"))
+    monkeypatch.setattr(cli, "_publish_limits", lambda: done.append("limits"))
+    in_lesson = plan_web_block(
+        parse_web_block({"web_block": {"enabled": True}}),
+        Schedule(blocks=[ScheduleBlock("Monday", time(9), time(10), "Maths")]),
+        datetime(2026, 10, 12, 9, 30),
+        TABLE,
+    )
+    assert in_lesson.block is not None
+    monkeypatch.setattr(webblock, "plan_web_block", lambda *_, **__: in_lesson)
+    r = CliRunner().invoke(cli.main, ["enforce", "web-block"])
+    assert r.exit_code == 0, r.output
+    assert done == ["block", "sweep", "break", "limits"]
+
+    done.clear()
+    (state / "policy.yaml").write_text("user: kid\nweb_block: {enabled: 7}\n")
+    assert CliRunner().invoke(cli.main, ["enforce", "web-block"]).exit_code != 0
+    assert done == ["break", "limits"]
+
+
+def test_every_unit_that_waits_for_somebody_has_a_time_limit():
+    units = Path(__file__).parent.parent / "deploy" / "deb" / "systemd-system"
+    for name in ("enforce", "webblock", "routine"):
+        assert "\nTimeoutStartSec=120\n" in (units / f"familymon-{name}.service").read_text()
 
 
 def test_close_forbidden_dry_run_reports_without_killing():

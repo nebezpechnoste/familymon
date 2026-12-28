@@ -341,46 +341,6 @@ def health_cmd(as_json: bool) -> None:
     click.echo("db integrity:     ok")
 
 
-@main.command("migrate-state")
-@click.option("--user", "user", default=None, help="Monitored user (default: from policy.yaml).")
-def migrate_state_cmd(user: str | None) -> None:
-    """Move a monitored user's old state (captures, screenshots, schedule)
-    from their home into the root state dir. Idempotent; the package's
-    postinst runs it. Stop the user's old capture service first."""
-    import pwd
-    from pathlib import Path
-
-    from familymon.config import monitored_user, state_dir, user_state_dir
-    from familymon.storage.migrate import MigrationError, migrate_user_state
-
-    if os.geteuid() != 0:
-        raise click.ClickException("migrate-state runs as root")
-    try:
-        user = user or monitored_user()
-        home = Path(pwd.getpwnam(user).pw_dir)
-    except (LookupError, KeyError) as e:
-        raise click.ClickException(f"no monitored user: {e}") from None
-    try:
-        report = migrate_user_state(user, user_state_dir(user), state_dir(), home=home)
-    except (MigrationError, OSError) as e:
-        raise click.ClickException(f"migration failed (safe to re-run): {e}") from None
-    if report is None:
-        click.echo(f"{user}: nothing to migrate")
-        return
-    click.echo(
-        f"{user}: migrated {report.captures} capture(s), {report.screenshots_moved} "
-        f"screenshot(s), carried {report.events_carried} root event(s); copied "
-        f"{', '.join(report.copied) or 'nothing else'}"
-        + (f"; kept root's {', '.join(report.kept_root)}" if report.kept_root else "")
-        + (
-            f"; appended {report.root_captures_carried} capture(s) root took meanwhile"
-            if report.root_captures_carried
-            else ""
-        )
-        + f". Old directory kept at {report.backup_dir}"
-    )
-
-
 @main.command("retention")
 @click.option("--dry-run", is_flag=True, help="Report what would be deleted; change nothing.")
 @click.option(
@@ -1157,7 +1117,7 @@ def enforce_games(forget: tuple[str, ...], as_json: bool) -> None:
 
 def _look_after_break() -> None:
     """The minute tick of a break started by hand (ops.routine_tick). Whatever
-    goes wrong with it, the web block must still be reconciled."""
+    goes wrong with it, the limits must still be published."""
     from familymon.ops import routine_tick
 
     try:
@@ -1224,9 +1184,12 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
     if not policy_path().exists():
         raise click.ClickException(f"no policy at {policy_path()}")
     if not dry_run and not schedule_file:
-        _look_after_break()
-        # However this ends, after the block: timekpr may be slow to answer.
-        click.get_current_context().call_on_close(_publish_limits)
+        # However this ends, but after the block and the sweep: both of these
+        # wait for timekpr, and the break for the routines' lock too. Last
+        # registered, first run.
+        ctx = click.get_current_context()
+        ctx.call_on_close(_publish_limits)
+        ctx.call_on_close(_look_after_break)
     policy = load_policy(policy_path())
     user = policy.get("user")
     if not isinstance(user, str):

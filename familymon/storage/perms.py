@@ -42,8 +42,6 @@ def secure(path: Path, *, shared: bool = False) -> None:
         is_dir = path.is_dir()
         gid = shared_gid() if shared else None
         if os.geteuid() == 0:
-            # Root-written state is root-owned, including anything moved in
-            # from the monitored user's home (a rename keeps the old owner).
             os.chown(path, 0, gid if gid is not None else 0, follow_symlinks=False)
         if gid is not None:
             path.chmod(0o750 if is_dir else 0o640)
@@ -51,13 +49,3 @@ def secure(path: Path, *, shared: bool = False) -> None:
             path.chmod(0o700 if is_dir else 0o600)
     except OSError as e:
         logger.warning("could not secure %s: %s", path, e)
-
-
-def secure_tree(root: Path, *, shared: bool = False) -> None:
-    """secure() on a directory and everything below it."""
-    secure(root, shared=shared)
-    if not root.is_dir() or root.is_symlink():
-        return
-    for dirpath, dirnames, filenames in root.walk():
-        for name in (*dirnames, *filenames):
-            secure(dirpath / name, shared=shared)

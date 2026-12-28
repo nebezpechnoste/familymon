@@ -44,6 +44,8 @@ from pathlib import Path
 
 import yaml
 
+from familymon.capture.games import MAX_KNOWN_GAMES
+
 # ISO 8601 day order — timekpr numbers Monday=1..Sunday=7.
 _DAY_NAMES = (
     "monday",
@@ -60,6 +62,10 @@ _UNLIMITED_SECONDS = 86400  # timekpr's "no effective cap" per-day value
 _DURATION_RE = re.compile(
     r"^\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?\s*$", re.IGNORECASE
 )
+
+# All masks travel to timekpra as one argument, and Linux takes none above 128
+# KiB. Far below that already, name no games one by one any more (steam_masks).
+_MAX_STEAM_MASK_BYTES = 32 * 1024
 
 # timekpr PlayTime masks may not contain []^$ (regex restrictions) nor ; (the
 # activity separator); [] also delimit the description.
@@ -199,11 +205,23 @@ class TimekprUserSettings:
 def sanitize_mask_fragment(text: str) -> str:
     """Make a path/name fragment safe as a timekpr PlayTime regex mask part.
 
-    Regex-escape, then replace the characters timekpr forbids in masks
-    ([]^$ and the ; separator) with '.', which stays a valid regex.
+    Regex-escaped, with '.' (any character) for what timekpr forbids in masks
+    ([]^$ and the ; separator) and for what D-Bus or a terminal would trip
+    over (control characters, broken UTF-8).
     """
-    escaped = re.escape(text)
-    return _MASK_FORBIDDEN.sub(".", escaped)
+    return "".join("." if _unfit(c) else re.escape(c) for c in text)
+
+
+def _unfit(char: str) -> bool:
+    return not char.isprintable() or _MASK_FORBIDDEN.match(char) is not None
+
+
+# Everything that runs from a Steam library: by its path on Linux, and as
+# Proton shows it, with the library as a drive (S:\\common\\Game\\game.exe).
+ALL_STEAM_GAMES = (
+    PlayTimeActivity(mask=".*steamapps.common.*", description="Steam games"),
+    PlayTimeActivity(mask=".*:.common.*", description="Steam games (Proton)"),
+)
 
 
 def steam_masks(game_dirs: frozenset[str] | set[str]) -> list[PlayTimeActivity]:
@@ -213,7 +231,13 @@ def steam_masks(game_dirs: frozenset[str] | set[str]) -> list[PlayTimeActivity]:
     catch both native processes (exe under the dir) and Proton (wine cmdline
     references the game .exe under the dir). Requires the enhanced activity
     monitor (cmdline matching) — enabled globally on the target.
+
+    A list that is full or too long for timekpra becomes ALL_STEAM_GAMES. The
+    names come from the child's home, so a flood of made-up games must neither
+    make timekpr refuse the whole list nor leave the next real game out of it.
     """
+    if len(game_dirs) >= MAX_KNOWN_GAMES:
+        return list(ALL_STEAM_GAMES)
     activities: list[PlayTimeActivity] = []
     seen: set[str] = set()
     for game_dir in sorted(game_dirs):
@@ -221,7 +245,7 @@ def steam_masks(game_dirs: frozenset[str] | set[str]) -> list[PlayTimeActivity]:
         if installdir in seen:
             continue
         seen.add(installdir)
-        desc = _MASK_FORBIDDEN.sub(".", installdir)[:48]
+        desc = "".join("." if _unfit(c) else c for c in installdir)[:48]
         activities.append(
             PlayTimeActivity(
                 # `common.` not `common/`: Proton games show the Windows path
@@ -230,6 +254,8 @@ def steam_masks(game_dirs: frozenset[str] | set[str]) -> list[PlayTimeActivity]:
                 description=desc,
             )
         )
+    if sum(len(a.as_cli().encode()) + 1 for a in activities) > _MAX_STEAM_MASK_BYTES:
+        return list(ALL_STEAM_GAMES)
     return activities
 
 

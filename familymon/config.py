@@ -71,16 +71,6 @@ def monitored_user() -> str:
     return user
 
 
-def user_state_dir(user: str) -> Path:
-    """Where releases before the root migration kept a monitored user's state
-    (their own ~/.local/state/familymon). Only `familymonctl migrate-state`
-    reads it now."""
-    import pwd
-
-    home = Path(pwd.getpwnam(user).pw_dir)
-    return home / ".local" / "state" / "familymon"
-
-
 _DEFAULTS_DIR = Path(__file__).parent / "defaults"
 
 

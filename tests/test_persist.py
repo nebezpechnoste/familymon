@@ -7,8 +7,10 @@ the screenshot tree is private, including a root that already exists with lax
 bits from an older build.
 """
 
+import json
 import stat
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
@@ -17,7 +19,7 @@ from sqlalchemy.pool import StaticPool
 
 from familymon.capture.backend import CaptureResult, WindowSnapshot
 from familymon.capture.persist import CapturePersistence
-from familymon.storage.models import Base
+from familymon.storage.models import Base, Capture
 
 
 @pytest.fixture
@@ -97,3 +99,36 @@ def test_active_window_frame_and_stacking_are_stored(sessions, tmp_path):
             "stack": 6,
         }
         assert row.windows[0]["stack"] == 2
+
+
+def _stored(sessions, **windows) -> Capture:
+    cap_id = CapturePersistence(sessions, Path("/nonexistent"), save_screenshots=False).write(
+        _result().model_copy(update=windows), same_as_prev=False, phash=None
+    )
+    with sessions() as s:
+        return s.get(Capture, cap_id)
+
+
+def test_endless_titles_are_cut(sessions):
+    long = WindowSnapshot(wm_class="c" * 10**6, title="a." * 10**6, exe="/" + "e" * 10**6)
+    row = _stored(sessions, active_window=long, other_windows=(long,))
+    assert len(row.active_title) == 512 and len(row.active_wm_class) == 256
+    assert len(row.active_exe) == 512
+    assert len(json.dumps(row.windows)) < 3000
+
+
+def test_a_pile_of_windows_does_not_crowd_out_the_visible_one(sessions):
+    junk = [WindowSnapshot(title="\u5b57" * 600, minimized=True, stack=i + 10) for i in range(2000)]
+    game = WindowSnapshot(wm_class="game", title="Game", stack=1)
+    row = _stored(sessions, other_windows=(*junk, game))
+    assert len(json.dumps(row.windows)) <= 64 * 1024
+    assert row.windows[-1]["wm_class"] == "game"  # and the order is kept
+
+
+def test_an_ordinary_desktop_is_stored_whole(sessions):
+    windows = tuple(
+        WindowSnapshot(wm_class="app", title=f"Window {i} " + "t" * 60, exe="/usr/bin/app", stack=i)
+        for i in range(60)
+    )
+    row = _stored(sessions, other_windows=windows)
+    assert row.windows == [w.model_dump() for w in windows]

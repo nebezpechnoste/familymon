@@ -3,7 +3,7 @@ import stat
 
 import pytest
 
-from familymon.storage.perms import secure, secure_tree
+from familymon.storage.perms import secure
 
 
 def _mode(p) -> int:
@@ -17,7 +17,8 @@ def test_non_root_is_owner_only(tmp_path):
     f = d / "f"
     f.write_text("x")
     f.chmod(0o666)
-    secure_tree(d, shared=True)  # no shared group outside root
+    for path in (d, f):
+        secure(path, shared=True)  # no shared group outside root
     assert _mode(d) == 0o700 and _mode(f) == 0o600
 
 

@@ -169,6 +169,8 @@ def _timekpra(what: str, args: list[str]) -> None:
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:
         raise TimekprUnclear(f"timekpra gave no answer ({what})") from None
+    except (OSError, ValueError) as e:  # not there, or an argument it cannot take
+        raise TimekprError(f"timekpra did not start ({what}): {e}") from None
     # timekpra exits 0 even for some errors; it prints failures to
     # stdout/stderr. Trust the exit code first, then scan output.
     output = (proc.stdout + proc.stderr).lower()
@@ -328,16 +330,27 @@ class LiveTimekpr:
 
     def apply(self, changes: list[Change]) -> None:
         """Execute changes in order; abort on the first failure (the order is
-        chosen so an interrupted apply leaves the least dangerous state)."""
+        chosen so an interrupted apply leaves the least dangerous state).
+
+        Except for the list of games: its names come from the child's home, so
+        a list that timekpr refuses must not keep the limits and the hours
+        after it from being set. It still fails the whole apply at the end."""
+        games_failed: TimekprError | None = None
         for change in changes:
             what, args = f"apply {change.setting}", list(change.cli_args)
             try:
                 _timekpra(what, args)
             except TimekprUnclear:
                 raise
-            except TimekprError:
+            except TimekprError as e:
+                if args[0] == "--setplaytimeactivities":
+                    logger.error("%s; going on with the other changes", e)
+                    games_failed = e
+                    continue
                 if args[0] != "--setallowedhours":
                     raise
                 # A leftover minute in timekpr's memory? See _every_hour.
                 _timekpra(f"{what}, clear old minutes", [*args[:3], _every_hour(args[3])])
                 _timekpra(what, args)
+        if games_failed is not None:
+            raise TimekprError(f"{games_failed} (every other change was made)")

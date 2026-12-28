@@ -517,3 +517,19 @@ def test_dashboard_opens_the_database_read_only(tmp_path, monkeypatch):
 def test_api_rejects_a_bad_day_with_400(client: TestClient):
     assert client.get("/api/captures?day=nope", auth=(_USER, _PASS)).status_code == 400
     assert client.get("/api/stats?day=2026-13-01", auth=(_USER, _PASS)).status_code == 400
+
+
+def test_the_day_is_read_without_the_window_lists(sessions):
+    """They can be large, and the app asks for the day every few seconds."""
+    from sqlalchemy import event
+
+    from familymon.timeline import load_captures
+
+    when = datetime(2026, 10, 1, 12)
+    _seed(sessions, when, windows=[{"title": "x"}])
+    asked = []
+    engine = sessions.kw["bind"]
+    event.listen(engine, "before_cursor_execute", lambda *a: asked.append(a[2]))
+    (row,) = load_captures(sessions, when.date())
+    assert row["category"] is None and row["present_categories"] == []
+    assert len(asked) == 1 and "windows" not in asked[0]

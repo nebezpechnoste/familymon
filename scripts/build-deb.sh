@@ -137,9 +137,9 @@ Description: Local-first parental-control monitoring
  for time/app enforcement. Bundles its Python environment (frozen to the
  tested uv.lock) under /opt/familymon.
 EOF
-# postinst: the dashboard's system user, the move from per-user units and
-# per-user state (releases before the root supervisor) to root, then enable
-# and (re)start everything. Long-running units are restarted so they never
+# postinst: the dashboard's system user, the end of the per-user units of
+# releases before the root supervisor, then enable and (re)start everything.
+# It takes no data or settings over from a home directory: the child owns theirs. Long-running units are restarted so they never
 # keep OLD code in memory (the dashboard once ran stale rules for a week).
 cat > "$STAGING/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
@@ -186,12 +186,6 @@ if [ "$1" = "configure" ]; then
         find "$home/.config/systemd/user" -mindepth 1 -maxdepth 2 -type l \
             -name 'familymon-*' -delete 2>/dev/null || true
     done
-
-    # Move the monitored user's old state out of their home (idempotent).
-    if [ -f /var/lib/familymon/policy.yaml ]; then
-        /usr/bin/familymonctl migrate-state \
-            || echo "familymon: state migration failed (see above); re-run: familymonctl migrate-state" >&2
-    fi
 
     systemctl daemon-reload || true
     systemctl enable $UNITS_LONG $TIMERS $PATHS >/dev/null 2>&1 || true

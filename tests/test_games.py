@@ -1,4 +1,9 @@
+import os
+import signal
+from contextlib import contextmanager
 from pathlib import Path
+
+import pytest
 
 from familymon.capture import games
 from familymon.capture.games import GameLibrary
@@ -103,3 +108,90 @@ def test_remembered_games_survive_a_hidden_library(tmp_path):
     assert remember_games(known, {"/g/a"}) == {"/g/a", "/g/b"}
     save_known_games(known, load_known_games(known) - {"/g/b"})
     assert remember_games(known, set()) == {"/g/a"}
+
+
+# ---- a hostile library ------------------------------------------------------
+
+
+@contextmanager
+def _within(seconds: int):
+    """Fail instead of hanging for ever."""
+
+    def late(*_):
+        # Not a TimeoutError: that is an OSError, which the scan would swallow.
+        pytest.fail(f"still not done after {seconds}s")
+
+    old = signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def _steam_home(tmp_path: Path) -> tuple[Path, Path]:
+    home = tmp_path / "kid"
+    sapps = home / ".local" / "share" / "Steam" / "steamapps"
+    (sapps / "common").mkdir(parents=True)
+    return home, sapps
+
+
+def _install(sapps: Path, appid: int, name: str) -> None:
+    (sapps / "common" / name).mkdir()
+    (sapps / f"appmanifest_{appid}.acf").write_text(f'"name" "{name}"\n"installdir" "{name}"\n')
+
+
+@pytest.mark.parametrize("name", ["appmanifest_1.acf", "libraryfolders.vdf"])
+@pytest.mark.parametrize("kind", ["fifo", "device", "directory", "loop"])
+def test_a_planted_file_neither_blocks_the_scan_nor_hides_a_game(tmp_path, name, kind):
+    home, sapps = _steam_home(tmp_path)
+    _install(sapps, 2, "Real Game")
+    trap = sapps / name
+    match kind:
+        case "fifo":
+            os.mkfifo(trap)
+        case "device":
+            trap.symlink_to("/dev/zero")
+        case "directory":
+            trap.mkdir()
+        case "loop":
+            trap.symlink_to(trap)
+    with _within(5):
+        dirs = games._scan_steam_game_dirs(home)
+    assert dirs == {str(sapps / "common" / "Real Game")}
+
+
+def test_only_the_start_of_a_huge_manifest_is_read(tmp_path):
+    home, sapps = _steam_home(tmp_path)
+    _install(sapps, 1, "Real Game")
+    with (sapps / "appmanifest_1.acf").open("r+b") as f:
+        f.truncate(50 * 1024**3)  # sparse
+    with _within(5):
+        assert len(games._scan_steam_game_dirs(home)) == 1
+
+
+def test_the_library_under_several_names_is_scanned_once(tmp_path, monkeypatch):
+    home, sapps = _steam_home(tmp_path)
+    _install(sapps, 1, "Real Game")
+    (home / ".steam").mkdir()
+    for name in ("steam", "root"):
+        (home / ".steam" / name).symlink_to(sapps.parent)
+    read = []
+    real = games._read_steam_file
+    monkeypatch.setattr(games, "_read_steam_file", lambda p: (read.append(p.name), real(p))[1])
+    assert len(games._scan_steam_game_dirs(home)) == 1
+    assert read.count("appmanifest_1.acf") == 1
+
+
+def test_the_remembered_list_stops_growing_but_forgets_nothing(tmp_path):
+    from familymon.capture.games import MAX_KNOWN_GAMES, load_known_games, remember_games
+
+    known = tmp_path / "known_games.json"
+    remember_games(known, {"/g/zz-real"})
+    flood = {f"/g/fake{i:04}" for i in range(MAX_KNOWN_GAMES * 2)}
+    assert remember_games(known, flood) == flood | {"/g/zz-real"}
+    assert len(load_known_games(known)) == MAX_KNOWN_GAMES
+    # A game that comes later still counts while it is installed.
+    assert "/g/new" in remember_games(known, {"/g/new"})
+    assert "/g/zz-real" in load_known_games(known)

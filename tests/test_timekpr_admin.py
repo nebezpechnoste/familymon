@@ -1,7 +1,9 @@
 import pytest
 
-from familymon.policy.enforcement import HourWindow
+from familymon.policy import timekpr_admin
+from familymon.policy.enforcement import Change, HourWindow
 from familymon.policy.timekpr_admin import (
+    LiveTimekpr,
     TimekprError,
     _normalize_activities,
     _normalize_day_aligned,
@@ -72,3 +74,44 @@ def test_normalize_activities_pairs():
         ("steam", "Steam"),
         (".*common/Factorio.*", "Factorio"),
     ]
+
+
+def _change(setting: str, *args: str) -> Change:
+    return Change(setting, "", "", args)
+
+
+def test_a_refused_game_list_does_not_hold_up_limits_and_hours(tmp_path, monkeypatch):
+    """The real thing: Linux starts no program with an argument above 128 KiB."""
+    done = tmp_path / "done"
+    fake = tmp_path / "timekpra"
+    fake.write_text(f'#!/bin/sh\necho "$1" >> {done}\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    changes = [
+        _change("daily_limits", "--settimelimits", "kid", "1"),
+        _change("playtime_activities", "--setplaytimeactivities", "kid", "x" * 200_000),
+        _change("playtime_daily_limits", "--setplaytimelimits", "kid", "1"),
+        _change("allowed_hours[monday]", "--setallowedhours", "kid", "1", "7"),
+    ]
+    with pytest.raises(TimekprError, match=r"did not start.*every other change was made"):
+        LiveTimekpr().apply(changes)
+    assert done.read_text().split() == [
+        "--settimelimits",
+        "--setplaytimelimits",
+        "--setallowedhours",
+    ]
+
+
+def test_any_other_failure_still_stops_the_apply(monkeypatch):
+    seen = []
+
+    def refuse(what, args):
+        seen.append(args[0])
+        raise TimekprError("no")
+
+    monkeypatch.setattr(timekpr_admin, "_timekpra", refuse)
+    with pytest.raises(TimekprError, match=r"^no$"):
+        LiveTimekpr().apply(
+            [_change("daily_limits", "--settimelimits"), _change("x", "--setallowedhours")]
+        )
+    assert seen == ["--settimelimits"]

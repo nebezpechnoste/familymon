@@ -729,6 +729,18 @@ def forbidden_rule(
     return None
 
 
+def _real_uid(status: bytes) -> int | None:
+    """The real uid from /proc/PID/status. The first line holds the process's
+    name, which the child chooses: any bytes but a newline, so neither text
+    decoding nor splitting at a carriage return is safe. (The owner of
+    /proc/PID will not do: a process can make that root.)"""
+    for line in status.split(b"\n")[1:]:
+        if line.startswith(b"Uid:"):
+            fields = line.split()
+            return int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else None
+    return None
+
+
 def scan_processes(uid: int, proc_root: Path = Path("/proc")) -> list[ProcessInfo]:
     """Live processes of `uid` (ours excluded). Unreadable entries are skipped."""
     out: list[ProcessInfo] = []
@@ -737,17 +749,15 @@ def scan_processes(uid: int, proc_root: Path = Path("/proc")) -> list[ProcessInf
         if not entry.name.isdigit() or int(entry.name) == me:
             continue
         try:
-            status = (entry / "status").read_text()
+            puid = _real_uid((entry / "status").read_bytes())
         except OSError:
             continue
-        puid = next(
-            (int(line.split()[1]) for line in status.splitlines() if line.startswith("Uid:")),
-            None,
-        )
         if puid != uid:
             continue
         try:
-            exe = str((entry / "exe").readlink()).removesuffix(" (deleted)")
+            # Printable whatever the path holds: it goes into logs and events.
+            link = os.fsencode((entry / "exe").readlink())
+            exe = link.decode("utf-8", "replace").removesuffix(" (deleted)")
         except OSError:
             continue  # kernel thread, zombie, or not ours to see
         try:
@@ -769,11 +779,11 @@ def scan_processes(uid: int, proc_root: Path = Path("/proc")) -> list[ProcessInf
 
 def _alive(pid: int, proc_root: Path) -> bool:
     try:
-        stat = (proc_root / str(pid) / "stat").read_text()
+        stat = (proc_root / str(pid) / "stat").read_bytes()
     except OSError:
         return False
-    # "pid (comm) S ..." — comm may contain spaces/parens; state follows the last ')'.
-    return stat.rsplit(")", 1)[-1].split()[0] != "Z"
+    # "pid (comm) S ..." — comm is any bytes at all; state follows the last ')'.
+    return not stat.rpartition(b")")[2].lstrip().startswith(b"Z")
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,9 @@ That keeps the SQLite WAL/journal small and means `VACUUM` doesn't leave deleted
 image blobs in freelist pages. See the privacy section in the README.
 """
 
+import json
 import logging
+from collections.abc import Iterable
 from pathlib import Path
 
 from sqlalchemy.orm import sessionmaker
@@ -13,9 +15,56 @@ from sqlalchemy.orm import sessionmaker
 from familymon.storage.models import Capture as CaptureRow
 from familymon.storage.perms import secure
 
-from .backend import CaptureResult
+from .backend import CaptureResult, WindowSnapshot
 
 logger = logging.getLogger(__name__)
+
+
+# Window titles, classes and even the number of windows are up to the child's
+# programs, SQLite enforces no column length, and rows are kept for good. An
+# ordinary desktop takes a few kilobytes a tick.
+_TITLE_MAX = 512
+_CLASS_MAX = 256
+_EXE_MAX = 512
+_REASON_MAX = 64
+_WINDOWS_MAX_BYTES = 64 * 1024
+
+
+def _cut(text: str | None, limit: int) -> str | None:
+    return text if text is None else text[:limit]
+
+
+def _trimmed(w: WindowSnapshot) -> WindowSnapshot:
+    return w.model_copy(
+        update={
+            "title": _cut(w.title, _TITLE_MAX),
+            "wm_class": _cut(w.wm_class, _CLASS_MAX),
+            "exe": _cut(w.exe, _EXE_MAX),
+            "uuid": _cut(w.uuid, 64),
+        }
+    )
+
+
+def _stored_windows(windows: Iterable[WindowSnapshot]) -> list[dict]:
+    """The windows as they go into the row, at most _WINDOWS_MAX_BYTES of
+    JSON. What is on screen goes first, from the top down, so a pile of
+    minimised windows cannot crowd out the one that is being looked at."""
+    dumped = [_trimmed(w).model_dump() for w in windows]
+    by_weight = sorted(
+        range(len(dumped)),
+        key=lambda i: (
+            dumped[i]["minimized"] or not dumped[i]["on_current_desktop"],
+            -(dumped[i]["stack"] or 0),
+        ),
+    )
+    keep, size = set(), 0
+    for i in by_weight:
+        size += len(json.dumps(dumped[i])) + 2
+        if size > _WINDOWS_MAX_BYTES:
+            logger.warning("window list too large: kept %d of %d", len(keep), len(dumped))
+            break
+        keep.add(i)
+    return [w for i, w in enumerate(dumped) if i in keep]
 
 
 class CapturePersistence:
@@ -39,7 +88,7 @@ class CapturePersistence:
         game_running: bool = False,
         personal_time: bool = False,
     ) -> int:
-        active = result.active_window
+        active = _trimmed(result.active_window) if result.active_window else None
         row = CaptureRow(
             captured_at=result.captured_at,
             active_wm_class=active.wm_class if active else None,
@@ -57,10 +106,10 @@ class CapturePersistence:
                 if active
                 else None
             ),
-            windows=[w.model_dump() for w in result.other_windows],
+            windows=_stored_windows(result.other_windows),
             screenshot_path=None,
             screenshot_phash=phash,
-            screenshot_skipped_reason=result.screenshot_skipped_reason,
+            screenshot_skipped_reason=_cut(result.screenshot_skipped_reason, _REASON_MAX),
             messaging_present=result.messaging_present,
             screenshot_redacted=result.screenshot_redacted,
             game_running=game_running,
