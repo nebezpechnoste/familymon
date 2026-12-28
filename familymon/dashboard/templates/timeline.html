@@ -153,7 +153,7 @@
     {% endif %}
     {% if routine.block.up %}School block is up{% if routine.block.subject %}: {{ routine.block.subject }}{% endif %}{% if routine.block.until %} (until {{ routine.block.until }}){% endif %}.
     {% else %}No school block right now.{% endif %}
-    {% if routine.games_off_from %}<div><strong>No games today</strong>, from {{ routine.games_off_from }}, switched off by hand.{% if routine.games_failing %} <strong>Not in force: {{ routine.limits.games_left_seconds|fmt_duration }} of game time are still open.</strong> The laptop tries again every minute.{% endif %}</div>{% endif %}
+    {% if routine.games_off_from %}<div><strong>No games today</strong>, from {{ routine.games_off_from }}, switched off by hand.{% if routine.games_failing %} <strong>Not in force: the game time could not be taken away.</strong> The laptop tries again every minute.{% endif %}</div>{% endif %}
     {% if routine.limits %}
     <div>
       {% if routine.games_off_from %}{% elif routine.limits.games_limit_seconds is not none %}Games: {{ routine.limits.games_left_seconds|fmt_duration }} left of {{ routine.limits.games_limit_seconds|fmt_duration }}{% if routine.extra.games_minutes_given %}, plus {{ routine.extra.games_minutes_given }}m extra given{% endif %}.{% endif %}

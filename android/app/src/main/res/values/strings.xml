@@ -109,7 +109,7 @@
     <string name="extra_games">More game time today</string>
     <string name="no_games">No games today</string>
     <string name="no_games_from">No games today, from %1$s</string>
-    <string name="no_games_failing">⚠ Not in force: game time is still open. The laptop tries again every minute.</string>
+    <string name="no_games_failing">⚠ Not in force: the game time could not be taken away. The laptop tries again every minute.</string>
     <string name="games_again">Allow games again</string>
     <string name="plus_minutes">+%1$d min</string>
     <string name="plus_minutes_spoken">%1$d more minutes of games</string>

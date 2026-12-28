@@ -171,7 +171,7 @@ The laptop refused, and the text gives the reason. "Not switched" is about a rou
 | "the day is over; press again if you mean the new one" | You pressed just before midnight, and the laptop handled it after. Nothing changed. |
 | "internal error (…), see the journal" | `sudo journalctl -u familymon-routine.service --since '-30min'` |
 
-**"Not in force: … of game time are still open"** beside "No games today" means that timekpr-next did not take the change, so games still run. The usual cause is timekpr's own admin window (`timekpra`) left open on the laptop: close it. The next try is within a minute.
+**"Not in force: the game time could not be taken away"** beside "No games today" means that timekpr-next did not take the change, so games may still run. The usual cause is timekpr's own admin window (`timekpra`) left open on the laptop: close it. Otherwise look at `sudo systemctl status timekpr`. The laptop tries again every minute.
 
 `{"detail":"not sent from the dashboard page"}` means that the press came from another page or address. Open the dashboard itself and press the button there.
 

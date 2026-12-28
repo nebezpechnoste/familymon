@@ -414,7 +414,7 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
         "games": {
             "off": off is not None,
             "from": off.start.isoformat(timespec="seconds") if off else None,
-            "failing": _games_go_on(off, limits),
+            "failing": _games_go_on(off, now),
         },
         "control": {
             "enabled": takes_requests and not why_not,
@@ -425,12 +425,13 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
     }
 
 
-def _games_go_on(off: GamesOff | None, limits: dict | None) -> bool:
-    """Games are off, but game time is still left: timekpr did not take the
-    change. The first tick after the notice gets a minute."""
-    if off is None or not limits or not limits["games_left_seconds"]:
+def _games_go_on(off: GamesOff | None, now: datetime) -> bool:
+    """Games are off, but the laptop did not see timekpr's counter change: they
+    may still run. By root's own notes, because timekpr's figures are missing
+    just when it does not answer. The minute tick gets two minutes."""
+    if off is None or now < off.start + timedelta(minutes=2):
         return False
-    return datetime.fromisoformat(limits["at"]) >= off.start + timedelta(minutes=1)
+    return off.used is None or off.goal is not None
 
 
 def _only_games(doc: dict, block: dict, off: GamesOff | None, now: datetime) -> bool:

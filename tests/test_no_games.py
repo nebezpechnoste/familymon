@@ -410,20 +410,36 @@ def test_a_charge_waits_for_the_lock(state, counting):  # noqa: F811
     assert counting.spent == 1500
 
 
+@pytest.mark.parametrize("limits", [False, True])
 @pytest.mark.parametrize(
-    ("minutes", "left", "failing"), [(1, 60, True), (0, 60, False), (1, 0, False)]
+    ("minutes", "record", "failing"),
+    [
+        (3, {}, True),  # nobody could look: timekpr does not answer
+        (3, {"used": 60, "counter": 60, "goal": 5400}, True),
+        (3, {"used": 60, "counter": 5400}, False),
+        (1, {}, False),  # the tick is still to come
+    ],
 )
-def test_the_page_says_when_games_go_on(web, state, minutes, left, failing):  # noqa: F811
+def test_the_page_says_when_games_go_on(web, state, minutes, record, failing, limits):  # noqa: F811
     now = datetime.now().replace(microsecond=0)
     start = now - timedelta(minutes=minutes)
     if start.date() != now.date():
         pytest.skip("too close to midnight")
-    daemon = Kpr(_live(ops.desired_settings(now)))
-    daemon.games_left = left
-    _store(state).save([], games_off=GamesOff(start))
-    ops.publish_limits(transport=daemon, now=now)
+    _store(state).save([], games_off=GamesOff(start, **record))
+    if limits:
+        ops.publish_limits(transport=Kpr(_live(ops.desired_settings(now))), now=now)
     assert web.get("/api/state", auth=AUTH).json()["games"]["failing"] is failing
     assert ("Not in force" in web.get("/", auth=AUTH).text) is failing
+
+
+def test_taken_away_is_noted_in_the_same_look(state, counting):  # noqa: F811
+    ops.games_off(transport=counting, now=_mon(15))
+    ops.games_tick(transport=counting, now=_mon(15, 2))
+    assert _store(state).games_off(_mon(15, 2)) == GamesOff(_mon(15, 2), 1200, 5400)
+    counting.adjust_playtime_left = lambda *_: None
+    counting.limit = 7200
+    ops.games_tick(transport=counting, now=_mon(15, 3))
+    assert _store(state).games_off(_mon(15, 3)) == GamesOff(_mon(15, 2), 1200, 5400, 7200)
 
 
 def test_the_button_is_there_on_a_day_without_a_limit(web, state, noon):  # noqa: F811

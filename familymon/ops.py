@@ -1394,11 +1394,16 @@ def games_tick(*, transport=None, now: datetime | None = None) -> int:
             left = max(limit - info.games_spent, 0)
             kept = GamesOff(off.start, used, info.games_spent, goal=limit if left else None)
             if kept != off:
-                # Written down first. `goal` stays until the next look sees the
-                # counter there: timekpr may be slow, or do nothing and not say so.
+                # Written down first. `goal` stays until the counter was seen
+                # there: timekpr may be slow, or do nothing and not say so.
                 store.save(store.periods(), games_off=kept)
             if left:
                 transport.adjust_playtime_left(user, -left)
+                info = transport.get_today(user, now.weekday())
+                if _arrived(kept, info):
+                    used = _games_used(kept, info)
+                    kept = GamesOff(off.start, used, info.games_spent)
+                    store.save(store.periods(), games_off=kept)
             return left
     # The rules limit games no more, so nothing can hold them back: say so.
     games_on(source="no limit on games", transport=transport, now=fixed)
