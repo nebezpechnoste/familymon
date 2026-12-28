@@ -139,7 +139,7 @@ def test_other_changes_keep_it(state, kpr):  # noqa: F811
     ops.routine_start("free", transport=kpr, now=_mon(15, 5))
     ops.routine_stop(transport=kpr, now=_mon(15, 6))
     assert _store(state).games_off(_mon(15, 7)) == GamesOff(_mon(15, 2))
-    full = GamesOff(_mon(15, 2), -60, 30, 5400)
+    full = GamesOff(_mon(15, 2), -60, 30, 5400, _mon(15, 9))
     _store(state).save([], games_off=full)
     assert _store(state).games_off(_mon(15, 7)) == full
     assert ops.routine_show(_mon(15, 7))["games_off_from"].endswith("T15:02:00")
@@ -412,34 +412,53 @@ def test_a_charge_waits_for_the_lock(state, counting):  # noqa: F811
 
 @pytest.mark.parametrize("limits", [False, True])
 @pytest.mark.parametrize(
-    ("minutes", "record", "failing"),
+    ("minutes", "held", "failing"),
     [
-        (3, {}, True),  # nobody could look: timekpr does not answer
-        (3, {"used": 60, "counter": 60, "goal": 5400}, True),
-        (3, {"used": 60, "counter": 5400}, False),
-        (1, {}, False),  # the tick is still to come
+        (1, None, False),  # the tick is still to come
+        (3, None, True),  # nobody could look, or timekpr did nothing
+        (60, 1, False),
+        (60, 10, True),  # held once, but not lately
     ],
 )
-def test_the_page_says_when_games_go_on(web, state, minutes, record, failing, limits):  # noqa: F811
+def test_the_page_says_when_games_go_on(web, state, minutes, held, failing, limits):  # noqa: F811
     now = datetime.now().replace(microsecond=0)
     start = now - timedelta(minutes=minutes)
     if start.date() != now.date():
         pytest.skip("too close to midnight")
-    _store(state).save([], games_off=GamesOff(start, **record))
+    seen = now - timedelta(minutes=held) if held else None
+    _store(state).save([], games_off=GamesOff(start, 60, 5400, held=seen))
     if limits:
         ops.publish_limits(transport=Kpr(_live(ops.desired_settings(now))), now=now)
     assert web.get("/api/state", auth=AUTH).json()["games"]["failing"] is failing
     assert ("Not in force" in web.get("/", auth=AUTH).text) is failing
 
 
-def test_taken_away_is_noted_in_the_same_look(state, counting):  # noqa: F811
+def test_held_is_only_noted_when_no_game_time_is_left(state, counting):  # noqa: F811
+    def tick(minute):
+        with contextlib.suppress(ops.OpsError):
+            ops.games_tick(transport=counting, now=_mon(15, minute))
+        return _store(state).games_off(_mon(15, minute))
+
+    good, ask = counting.adjust_playtime_left, counting.get_today
     ops.games_off(transport=counting, now=_mon(15))
-    ops.games_tick(transport=counting, now=_mon(15, 2))
-    assert _store(state).games_off(_mon(15, 2)) == GamesOff(_mon(15, 2), 1200, 5400)
-    counting.adjust_playtime_left = lambda *_: None
+    counting.adjust_playtime_left = lambda *_: None  # does nothing, does not say so
+    assert tick(2).held is None
+    counting.adjust_playtime_left = good
+    assert tick(3) == GamesOff(_mon(15, 2), 1200, 5400, held=_mon(15, 3))
+    assert tick(4).held == _mon(15, 4)
+    # Raised, and the counter cannot be read: nothing holds the games back.
     counting.limit = 7200
-    ops.games_tick(transport=counting, now=_mon(15, 3))
-    assert _store(state).games_off(_mon(15, 3)) == GamesOff(_mon(15, 2), 1200, 5400, 7200)
+    counting.get_today = lambda *a: replace(ask(*a), games_spent=None)
+    assert tick(5).held == _mon(15, 4)
+    counting.get_today = ask
+    assert tick(6).held == _mon(15, 6)
+    # "Allow games again" that fails leaves them off, and says so.
+    counting.adjust_playtime_left = lambda *_: None
+    with pytest.raises(ops.OpsError, match="games stay off"):
+        ops.games_on(transport=counting, now=_mon(15, 7))
+    off = _store(state).games_off(_mon(15, 7))
+    assert off.goal == 1200 and off.held == _mon(15, 6)
+    assert tick(8).held == _mon(15, 8)
 
 
 def test_the_button_is_there_on_a_day_without_a_limit(web, state, noon):  # noqa: F811

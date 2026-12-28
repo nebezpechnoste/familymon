@@ -87,21 +87,29 @@ class GamesOff:
     counter: int | None = None
     # What the counter was asked to become, until somebody saw it there.
     goal: int | None = None
+    # When it was last seen that no game time was left. Old: games may still run.
+    held: datetime | None = None
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> GamesOff:
         start = datetime.fromisoformat(d["start"])
+        held = datetime.fromisoformat(d["held"]) if d.get("held") else None
         numbers = [d.get(k) for k in ("used", "counter", "goal")]
         if (
             start.tzinfo is not None
+            or (held is not None and held.tzinfo is not None)
             or not all(n is None or type(n) is int for n in numbers)
             or (numbers[0] is None) != (numbers[1] is None)
         ):
             raise ValueError(f"bad entry {d!r}")
-        return cls(start, *numbers)
+        return cls(start, *numbers, held)
 
     def to_dict(self) -> dict[str, Any]:
-        return {**asdict(self), "start": self.start.isoformat(timespec="seconds")}
+        return {
+            **asdict(self),
+            "start": self.start.isoformat(timespec="seconds"),
+            "held": self.held.isoformat(timespec="seconds") if self.held else None,
+        }
 
 
 @dataclass(frozen=True)

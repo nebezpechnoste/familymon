@@ -1357,7 +1357,7 @@ def games_on(
                 info = transport.get_today(user, now.weekday())
                 used = _games_used(off, info)
                 if used != info.games_spent:
-                    asked = GamesOff(off.start, used, info.games_spent, goal=used)
+                    asked = replace(off, used=used, counter=info.games_spent, goal=used)
                     store.save(store.periods(), games_off=asked)
                     # timekpr counts from the limit when the counter is above it.
                     shown = min(info.games_spent, info.games_limit)
@@ -1392,17 +1392,18 @@ def games_tick(*, transport=None, now: datetime | None = None) -> int:
         if info.games_enabled:
             used, limit = _games_used(off, info), info.games_limit
             left = max(limit - info.games_spent, 0)
-            kept = GamesOff(off.start, used, info.games_spent, goal=limit if left else None)
-            if kept != off:
-                # Written down first. `goal` stays until the counter was seen
-                # there: timekpr may be slow, or do nothing and not say so.
-                store.save(store.periods(), games_off=kept)
+            kept = replace(off, used=used, counter=info.games_spent, goal=limit if left else None)
+            if not left:
+                kept = replace(kept, held=now)
+            # Written down first. `goal` stays until the counter was seen there:
+            # timekpr may be slow, or do nothing and not say so.
+            store.save(store.periods(), games_off=kept)
             if left:
                 transport.adjust_playtime_left(user, -left)
                 info = transport.get_today(user, now.weekday())
                 if _arrived(kept, info):
                     used = _games_used(kept, info)
-                    kept = GamesOff(off.start, used, info.games_spent)
+                    kept = replace(kept, used=used, counter=info.games_spent, goal=None, held=now)
                     store.save(store.periods(), games_off=kept)
             return left
     # The rules limit games no more, so nothing can hold them back: say so.

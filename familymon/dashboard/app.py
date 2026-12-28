@@ -426,12 +426,12 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
 
 
 def _games_go_on(off: GamesOff | None, now: datetime) -> bool:
-    """Games are off, but the laptop did not see timekpr's counter change: they
-    may still run. By root's own notes, because timekpr's figures are missing
-    just when it does not answer. The minute tick gets two minutes."""
+    """Games are off, but the minute tick did not lately see that no game time
+    is left, whatever the reason: they may still run. By root's own note, because
+    timekpr's figures are missing just when it does not answer."""
     if off is None or now < off.start + timedelta(minutes=2):
         return False
-    return off.used is None or off.goal is not None
+    return off.held is None or abs(now - off.held) > timedelta(minutes=3)
 
 
 def _only_games(doc: dict, block: dict, off: GamesOff | None, now: datetime) -> bool:
