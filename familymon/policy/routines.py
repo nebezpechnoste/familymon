@@ -43,7 +43,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from familymon.policy.schedule import Schedule, ScheduleBlock
 from familymon.storage.untrusted import read_untrusted
@@ -73,6 +73,35 @@ REQUEST_MAX_BYTES = 1024
 # so a stolen password must not give a whole day; the parent can still give more
 # on the command line.
 EXTRA_GAMES_MAX = 120
+
+
+@dataclass(frozen=True)
+class GamesOff:
+    """No games for the rest of one day, by the parent's word (ops.games_off)."""
+
+    start: datetime  # the notice is over and games end
+    # Seconds of game time really used today; None until the first look at
+    # timekpr's counter (ops.games_tick), which then shows the limit instead.
+    used: int | None = None
+    # The counter when `used` was written down.
+    counter: int | None = None
+    # What the counter was asked to become, until somebody saw it there.
+    goal: int | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> GamesOff:
+        start = datetime.fromisoformat(d["start"])
+        numbers = [d.get(k) for k in ("used", "counter", "goal")]
+        if (
+            start.tzinfo is not None
+            or not all(n is None or type(n) is int for n in numbers)
+            or (numbers[0] is None) != (numbers[1] is None)
+        ):
+            raise ValueError(f"bad entry {d!r}")
+        return cls(start, *numbers)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**asdict(self), "start": self.start.isoformat(timespec="seconds")}
 
 
 @dataclass(frozen=True)
@@ -210,6 +239,18 @@ class RoutineStore:
         minutes = got.get("minutes")
         return minutes if isinstance(minutes, int) else 0
 
+    def games_off(self, now: datetime) -> GamesOff | None:
+        """Games switched off by hand for the day of `now`; the next day ends it."""
+        got = self._raw().get("games_off")
+        if got is None:
+            return None
+        try:
+            off = GamesOff.from_dict(got)
+        except (KeyError, TypeError, ValueError) as e:
+            logger.warning("skipping a bad games_off in %s: %s", self.path, e)
+            return None
+        return off if off.start.date() == now.date() else None
+
     def save(
         self,
         periods: Sequence[Period],
@@ -217,8 +258,10 @@ class RoutineStore:
         last_request: dict[str, Any] | None = None,
         break_pending: bool | None = None,
         extra_games: tuple[date, int] | None = None,
+        games_off: GamesOff | Literal[False] | None = None,
     ) -> None:
-        """Write the periods; what is not given stays as it is in the file."""
+        """Write the periods; what is not given stays as it is in the file.
+        `games_off=False` ends it."""
         from familymon.storage.perms import secure
 
         payload: dict[str, Any] = {"periods": [p.to_dict() for p in periods]}
@@ -231,6 +274,10 @@ class RoutineStore:
             payload["extra_games"] = {"day": extra_games[0].isoformat(), "minutes": extra_games[1]}
         elif isinstance(given := self._raw().get("extra_games"), dict):
             payload["extra_games"] = given
+        if games_off:
+            payload["games_off"] = games_off.to_dict()
+        elif games_off is None and isinstance(off := self._raw().get("games_off"), dict):
+            payload["games_off"] = off
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Temp file + rename: timers and the dashboard read this concurrently.
         tmp = self.path.with_name(f".{self.path.name}.tmp")
@@ -307,7 +354,7 @@ def load_effective_schedule(schedule_path: Path, store: RoutineStore) -> Effecti
 @dataclass(frozen=True)
 class Request:
     id: str
-    action: str  # "start", "stop" or "extra"
+    action: str  # "start", "stop", "extra", "games-off" or "games-on"
     routine: str | None = None
     until: str | None = None  # "HH:MM"
     games: int | None = None  # minutes, with "extra"
@@ -343,7 +390,7 @@ def _read_request(path: Path, now: float) -> Request:
     if not isinstance(raw, dict) or set(raw) - {"action", "routine", "until", "games"}:
         raise ValueError("not a routine request")
     action, routine, until = raw.get("action"), raw.get("routine"), raw.get("until")
-    if action not in ("start", "stop", "extra"):
+    if action not in ("start", "stop", "extra", "games-off", "games-on"):
         raise ValueError("unknown action")
     if action == "start" and routine not in ROUTINES:
         raise ValueError("unknown routine")
@@ -356,6 +403,8 @@ def _read_request(path: Path, now: float) -> Request:
         if (games is None) == (not until):
             raise ValueError("give either minutes of games or a closing time")
         return Request(path.stem, action, None, until or None, games)
+    if action in ("games-off", "games-on"):
+        return Request(path.stem, action)
     if action == "stop":
         # Only the break's own button says what it means to stop.
         routine, until = routine if routine == BREAK else None, None

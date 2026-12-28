@@ -140,16 +140,17 @@ The dashboard is no longer purely read-only. The parent can press "Free time" or
 
 ### The request path
 
-The dashboard stays unprivileged and applies nothing. `POST /routine` and `POST /extra` each write a small file into `requests/`, the one directory the unit may write (`ReadWritePaths`). `familymon-routine.path` starts `familymonctl routine apply-requests` as root. No socket, no sudo (`NoNewPrivileges=yes`), no D-Bus method.
+The dashboard stays unprivileged and applies nothing. `POST /routine`, `POST /extra` and `POST /games` each write a small file into `requests/`, the one directory the unit may write (`ReadWritePaths`). `familymon-routine.path` starts `familymonctl routine apply-requests` as root. No socket, no sudo (`NoNewPrivileges=yes`), no D-Bus method.
 
 ### Validation by root
 
 Root (`policy/routines.py`) treats the directory as hostile input:
 
 - It opens each file without following symlinks, and accepts only a regular file of at most 1024 bytes and at most 60 seconds old.
-- It accepts only the fields `action`, `routine`, `until` and `games`. The action is one of three:
+- It accepts only the fields `action`, `routine`, `until` and `games`. The action is one of these:
   - `start` or `stop`, with one of `school`, `free`, `bedtime`, `break`, and a time;
-  - `extra`, with exactly one of `games` (a whole number of minutes) or `until` (a closing time for today).
+  - `extra`, with exactly one of `games` (a whole number of minutes) or `until` (a closing time for today);
+  - `games-off` or `games-on`, with nothing else.
 - It removes every file it looked at, valid or not, renaming it out of the way first.
 - A request the dashboard has already taken back after waiting too long is not applied: whoever removes the file decides.
 
@@ -158,7 +159,9 @@ For `extra`, root also holds the limits itself (`familymon/ops.py`):
 - `games`: 1 to 120 minutes, and 120 a day in all, counted in `routines.json`. It needs a game budget in the policy.
 - `until`: sets today's closing time, never earlier than the rules, at most midnight. Refused while a bedtime or a break is on, or when the time is a moment away. The one grant it keeps is replaced by the next press.
 
-A compromised dashboard can therefore switch routines, which includes `free`, and give extra time within these limits. It can do nothing else to policy or hours.
+`games-on` gives back only what `games-off` took on the same day.
+
+A compromised dashboard can therefore switch routines, which includes `free`, switch games off and on again, and give extra time within these limits. It can do nothing else to policy or hours.
 
 ### What the password opens
 
@@ -177,7 +180,7 @@ The dashboard shows game time left, total time left and the closing time. timekp
 ### Who may press
 
 - **The dashboard password** (HTTP Basic).
-- **A port below 1024.** On any other the page is view-only and `POST /routine` and `POST /extra` get 403, because any account could listen there while the service restarts and collect the password with a look-alike page. The unit has `CAP_NET_BIND_SERVICE` for this and no other capability. Setup: [port 443](../dashboard/setup.md#recommended-setup-home-network-port-443-https).
+- **A port below 1024.** On any other the page is view-only and `POST /routine`, `POST /extra` and `POST /games` get 403, because any account could listen there while the service restarts and collect the password with a look-alike page. The unit has `CAP_NET_BIND_SERVICE` for this and no other capability. Setup: [port 443](../dashboard/setup.md#recommended-setup-home-network-port-443-https).
 - **Not from this machine.** Two layers, below.
 - **A throttle.** Ten wrong passwords from one address within 15 minutes block that address. All the laptop's own addresses share one count, so guessing there does not lock the parent's phone out. It does lock out an SSH tunnel, which arrives from one of them. The count is in memory.
 - **No proxy headers.** uvicorn runs with `proxy_headers=False`. By default it trusts `X-Forwarded-For` from 127.0.0.1, which would let the child choose the client address that the "not from this machine" rule and the throttle go by.
@@ -197,7 +200,7 @@ Without the drop-in the app's check can be beaten by a child who has the passwor
 
 **Password in clear.** Without `FAMILYMON_DASH_TLS=on` the password crosses the LAN in clear. Anyone who can watch the network can read it. With it, the first visit rests on [comparing the fingerprint](../dashboard/certificate.md#check-that-it-is-the-right-certificate): a self-signed certificate that is accepted unseen could be somebody else's. The app rests on [comparing the phone code](../dashboard/certificate.md#phones-and-tablets) once, and then talks only to that key. The private key is readable by root and the `familymon` group only. A renewal keeps it, so a key that somebody copied stays good until `dashboard-cert --new-key`.
 
-**A stolen password on another device.** The child with a phone, a second computer or anything off the laptop that relays the request passes the own-address check. So does a virtual network device on the laptop with a second address behind it, which NetworkManager lets a desktop user create. Naming the real interfaces instead (`RestrictNetworkInterfaces=enp1s0 wlan0`) closes that, at the price of a restart when one of them changes. Signs: `routine_start`, `grant_playtime` or `grant_hours` events with `source: dashboard` that the parent did not cause; on the dashboard, the "Switched on by hand" line, "extra given" behind the game time and "(extra time)" behind the closing time. [Change the password](../dashboard/setup.md#change-the-password).
+**A stolen password on another device.** The child with a phone, a second computer or anything off the laptop that relays the request passes the own-address check. So does a virtual network device on the laptop with a second address behind it, which NetworkManager lets a desktop user create. Naming the real interfaces instead (`RestrictNetworkInterfaces=enp1s0 wlan0`) closes that, at the price of a restart when one of them changes. Signs: `routine_start`, `games_on`, `grant_playtime` or `grant_hours` events with `source: dashboard` that the parent did not cause; on the dashboard, the "Switched on by hand" line, "extra given" behind the game time and "(extra time)" behind the closing time. [Change the password](../dashboard/setup.md#change-the-password).
 
 **A fake dashboard, on view-only installs.** A port from 1024 up, the default 8765 included, can be bound by the child. While the dashboard is down they can serve a page that looks like it and collect the password the parent types. With the dashboard bound to `0.0.0.0`, which is IPv4 only, the child can also listen on `[::]`, the IPv6 side of the same port, while the real one runs, and a parent who opens the laptop by name may reach the fake. Nothing detects either. On a port below 1024 neither is possible, so set `FAMILYMON_DASH_PORT=443`. On a high port, use the laptop's IPv4 address and treat an unexpected password prompt as suspect.
 
@@ -210,5 +213,5 @@ Without the drop-in the app's check can be beaten by a child who has the passwor
 - New periodic work belongs in a **system** unit running as root. Never add a user unit or anything that stays running in the child's session.
 - New state goes in `state_dir()`, secured with `storage/perms.secure()`. Mark it `shared=True` only if the dashboard must read it.
 - Anything read from the child's home or session is untrusted input: parse defensively, never follow symlinks as root, and prefer remembering facts over re-deriving them from files the child can delete.
-- Never add a way for the monitored account to reach root-privileged control: no listener (socket, HTTP) for operator tools, and nobody but the parent's accounts in `familymon-admin`. The MCP server is stdio over SSH for that reason. There is exactly one exception: the dashboard's two button routes. `POST /routine` can request only `start` or `stop` of `school`, `free`, `bedtime` or `break` with an end time. `POST /extra` can request only, for today, 1 to 120 minutes of games (120 a day in all) or a closing time that is not earlier than the rules. Both go through a file that root validates, and both refuse the laptop's own addresses. Do not widen it (no new action, field or route that writes) without the parent's decision and a new entry in the decision log.
+- Never add a way for the monitored account to reach root-privileged control: no listener (socket, HTTP) for operator tools, and nobody but the parent's accounts in `familymon-admin`. The MCP server is stdio over SSH for that reason. There is exactly one exception: the dashboard's three button routes. `POST /routine` can request only `start` or `stop` of `school`, `free`, `bedtime` or `break` with an end time. `POST /extra` can request only, for today, 1 to 120 minutes of games (120 a day in all) or a closing time that is not earlier than the rules. `POST /games` can request only no games for the rest of today, or the end of that. All go through a file that root validates, and all refuse the laptop's own addresses. Do not widen it (no new action, field or route that writes) without the parent's decision and a new entry in the decision log.
 - If a tick can fail because of the child, record an event. Silence must never look like "nothing happened".

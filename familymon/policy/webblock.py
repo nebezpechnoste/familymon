@@ -39,7 +39,7 @@ import re
 import signal
 import time
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
@@ -122,6 +122,7 @@ MORNING_SUBJECT = "Morning quiet time"
 # The same on a school-break day, where the rule may run into the afternoon,
 # and for school time switched on by hand.
 BREAK_DAY_SUBJECT = "School time"
+NO_GAMES_SUBJECT = "No games today"
 
 PRIVATE_MODES: tuple[str, ...] = ("lessons", "always", "off")
 
@@ -323,6 +324,7 @@ def chrome_policy_document(
     block: ScheduleBlock | None = None,
     private_windows: bool = False,
     upcoming: bool = False,
+    reason: str = "",
 ) -> dict:
     """The JSON Chrome loads. Without `blocked` only the base policy remains —
     dropping the key is how a policy is unset.
@@ -333,6 +335,8 @@ def chrome_policy_document(
     URLBlocklist alone only stops *new* navigations. `upcoming` means the
     block is up ahead of the lesson (`lead_minutes`); the extension's page
     then says when the lesson starts instead of calling it in progress.
+    `reason` is "games" when nothing but the game sites are blocked, because
+    the parent switched games off for the day; that is no lesson block.
     """
     doc = dict(BASE_POLICY)
     if private_windows:
@@ -352,6 +356,7 @@ def chrome_policy_document(
                     "subject": block.subject if block is not None else "",
                     "until": f"{block.end:%H:%M}" if block is not None else "",
                     "starts": f"{block.start:%H:%M}" if upcoming and block is not None else "",
+                    **({"reason": reason} if reason else {}),
                 }
             }
         }
@@ -377,6 +382,8 @@ class WebBlockPlan:
     # The manual routine that decided this plan: `school` holds the block
     # (`block` is synthetic unless a lesson is on), `free` keeps it down.
     manual: Period | None = None
+    # Games are off for the day: game sites are in `blocked`, lesson or not.
+    no_games: bool = False
 
 
 def lessons_today(schedule: Schedule, now: datetime) -> list[ScheduleBlock]:
@@ -467,6 +474,8 @@ def plan_web_block(
     *,
     extension: ExtensionRef | None = None,
     routine: Period | None = None,
+    no_games: bool = False,
+    no_private: bool = False,
 ) -> WebBlockPlan:
     if not cfg.enabled:
         return WebBlockPlan(block=None, document=None)
@@ -493,17 +502,33 @@ def plan_web_block(
         if (morning or forced) and schedule is not None and is_break_day(schedule, now)
         else ()
     )
+    if no_games:
+        # Without a lesson nothing but them.
+        cfg = replace(
+            cfg,
+            categories=tuple(dict.fromkeys((*(cfg.categories if block else ()), "games"))),
+            extra_domains=cfg.extra_domains if block else (),
+        )
     blocked, allowed = build_blocklist(cfg, table, break_allow)
     private = cfg.block_private == "always" or (
-        cfg.block_private == "lessons" and block is not None
+        # `no_private`: games are off or about to be. The extension that closes
+        # open tabs does not run in private windows.
+        cfg.block_private == "lessons" and (block is not None or no_games or no_private)
     )
     if block is None:
         return WebBlockPlan(
             block=None,
-            document=chrome_policy_document((), (), extension=extension, private_windows=private),
+            document=chrome_policy_document(
+                blocked if no_games else (),
+                allowed if no_games else (),
+                extension=extension,
+                private_windows=private,
+                reason="games" if no_games else "",
+            ),
             blocked=blocked,
             extension=extension,
             manual=manual,
+            no_games=no_games,
         )
     return WebBlockPlan(
         block=block,
@@ -521,6 +546,7 @@ def plan_web_block(
         ),
         blocked=blocked,
         extension=extension,
+        no_games=no_games,
     )
 
 
@@ -572,6 +598,8 @@ def _until(period: Period) -> str:
 def describe(plan: WebBlockPlan) -> str:
     if plan.document is None:
         return "web_block disabled — Chrome policy file removed if present"
+    if plan.block is None and plan.no_games:
+        return f"no games today, by hand — {len(plan.blocked)} game site(s) blocked in Chrome"
     if plan.block is None and plan.manual is not None:
         return (
             f"free time switched on by hand until {_until(plan.manual)} \u2014 "

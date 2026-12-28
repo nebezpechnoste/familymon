@@ -6,6 +6,7 @@
     "allowed": { "type": "array", "items": { "type": "string" } },
     "subject": { "type": "string" },
     "until": { "type": "string" },
-    "starts": { "type": "string" }
+    "starts": { "type": "string" },
+    "reason": { "type": "string" }
   }
 }

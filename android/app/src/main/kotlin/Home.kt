@@ -60,7 +60,13 @@ private val GAME_MINUTES = listOf(15, 30, 60)
 private val TIGHT = PaddingValues(11.dp, 8.dp)
 
 @Composable
-fun App(model: AppModel, cards: List<Card>?, network: Network, onAllow: () -> Unit) {
+fun App(
+    model: AppModel,
+    updates: UpdateModel,
+    cards: List<Card>?,
+    network: Network,
+    onAllow: () -> Unit,
+) {
     when (val at = model.screen) {
         is Screen.Home -> Home(
             cards = cards,
@@ -76,6 +82,9 @@ fun App(model: AppModel, cards: List<Card>?, network: Network, onAllow: () -> Un
             onChange = model::edit,
             onPairAgain = model::pairAgain,
             onLostSeen = model::forgetNoticeOfLoss,
+            update = updates.state,
+            onUpdate = updates::install,
+            onCheck = { updates.check(asked = true) },
         )
         is Screen.Timeline -> Timeline(
             at = at,
@@ -112,6 +121,9 @@ fun Home(
     onChange: (String) -> Unit = {},
     onPairAgain: (String) -> Unit = {},
     onLostSeen: () -> Unit = {},
+    update: UpdateState = UpdateState(),
+    onUpdate: () -> Unit = {},
+    onCheck: () -> Unit = {},
 ) {
     // "<laptop id> <question>", as text so that a turned phone keeps the question open.
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
@@ -140,6 +152,7 @@ fun Home(
                         TextButton(onLostSeen) { Text(stringResource(R.string.close)) }
                     }
                 }
+                if (update.release != null) item { UpdateBox(update, onUpdate, Modifier.wide()) }
                 if (network != Network.ALLOWED && !cards.isNullOrEmpty()) item {
                     NetworkRequest(network, onAllow, Modifier.wide())
                 }
@@ -170,6 +183,7 @@ fun Home(
                         onPairAgain = { onPairAgain(card.laptop.id) },
                     )
                 }
+                item { Version(update, onCheck, Modifier.wide()) }
             }
         }
     }
@@ -207,6 +221,47 @@ fun NetworkRequest(network: Network, onAllow: () -> Unit, modifier: Modifier = M
                 Text(stringResource(if (denied) R.string.network_settings else R.string.network_allow))
             }
         }
+    }
+}
+
+@Composable
+private fun UpdateBox(update: UpdateState, onUpdate: () -> Unit, modifier: Modifier) = Surface(
+    modifier,
+    RoundedCornerShape(12.dp),
+    MaterialTheme.colorScheme.primaryContainer,
+    MaterialTheme.colorScheme.onPrimaryContainer,
+) {
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(R.string.update_title, update.release?.versionName.orEmpty()),
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(stringResource(R.string.update_text))
+        if (update.note == UpdateNote.FAILED) Text(stringResource(R.string.update_failed))
+        if (update.progress == null) {
+            Button(onUpdate) { Text(stringResource(R.string.update_install)) }
+        } else {
+            LinearProgressIndicator({ update.progress }, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun Version(update: UpdateState, onCheck: () -> Unit, modifier: Modifier) = FlowRow(
+    modifier,
+    Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    itemVerticalAlignment = Alignment.CenterVertically,
+) {
+    Quiet(
+        when (update.note) {
+            UpdateNote.NEWEST -> stringResource(R.string.version_newest, update.version)
+            UpdateNote.NO_ANSWER -> stringResource(R.string.version_no_answer, update.version)
+            else -> stringResource(R.string.version, update.version)
+        }
+    )
+    if (update.enabled && update.release == null) {
+        TextButton(onCheck, enabled = !update.checking) { Text(stringResource(R.string.check)) }
     }
 }
 
@@ -365,6 +420,15 @@ private fun Now(state: State) = Column(verticalArrangement = Arrangement.spacedB
             else -> stringResource(R.string.block_up)
         }
     )
+    if (state.games?.off == true) {
+        val from = clock(state.games.from.orEmpty())
+        Text(
+            if (from.isEmpty()) stringResource(R.string.no_games)
+            else stringResource(R.string.no_games_from, from),
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (state.games.failing) Text(stringResource(R.string.no_games_failing))
+    }
     state.schoolBreak?.let { Text(stringResource(R.string.school_break, it)) }
     Recording(state)
 }
@@ -540,7 +604,19 @@ private fun Buttons(
             }
         }
         // With no budget there is nothing to add to. Not known is not the same as none.
-        if (state.limits == null || state.limits.gamesLimitSeconds != null) {
+        val budget = state.limits == null || state.limits.gamesLimitSeconds != null
+        // A day without a limit has a budget too, only no end to it.
+        val limited = budget || state.limits?.gamesLimited == true
+        if (state.games?.off == true) {
+            OutlinedButton({ onPress(Press.GamesToday(on = true)) }, enabled = can) {
+                Text(stringResource(R.string.games_again))
+            }
+        } else if (limited && state.games != null) {
+            OutlinedButton({ onAsk(NO_GAMES) }, enabled = can) {
+                Text(stringResource(R.string.no_games))
+            }
+        }
+        if (budget && state.games?.off != true) {
             Quiet(stringResource(R.string.extra_games))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -582,6 +658,8 @@ private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
     val text = when (notice) {
         is Notice.Done -> when (val p = notice.press) {
             is Press.Games -> stringResource(R.string.done_games, p.minutes)
+            is Press.GamesToday ->
+                stringResource(if (p.on) R.string.done_games_on else R.string.done_games_off)
             is Press.OpenUntil -> stringResource(
                 R.string.done_open,
                 if (p.until.hhmm() == "00:00") stringResource(R.string.midnight) else p.until.hhmm(),

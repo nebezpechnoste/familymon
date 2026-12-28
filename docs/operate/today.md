@@ -12,6 +12,7 @@ One-off changes that end by themselves, at the latest at midnight. The timetable
 | The laptop locked for tonight | **Bedtime**: [more](#an-earlier-bedtime-tonight) |
 | The laptop to stay open longer | **open until**, then **Keep open**: [more](#one-more-hour-tonight) |
 | More minutes for games | **+15**, **+30** or **+60 min games**: [more](#more-game-time-today) |
+| No games for the rest of the day, and everything else as usual | **No games today**: [more](#no-games-today) |
 | To end a routine | **Back to schedule**, or **End the break** |
 
 **On your phone:** the [Android app](../../android/README.md) has the same buttons on each laptop's card. Where this page says "on the dashboard", you can use it too. It differs in this:
@@ -20,6 +21,7 @@ One-off changes that end by themselves, at the latest at midnight. The timetable
 |---|---|
 | Fill in "until", then press the button | Press the button, choose **Until a time**, then **Start** |
 | **+15**, **+30**, **+60 min games** | **+15 min**, **+30 min**, **+60 min** under "More game time today", then **Give** |
+| **No games today**, then OK | **No games today**, then **No games** |
 | "open until", then **Keep open** | **Laptop open until…**, then **Set** |
 
 **Without a button**, through your agent or with a command:
@@ -151,7 +153,31 @@ Write the time as `20m`, `1h` or `1h30m`. It counts for games on the laptop and 
 
 **Check:** look at the [game time left](../dashboard/README.md#game-time-left). On the command line the answer is `kid: +1200s game time today` (seconds).
 
-**Undo:** not possible. Game minutes can be added, not taken back, and `enforce revoke` does not touch them.
+**Undo:** not possible. Game minutes can be added, not taken back, and `enforce revoke` does not touch them. You can only [stop games for the day](#no-games-today).
+
+## No games today
+
+**On the dashboard:** press **No games today** and confirm.
+
+**Ask your agent:** "No more games today."
+
+**Command line:**
+
+```bash
+sudo familymonctl enforce games-off
+```
+
+- The kid is told at once. Two to three minutes later a running game closes, and none can be started. Work in it that was not saved is lost.
+- Game sites are blocked in Chrome, and open tabs on them change to a "blocked" page: the sites under `games` in the [domain list](../reference/config.md), except those you allow. Your own `extra_domains` are not among them. This needs web blocking to be on (`web_block.enabled`).
+- Private windows (Incognito, guest) cannot be opened in Chrome from the moment you press, because open tabs cannot be closed in them. With `block_private: off` in your rules they stay allowed. A Chrome that was started without its extensions is closed.
+- Nothing else changes: chat, video, other browsers and the bedtime stay as they are. It works together with every routine; free time does not bring games back.
+- Only games that familymon knows are stopped: [the games in the budget](configure-from-intent.md#game-time-budgets) and the listed sites. A game in another browser, on a site that is not on the list, or in a private window that was open before, stays open. The timeline shows it.
+- More game time is refused while it is on.
+- It ends at midnight by itself. The next day starts with its normal game time.
+
+**Check:** the box at the top of the dashboard says "No games today". As a command: `sudo familymonctl routine show --json` has `games_off_from`.
+
+**Undo:** press **Allow games again**, or run `sudo familymonctl enforce games-on`. The game time that was left comes back, extra minutes included. If you changed today's limit meanwhile, that counts too. In the last minute before midnight it is refused; the new day allows games anyway.
 
 ## More total time today
 
@@ -178,17 +204,18 @@ Familymon has no one-day version of these. What you can do instead:
 | You want | Instead |
 |---|---|
 | Less **total** time today | Switch [bedtime](#school-time-free-time-or-bedtime-now) on when it is enough. |
-| Less game time today | Lower today's weekday under `games.daily_limits`, and put it back tomorrow. In a school break, if you set `games.break_daily_limits`, lower that instead: it replaces the daily one. |
+| Less game time today, but some | Press [**No games today**](#no-games-today) when it is enough. Or lower today's weekday under `games.daily_limits`, and put it back tomorrow. In a school break, if you set `games.break_daily_limits`, lower that instead: it replaces the daily one. |
 | An evening past midnight | Extra hours end at midnight at the latest. After midnight, give new ones, for example `--until 00:30`. The laptop locks in between. |
 | Something for tomorrow or another day | Extra time and the routines work only today. For a day without lessons, enter it as a [one-day break](configure-from-intent.md#school-holidays-and-breaks). |
 | One blocked site open for today | Free time opens all of them. To open a single one, [allow the site](configure-from-intent.md#block-or-allow-a-site) and take it off the list later. |
 
 ## If an agent does this for you
 
-The tools are `grant`, `grant_revoke`, `grants_list`, `routine_start`, `routine_stop` and `routine_show` ([MCP reference](../reference/mcp.md)). For the agent:
+The tools are `grant`, `grant_revoke`, `grants_list`, `games_switch`, `routine_start`, `routine_stop` and `routine_show` ([MCP reference](../reference/mcp.md)). For the agent:
 
 - Act on the parent's word only. If the kid asks, relay it.
 - "Let them off today" can mean lessons, games or bedtime. Ask which.
 - Never edit the policy or the timetable for something a grant or a routine can do, and never use raw `timekpra`: the hourly check reverts it.
 - Extra time may come from the buttons too. `grants_list` shows their hours (note `dashboard button`); their game minutes show only as `grant_playtime` events with `source` `dashboard`. `grant_revoke` takes the button's hours back with the others.
 - A routine started with the buttons is the parent's decision. Look at `routine_show` before you call a block, or a missing one, a bug, and do not undo it without their word. The `source` of the `routine_start` and `routine_stop` events says from where it was switched (`dashboard`, `cli` or `mcp`), not by whom: all parents share one dashboard login.
+- The same holds for "no games today": `routine_show` says so in `games_off_from`, and the game time left is then 0 on purpose.

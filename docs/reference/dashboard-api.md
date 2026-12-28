@@ -33,11 +33,13 @@ What holds now, and today's totals. Contains no app names and no window titles.
     "at": "2027-01-11T16:20:01",
     "games_left_seconds": 1500,
     "games_limit_seconds": 5400,
+    "games_limited": true,
     "time_left_seconds": null,
     "open_now": true,
     "open_until": "21:00"
   },
   "extra": {"games_minutes_given": 30, "games_minutes_max": 120, "open_until": null},
+  "games": {"off": false, "from": null, "failing": false},
   "control": {"enabled": true, "why_not": null, "break_minutes": 30},
   "last_request": {"id": "9f1c…", "action": "extra", "ok": true, "error": null, "at": "2027-01-11T16:20:04"},
   "heartbeat": {"status": "ok", "session": "active", "age_seconds": 12.0, "last_capture_at": "2027-01-11T16:19:53", "checked_at": "2027-01-11T16:20:00"},
@@ -52,10 +54,11 @@ What holds now, and today's totals. Contains no app names and no window titles.
 |---|---|
 | `routine` | The routine switched on by hand, or `null` when the schedule applies. `active` is `school`, `free`, `bedtime` or `break`. `pending`: a bedtime or a break whose notice is still running; the laptop locks at `start`. `then`: what goes on after a break, or `null` |
 | `block` | The lesson block as Chrome has it. It follows a press by a few seconds. `until` is a time today as `HH:MM`, `23:59` for the rest of the day. `subject` and `until` can be `null` while it is up |
-| `limits` | What timekpr-next said at `at`, once a minute. The whole object is `null` when that is unknown or older than three minutes. Single values are `null` when there is no such limit: `games_left_seconds` and `games_limit_seconds` without a game budget, `time_left_seconds` without a daily limit. `open_until` is when the laptop closes, `"24:00"` for midnight, and `null` when it is closed now (`open_now` is false) |
+| `limits` | What timekpr-next said at `at`, once a minute. The whole object is `null` when that is unknown or older than three minutes. Single values are `null` when there is no such limit: `games_left_seconds` and `games_limit_seconds` without a game budget, `time_left_seconds` without a daily limit. `games_limited` says whether there is a game budget at all, also on a day without a limit. `open_until` is when the laptop closes, `"24:00"` for midnight, and `null` when it is closed now (`open_now` is false) |
 | `extra` | `games_minutes_given` counts the game minutes given today with the buttons; `games_minutes_max` is the most they give in a day. `open_until` is the end of today's extra hours, from a button, the command line or an agent; `null` when they do not go past the normal closing time, or when `limits` is `null` |
+| `games` | `off`: the parent switched games off for the rest of the day; `from` is when they close, up to two minutes ahead. `failing`: they should have closed, but the laptop could not take the game time away yet. `games_left_seconds` is then 0 and `block` says nothing about it, because it is no lesson block. Missing on a laptop whose familymon cannot do it: show no button |
 | `control` | Whether this client may press buttons, and if not, a sentence that says why |
-| `last_request` | How the last press went, or `null`. `id` is that of the press, as its answer gave it. `action` is `start`, `stop` or `extra`, or `null` for a request that could not be read |
+| `last_request` | How the last press went, or `null`. `id` is that of the press, as its answer gave it. `action` is `start`, `stop`, `extra`, `games-off` or `games-on`, or `null` for a request that could not be read |
 | `heartbeat.status` | `ok`, `stale`, `dead`, `never`, `idle` (nobody logged in) or `watcher_down`; see [Is it recording?](../dashboard/README.md#is-it-recording). `session`, `age_seconds` and `last_capture_at` can be `null` |
 | `seconds_per_category`, `conflicts`, `capture_problems`, `school_break` | Today, as on the page |
 
@@ -65,7 +68,7 @@ What holds now, and today's totals. Contains no app names and no window titles.
 
 Titles come from the child's screen. Show them as plain text, never as a link or as markup.
 
-## POST /routine and POST /extra
+## POST /routine, POST /extra and POST /games
 
 The buttons. The body is a form (`application/x-www-form-urlencoded`).
 
@@ -75,8 +78,9 @@ The buttons. The body is a form (`application/x-www-form-urlencoded`).
 | | `until` | optional, `HH:MM` later today. Without it: the rest of the day, for a break 30 minutes. `00:00` is refused |
 | `/extra` | `games` | minutes of games to add, 1 to 120. **Cannot be taken back** |
 | | `until` | the new closing time for today, `HH:MM`, `00:00` for midnight (not `24:00`, which is how the answers write it) |
+| `/games` | `games` | `off`: no games for the rest of today. `on`: allow them again, with the game time that was left |
 
-`/extra` takes one of the two fields. What is refused, such as a closing time earlier than the rules or more than the day's game minutes: [extra time](../operate/today.md#one-more-hour-tonight) and [game time](../operate/today.md#more-game-time-today).
+`/extra` takes one of the two fields. What is refused, such as a closing time earlier than the rules or more than the day's game minutes: [extra time](../operate/today.md#one-more-hour-tonight) and [game time](../operate/today.md#more-game-time-today). Game minutes are refused while games are off.
 
 - Send `Origin: https://<host>`, with exactly the value of `Host`: without `:443`, with any other port. Without it, or with `http://` on an HTTPS dashboard, the answer is 403.
 - With `Accept: application/json` the answer is `{"id": "9f1c…", "outcome": "ok", "error": null}`. Other clients get the redirect that the page uses.
@@ -90,6 +94,6 @@ The buttons. The body is a form (`application/x-www-form-urlencoded`).
 | `timeout` | The laptop did not pick it up, and it will not happen |
 | `pending` | Picked up, not finished. The result comes in `last_request`: only when its `id` is the one of this answer. Until then it is about an earlier press |
 
-A time that is no time is `refused` too. Other answers: 400 for an unknown routine, for `games` out of range and for none or both of the fields of `/extra`, 403 when this client may not press (the laptop itself, a port from 1024 up, a missing `Origin`), 503 when the install takes no requests. The reason is in `detail`.
+A time that is no time is `refused` too. Other answers: 400 for an unknown routine, for `games` out of range or, at `/games`, neither `off` nor `on`, and for none or both of the fields of `/extra`, 403 when this client may not press (the laptop itself, a port from 1024 up, a missing `Origin`), 503 when the install takes no requests. The reason is in `detail`.
 
 What the buttons can do, and who may press them: [tamper resistance](../develop/tamper-resistance.md#who-may-press).

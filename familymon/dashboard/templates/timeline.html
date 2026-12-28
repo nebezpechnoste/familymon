@@ -48,6 +48,7 @@
   .routine form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
   .routine .extra { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center;
                     margin-top: 0.6rem; }
+  .routine .games { margin-top: 0.6rem; }
   .routine .extra span { color: var(--muted); font-size: 0.85rem; }
   .routine button { font: inherit; padding: 0.45rem 0.9rem; border-radius: 6px;
                     border: 1px solid #ccc; background: #f4f4f4; cursor: pointer; }
@@ -152,9 +153,10 @@
     {% endif %}
     {% if routine.block.up %}School block is up{% if routine.block.subject %}: {{ routine.block.subject }}{% endif %}{% if routine.block.until %} (until {{ routine.block.until }}){% endif %}.
     {% else %}No school block right now.{% endif %}
+    {% if routine.games_off_from %}<div><strong>No games today</strong>, from {{ routine.games_off_from }}, switched off by hand.{% if routine.games_failing %} <strong>Not in force: {{ routine.limits.games_left_seconds|fmt_duration }} of game time are still open.</strong> The laptop tries again every minute.{% endif %}</div>{% endif %}
     {% if routine.limits %}
     <div>
-      {% if routine.limits.games_limit_seconds is not none %}Games: {{ routine.limits.games_left_seconds|fmt_duration }} left of {{ routine.limits.games_limit_seconds|fmt_duration }}{% if routine.extra.games_minutes_given %}, plus {{ routine.extra.games_minutes_given }}m extra given{% endif %}.{% endif %}
+      {% if routine.games_off_from %}{% elif routine.limits.games_limit_seconds is not none %}Games: {{ routine.limits.games_left_seconds|fmt_duration }} left of {{ routine.limits.games_limit_seconds|fmt_duration }}{% if routine.extra.games_minutes_given %}, plus {{ routine.extra.games_minutes_given }}m extra given{% endif %}.{% endif %}
       {% if routine.limits.time_left_seconds is not none %}Total time: {{ routine.limits.time_left_seconds|fmt_duration }} left.{% endif %}
       {% if routine.limits.open_now %}Open until {{ routine.limits.open_until }}{% if routine.extra.open_until == routine.limits.open_until %} (extra time){% endif %}.{% else %}The laptop is closed now.{% endif %}
     </div>
@@ -175,6 +177,17 @@
     {% endif %}
     <label>until <input type="time" name="until" onkeydown="if (event.key === 'Enter') event.preventDefault()"> (empty: rest of the day, a break {{ routine.break_minutes }} minutes)</label>
   </form>
+  {% if routine.games_off_from or routine.games_limited %}
+  <form class="games" method="post" action="/games">
+    {% if routine.games_off_from %}
+    <button name="games" value="off" class="on" disabled>No games today</button>
+    <button name="games" value="on">Allow games again</button>
+    {% else %}
+    <button name="games" value="off"
+            onclick="return confirm('No more games today? Running games close in two to three minutes.')">No games today</button>
+    {% endif %}
+  </form>
+  {% endif %}
   <div class="extra">
     <span>Extra time today:</span>
     {% if routine.games_choices %}

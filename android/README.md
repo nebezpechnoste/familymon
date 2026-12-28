@@ -2,10 +2,10 @@
 
 See what your children's laptops are doing, and press the dashboard's buttons, from your phone. One app for any number of laptops: each gets a card.
 
-The app talks straight to the [dashboard](../docs/dashboard/README.md) of each laptop over your home network. There is no server in between, no account, no Google services and no analytics. What it can do is what the [dashboard API](../docs/reference/dashboard-api.md) offers, nothing more.
+The app talks straight to the [dashboard](../docs/dashboard/README.md) of each laptop over your home network. There is no server in between, no account, no Google services and no analytics. Only for its own updates it looks at GitHub. What it can do is what the [dashboard API](../docs/reference/dashboard-api.md) offers, nothing more.
 
 - **A card per laptop:** what holds now, whether it is recording, game time left, closing time, today by category, distractions during lessons. Read every 10 seconds while the app is open, never in the background.
-- **Buttons:** school time, free time, break, bedtime, back to schedule; more game time and a later closing time for today. Every question names the laptop.
+- **Buttons:** school time, free time, break, bedtime, back to schedule; more game time, no games, and a later closing time for today. Every question names the laptop.
 - **Timeline:** any day, as on the dashboard.
 - **A laptop that does not answer** says so, and its last known state is greyed. It is never shown as fine.
 
@@ -63,6 +63,7 @@ Set them as Gradle properties in `~/.gradle/gradle.properties`, or as environmen
 | `familymon.keyAlias` | `FAMILYMON_KEYALIAS` | `familymon` |
 | `familymon.keyPassword` | `FAMILYMON_KEYPASSWORD` | the keystore password |
 | `familymon.versionCode`, `familymon.versionName` | `FAMILYMON_VERSIONCODE`, `FAMILYMON_VERSIONNAME` | `1`, `0.1` |
+| `familymon.updateUrl` | `FAMILYMON_UPDATEURL` | none: the app looks for no updates |
 | `familymon.applicationId` | `FAMILYMON_APPLICATIONID` | `io.github.nebezpechnoste.familymon` |
 
 ## Pair a laptop
@@ -78,7 +79,29 @@ When the laptop's address or the password changes, press **Change** on its card;
 
 ## Update the app
 
-Build it with the same signing key and a higher `versionCode`, and install it over the old one with `install -r`. The paired laptops stay:
+The app updates itself, without a cable. When you open it, it looks for a newer version, at most every six hours; **Check for updates** at the foot of the list looks at once. When there is one, a box at the top says so:
+
+1. Press **Update**.
+2. The first time, Android says that familymon may not install apps yet. Press **Settings**, allow it, go back, and press **Update** again.
+3. If you left the app and nothing seems to happen, press **Update** again.
+4. The app may close for a moment. The paired laptops stay.
+
+Nothing is installed before you press **Update**. The app gets the file from this project's [releases](https://github.com/nebezpechnoste/familymon/releases) on GitHub, so for this the phone needs the internet. Android refuses a file that is signed with another key or is older than the installed app.
+
+An app installed before this existed has no such box: install the `familymon-N.apk` of the latest [release](https://github.com/nebezpechnoste/familymon/releases) by cable once more, with `adb -s SERIAL install -r --user 0 familymon-N.apk`. An APK that you build yourself without `familymon.updateUrl` looks for no updates. An update of familymon on the laptop needs no new app, unless the app says that it is too old.
+
+### Publish an update
+
+For the maintainer, from a clean and pushed `main`, with the [signing key](#build-settings) in the environment and `gh` logged in:
+
+```sh
+scripts/release-app.sh build      # tests, then dist/app/familymon-N.apk and familymon.json
+scripts/release-app.sh publish    # the GitHub release app-N
+```
+
+The version is the number of commits. The app always reads the *latest* release of the repository, so a release of something else must not be marked as latest.
+
+**Your own build** looks nowhere unless you set `familymon.updateUrl` to the address of such a `familymon.json`. The APK's name in it is looked up beside it. Without that, build with a higher `versionCode` and install it by cable:
 
 ```sh
 FAMILYMON_VERSIONCODE=2 ./gradlew assembleRelease
@@ -86,8 +109,6 @@ adb -s SERIAL install -r --user 0 app/build/outputs/apk/release/app-release.apk
 ```
 
 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means that the installed app has another signing key. Then you can only uninstall it first and pair again.
-
-An update of familymon on the laptop needs no new app, unless the app says that it is too old.
 
 ## Remove it
 
@@ -113,6 +134,7 @@ An update of familymon on the laptop needs no new app, unless the app says that 
 | "Game time and closing time are not known right now." | [Figures are missing](../docs/dashboard/troubleshoot.md#figures-or-game-buttons-are-missing) |
 | "Recording is behind", "Not recording" | [Is it recording?](../docs/dashboard/README.md#is-it-recording) |
 | "familymon on this laptop is too old for the app" | [Update familymon](../docs/operate/install.md#update-familymon). |
+| "The update did not work" | Try again. If it repeats, the phone may be short of space or offline. The installed app is as it was. |
 | "This app is too old for the laptop" | [Update the app](#update-the-app). |
 | The card, but no buttons | [There are no buttons](../docs/dashboard/troubleshoot.md#there-are-no-buttons) |
 
@@ -122,7 +144,9 @@ An update of familymon on the laptop needs no new app, unless the app says that 
 |---|---|
 | `INTERNET` | Android has no smaller one for opening a connection |
 | `ACCESS_LOCAL_NETWORK` | Android 17 and later ask before an app may reach devices at home |
+| `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` | [Updating itself](#update-the-app), and nothing else: the app names itself as the only thing to install |
 
+- The only address outside your home is GitHub, for updates. It sees that a phone at your internet address looks for this app's updates, and nothing about you or your laptops.
 - The app trusts one key per laptop, the one you compared. The name and the expiry date in the certificate do not matter. The password goes only over a connection that has shown this key.
 - Addresses, user names, passwords and keys are encrypted with a key in the phone's key store and left out of backups. After moving to a new phone, pair again.
 - It stops asking at the first refused password, because ten of them shut the phone out for 15 minutes.
@@ -151,6 +175,7 @@ In the app their addresses are `10.0.2.2:8441` and `10.0.2.2:8442`. The head of 
 | `Model.kt` | The API's data, addresses, small text helpers |
 | `Client.kt` | The connection: the key check and the kinds of answers |
 | `Store.kt` | The encrypted file |
+| `Update.kt` | Looking for a new version of the app and installing it |
 | `AppModel.kt` | When to read, what a press came to, pairing |
 | `Home.kt`, `Question.kt`, `Timeline.kt`, `Edit.kt`, `Theme.kt` | The screens |
 | `MainActivity.kt` | Start, permission, reading only while visible |

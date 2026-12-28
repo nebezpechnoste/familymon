@@ -24,6 +24,8 @@ android {
         targetSdk = 37
         versionCode = setting("versionCode")?.toInt() ?: 1
         versionName = setting("versionName") ?: "0.1"
+        // Where this copy looks for its updates (scripts/release-app.sh). Empty: nowhere.
+        buildConfigField("String", "UPDATE_URL", "\"${setting("updateUrl").orEmpty()}\"")
     }
 
     val keystore = setting("keystore")
@@ -53,7 +55,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     lint { warningsAsErrors = false }
 

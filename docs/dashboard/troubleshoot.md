@@ -145,7 +145,7 @@ The laptop refused, and the text gives the reason. "Not switched" is about a rou
 | "until 09:00 is already past (now 09:12)" | The end must be later today. |
 | "bedtime must last into the next clock hour; for less, take a break" | Choose an end in a later hour than the start, 20:00 or later for a bedtime that starts at 19:10. Or press **Break**: it may be short. |
 | "the laptop locks at 17:12, so give a later end" | The kid gets two to three minutes first, and the end you gave comes before the lock. |
-| "the day is over in a moment; …" | Too late to start a bedtime or a break today. |
+| "the day is over in a moment; …" | Too late to start a bedtime or a break, or to switch games off, today. |
 | "by the rules the laptop is closed at 22:01, and a break fits only inside the allowed hours" | The allowed hours end before the break would begin. If the laptop is still open then, a stricter rule or extra time that you took back is waiting for the kid to log out: ask your agent. |
 | "the break is over already" | You pressed **End the break** twice, or on a page that was open for a while. Nothing else was changed. |
 | "bedtime was switched on by hand, so the laptop is locked already" | To have a break instead, press **Back to schedule** first. |
@@ -157,6 +157,12 @@ The laptop refused, and the text gives the reason. "Not switched" is about a rou
 | "timekpr does not answer (…); look at the closing time before you press again" | It is not known whether the change was made. The box shows the closing time again within a few minutes. |
 | "that is only a moment away; give a later time, or use bedtime to close now" | Give a time at least three minutes ahead. |
 | "the buttons give 120 minutes of games a day at most, and …" | The daily maximum of the buttons. For more, ask your agent or [use a command](../operate/today.md#more-game-time-today). |
+| "games are off for today; allow them again first" | More game time while **No games today** is on. Press **Allow games again** first. |
+| "games are off for today already", "games are not switched off" | You pressed twice, or on a page that was open for a while. |
+| "the limit on games is not in force yet: the policy must be applied first" | Your rules have a game budget, but timekpr does not know it yet. Ask your agent to apply the rules. |
+| "games have no limit in the policy, so they cannot be switched off" | [Game budgets](../operate/configure-from-intent.md#game-time-budgets) are off. |
+| "timekpr does not answer, nothing switched: …", "the game time did not come back, games stay off (…)" | The time control on the laptop did not answer. Try again, then ask your agent. |
+| "the day is over in a moment; games are allowed again at midnight" | You pressed **Allow games again** in the last minute of the day. |
 | "there is no limit on games, so there is nothing to add to" | [Game budgets](../operate/configure-from-intent.md#game-time-budgets) are off. |
 | "the game time was not given (timekpr is still beginning the day; …)" | The kid logged in less than a minute ago. Press again in half a minute. |
 | "the game time was not given (…)" | The time control on the laptop did not answer. Nothing was added. Try again, then ask your agent. |
@@ -164,6 +170,8 @@ The laptop refused, and the text gives the reason. "Not switched" is about a rou
 | "it is not known whether the game time was given …" | timekpr-next did not answer in time. Look at the game time left before you press again. The minutes count towards the 120 of the day either way. |
 | "the day is over; press again if you mean the new one" | You pressed just before midnight, and the laptop handled it after. Nothing changed. |
 | "internal error (…), see the journal" | `sudo journalctl -u familymon-routine.service --since '-30min'` |
+
+**"Not in force: … of game time are still open"** beside "No games today" means that timekpr-next did not take the change, so games still run. The usual cause is timekpr's own admin window (`timekpra`) left open on the laptop: close it. The next try is within a minute.
 
 `{"detail":"not sent from the dashboard page"}` means that the press came from another page or address. Open the dashboard itself and press the button there.
 

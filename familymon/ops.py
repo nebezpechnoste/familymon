@@ -22,7 +22,7 @@ import subprocess
 from dataclasses import asdict, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
@@ -64,6 +64,7 @@ from familymon.policy.routines import (
     LABELS,
     LOCKING,
     SCHOOL,
+    GamesOff,
     Period,
     Request,
     RoutineStore,
@@ -71,6 +72,9 @@ from familymon.policy.routines import (
     take_requests,
 )
 from familymon.storage import perms
+
+if TYPE_CHECKING:
+    from familymon.policy.today import TodayInfo
 
 DAY_NAMES = _DAY_NAMES
 log = logging.getLogger(__name__)
@@ -82,6 +86,11 @@ MANUAL_LOCKOUT = "lock"
 # Keeps the laptop from falling asleep during a break: a transient unit that
 # holds a logind sleep inhibitor and ends by itself (see `_stay_awake`).
 AWAKE_UNIT = "familymon-awake.service"
+
+# From "no games today" until games close; up to a minute more, for the tick.
+GAMES_NOTICE_MINUTES = 2
+# Later than this a slow call to timekpr could take the new day's game time.
+LAST_GAMES_TICK = time(23, 59)
 
 # Marks the one grant of hours that the dashboard's button keeps.
 DASHBOARD_NOTE = "dashboard button"
@@ -1073,6 +1082,8 @@ def grant(
     if user != policy_user:
         raise OpsError(f"policy user is {policy_user!r}, not {user!r}")
     now = now or datetime.now()
+    if "playtime" in extra:
+        _refuse_while_games_off(now)
     transport = transport or _transport()
     out: dict[str, Any] = {"user": user}
     if until:
@@ -1180,6 +1191,23 @@ def _refuse_while_locked(now: datetime) -> None:
         raise OpsError(f"{manual.label.lower()} is on; end it first")
 
 
+def charge_games(transport, user: str, seconds: int, now: datetime | None = None) -> None:
+    """Take game time away for browser games (`enforce chargeback`). While games
+    are off it is only written down: timekpr forgets what is above the limit."""
+    store = RoutineStore(routines_path())
+    with _routines_locked():
+        off = store.games_off(now or datetime.now())
+        if off is not None and off.used is not None:
+            store.save(store.periods(), games_off=replace(off, used=off.used + seconds))
+        else:
+            transport.adjust_playtime_left(user, -seconds)
+
+
+def _refuse_while_games_off(now: datetime) -> None:
+    if RoutineStore(routines_path()).games_off(now) is not None:
+        raise OpsError("games are off for today; allow them again first")
+
+
 def extra_games(
     minutes: int,
     *,
@@ -1200,6 +1228,7 @@ def extra_games(
         raise OpsError("there is no limit on games, so there is nothing to add to")
     store = RoutineStore(routines_path())
     with _routines_locked():
+        _refuse_while_games_off(now)
         given = store.extra_games(now.date())
         if given + minutes > EXTRA_GAMES_MAX:
             left = EXTRA_GAMES_MAX - given
@@ -1223,6 +1252,157 @@ def extra_games(
     _audit("grant_playtime", {"user": user, "seconds": minutes * 60, "source": source})
     (tell or _tell_child)(user, "Extra time", f"{minutes} more minutes of games today.")
     return {"user": user, "minutes": minutes, "given_today": given + minutes}
+
+
+# ---------------------------------------------------------------------------
+# No games today
+#
+# The day's limit in timekpr stays as it is: at a limit of 0 extra minutes given
+# before would still count, and the next change of the counter would forget what
+# was played already. Instead the counter of the time used is set to the limit,
+# and what was really used is remembered and set again afterwards. The counter
+# starts afresh at midnight by itself, and the reconciler leaves it alone.
+# ---------------------------------------------------------------------------
+
+
+def games_off(
+    *,
+    source: str = "cli",
+    transport=None,
+    now: datetime | None = None,
+    tell=None,
+) -> dict[str, Any]:
+    """No games for the rest of the day: after a notice of
+    GAMES_NOTICE_MINUTES the game time left is taken away and game sites are
+    blocked in Chrome (`games_tick`). Everything else goes on as it was."""
+    user, fixed = _policy_user(), now
+    if not _settings_without_routine(now or datetime.now()).playtime_enabled:
+        raise OpsError("games have no limit in the policy, so they cannot be switched off")
+    store = RoutineStore(routines_path())
+    with _routines_locked():
+        now = fixed or datetime.now()  # after waiting
+        if store.games_off(now) is not None:
+            raise OpsError("games are off for today already")
+        # Asked before anything is recorded: with timekpr down it would not hold.
+        try:
+            info = (transport or _transport()).get_today(user, now.weekday())
+        except Exception as e:
+            raise OpsError(f"timekpr does not answer, nothing switched: {e}") from None
+        if not info.games_enabled:
+            raise OpsError(
+                "the limit on games is not in force yet: the policy must be applied first"
+            )
+        if info.games_spent is None:  # nor could it be given back
+            raise OpsError("timekpr's counter of the game time cannot be read, nothing switched")
+        start = (now + timedelta(minutes=GAMES_NOTICE_MINUTES)).replace(microsecond=0)
+        if start.date() != now.date() or start.time() >= LAST_GAMES_TICK:
+            raise OpsError("the day is over in a moment; switch games off after midnight")
+        store.save(store.periods(), games_off=GamesOff(start))
+    _audit("games_off", {"user": user, "source": source})
+    _kick_web_block()  # private windows close to new games at once
+    (tell or _tell_child)(
+        user,
+        "No games today",
+        f"Your parent switched games off for the rest of the day. They close at {start:%H:%M}. "
+        "Save your game now.",
+    )
+    return {"user": user, "off": True, "start": start.isoformat(timespec="seconds")}
+
+
+def _arrived(off: GamesOff, info: TodayInfo) -> bool:
+    """Was the change made that timekpr was asked for? Playing only moves the
+    counter up, so a change down shows at once, and one up when it is complete."""
+    if off.goal is None or off.counter is None or info.games_spent is None:
+        return False
+    if off.goal > off.counter:
+        return info.games_spent >= off.goal
+    return info.games_spent < off.counter
+
+
+def _games_used(off: GamesOff, info: TodayInfo) -> int:
+    """The game time really used today, whatever the counter was set to. Also
+    settles a change nobody saw the end of: a slow answer, a shutdown."""
+    now = info.games_spent
+    if now is None:
+        raise OpsError("timekpr's counter of the game time cannot be read")
+    if off.used is None or off.counter is None:
+        return now
+    before = off.goal if off.goal is not None and _arrived(off, info) else off.counter
+    # Played since the last look. Nobody gives game time meanwhile, and charges
+    # are not in the counter (`charge_games`).
+    return off.used + max(now - before, 0)
+
+
+def games_on(
+    *,
+    source: str = "cli",
+    transport=None,
+    now: datetime | None = None,
+    tell=None,
+) -> dict[str, Any]:
+    """Allow games again today, with the game time that was left."""
+    user, fixed = _policy_user(), now
+    store = RoutineStore(routines_path())
+    back = 0
+    with _routines_locked():
+        now = fixed or datetime.now()  # after waiting
+        off = store.games_off(now)
+        if off is None:
+            raise OpsError("games are not switched off")
+        if now.time() >= LAST_GAMES_TICK:
+            raise OpsError("the day is over in a moment; games are allowed again at midnight")
+        if off.used is not None:  # else it is still the notice
+            try:
+                transport = transport or _transport()
+                info = transport.get_today(user, now.weekday())
+                used = _games_used(off, info)
+                if used != info.games_spent:
+                    asked = GamesOff(off.start, used, info.games_spent, goal=used)
+                    store.save(store.periods(), games_off=asked)
+                    # timekpr counts from the limit when the counter is above it.
+                    shown = min(info.games_spent, info.games_limit)
+                    transport.adjust_playtime_left(user, shown - used)
+                    if not _arrived(asked, transport.get_today(user, now.weekday())):
+                        raise OpsError("timekpr did not make the change")
+                    back = max(info.games_limit - used, 0) - (info.games_limit - shown)
+            except Exception as e:
+                raise OpsError(f"the game time did not come back, games stay off ({e})") from None
+        store.save(store.periods(), games_off=False)
+    _audit("games_on", {"user": user, "seconds": back, "source": source})
+    _kick_web_block()
+    (tell or _tell_child)(user, "Games are allowed again", "Your parent switched them back on.")
+    return {"user": user, "off": False, "seconds_back": back}
+
+
+def games_tick(*, transport=None, now: datetime | None = None) -> int:
+    """Hold "no games today": every minute, with the web-block tick. Takes away
+    whatever game time is left, also what a raised limit adds later, and
+    remembers what was used for `games_on`. Returns the seconds taken now."""
+    store, fixed = RoutineStore(routines_path()), now
+    if store.games_off(now or datetime.now()) is None:  # without the lock: nearly always
+        return 0
+    with _routines_locked():
+        now = fixed or datetime.now()  # after waiting: another change may have come first
+        off = store.games_off(now)
+        if off is None or now < off.start or now.time() >= LAST_GAMES_TICK:
+            return 0
+        user = _policy_user()
+        transport = transport or _transport()
+        info = transport.get_today(user, now.weekday())
+        if info.games_enabled:
+            used, limit = _games_used(off, info), info.games_limit
+            left = max(limit - info.games_spent, 0)
+            kept = GamesOff(off.start, used, info.games_spent, goal=limit if left else None)
+            if kept != off:
+                # Written down first. `goal` stays until the next look sees the
+                # counter there: timekpr may be slow, or do nothing and not say so.
+                store.save(store.periods(), games_off=kept)
+            if left:
+                transport.adjust_playtime_left(user, -left)
+            return left
+    # The rules limit games no more, so nothing can hold them back: say so.
+    games_on(source="no limit on games", transport=transport, now=fixed)
+    return 0
 
 
 def _policy_hours(now: datetime) -> tuple[HourWindow, ...]:
@@ -1758,7 +1938,13 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
     except (PolicyError, ValueError, OSError, yaml.YAMLError) as e:
         raise OpsError(f"cannot work out what applies now: {e}") from None
     block_by = store.under_break(now)
-    plan = plan_block(cfg, schedule, now, table, routine=block_by) if cfg is not None else None
+    off = store.games_off(now)
+    no_games = off is not None and now >= off.start
+    plan = (
+        plan_block(cfg, schedule, now, table, routine=block_by, no_games=no_games)
+        if cfg is not None
+        else None
+    )
     under = _continues(manual, now)
     day = now.date()
     return {
@@ -1768,6 +1954,7 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
         "school_block": bool(plan is not None and plan.block is not None),
         "web_block": describe(plan) if plan is not None else None,
         "today": [_period_dict(p) for p in store.periods() if p.start.date() == day],
+        "games_off_from": off.start.isoformat(timespec="seconds") if off else None,
     }
 
 
@@ -1794,6 +1981,10 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
                         extra_games(req.games, **how)
                     else:
                         extra_until(req.until or "", **how)
+                elif req.action == "games-off":
+                    games_off(source="dashboard", transport=transport, now=now, tell=later)
+                elif req.action == "games-on":
+                    games_on(source="dashboard", transport=transport, now=now, tell=later)
                 elif req.action == "stop":
                     routine_stop(
                         only=req.routine,

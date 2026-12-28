@@ -27,7 +27,10 @@ class TodayInfo:
     time_left: int
     games_enabled: bool
     games_limit: int
-    games_left: int
+    games_left: int  # never below 0
+    # What `games_left` is counted from: above the limit after a late charge,
+    # below 0 after extra minutes. None: timekpr's file could not be read.
+    games_spent: int | None = None
 
 
 def clock(minutes: int) -> str:
@@ -62,6 +65,7 @@ def document(info: TodayInfo, now: datetime, extended_until: str | None) -> dict
     limited = info.daily_limit < _UNLIMITED_SECONDS
     return {
         "at": now.isoformat(timespec="seconds"),
+        "games_limited": info.games_enabled,  # also on a day without a limit
         "games_left_seconds": max(info.games_left, 0) if games else None,
         "games_limit_seconds": info.games_limit if games else None,
         "time_left_seconds": max(info.time_left, 0) if limited else None,

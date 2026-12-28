@@ -54,7 +54,7 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `policy/personal_time.py` | The parent's evening window: parses `personal_time`, computes today's window from `allowed_hours` and the active grants (`current_window`). The supervisor flags captures taken inside it; the dashboard masks them. |
 | `policy/webblock.py` | Chrome managed policy, forbidden-process sweep. |
 | `policy/crx.py` | Chrome extension CRX3 build, signing, update manifest. |
-| `dashboard/app.py`, `templates/timeline.html` | FastAPI timeline behind HTTP Basic auth, plus `GET /api/state` and `/api/day` for the app ([contract](../reference/dashboard-api.md)); read-only except `POST /routine` and `POST /extra`. |
+| `dashboard/app.py`, `templates/timeline.html` | FastAPI timeline behind HTTP Basic auth, plus `GET /api/state` and `/api/day` for the app ([contract](../reference/dashboard-api.md)); read-only except `POST /routine`, `POST /extra` and `POST /games`. |
 | `dashboard/tls.py` | The self-signed certificate for `FAMILYMON_DASH_TLS=on`: makes it with `openssl`, renews it when it is about to expire, keeping the key, and derives the phone code (behind `dashboard-cert`, which the dashboard unit also runs before start). |
 | `dashboard/control.py` | Who may press the buttons (throttle, own-address and same-origin checks) and how a press reaches root. |
 | `chrome_extension/` | MV3 extension (`background.js`, `rules.js`, `blocked.html/js`, `schema.json`, `manifest.json`). |
@@ -80,6 +80,7 @@ root (system units, everything)
   enforce chargeback (5 min) : captures.db (read-only) -> timekpra --setplaytimeleft
   enforce web-block (1 min) : schedule.yaml + routines.json -> Chrome policy file -> extension; process sweep
                               a manual break: hours after it -> timekpra, sleep inhibitor (ops.routine_tick)
+                              no games today: game time left -> 0 (ops.games_tick)
                               timekpr (read) -> limits.json
   routine apply-requests (on a file in requests/) : validate -> routines.json -> timekpr (bedtime, break), web-block tick
                               extra time: grants.json + timekpr hours, or timekpra game time; then limits.json

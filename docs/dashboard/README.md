@@ -52,6 +52,12 @@ Below the routine buttons:
 
 After a press the page says "Given for today." and reloads once. If it was refused, it says "Not given: …" with the [reason](troubleshoot.md#the-page-says-not-switched).
 
+## No games today
+
+**No games today** asks you to confirm and tells the kid. Two to three minutes later running games close, and game sites and private windows are blocked in Chrome. Everything else stays open, so this is not school time. It ends at midnight, or when you press **Allow games again**, which gives back the game time that was left. What it covers and what not: [No games today](../operate/today.md#no-games-today).
+
+The button is there only with a [game budget](../operate/configure-from-intent.md#game-time-budgets).
+
 ## Read the day
 
 "today" and the dates beside it move between days. The routine box is only on today's page. Reload the page to see what is new. From top to bottom:
@@ -87,6 +93,7 @@ The box on today's page shows it, with the other figures of the day:
 | It says | Meaning |
 |---|---|
 | "Games: … left of …" | Game time left, and today's budget. "plus …m extra given" counts what the buttons added. Only with a game budget. |
+| "No games today, from …" | You switched games off. The game time left is not shown meanwhile. |
 | "Total time: … left." | Only if you set a limit on the total time per day. |
 | "Open until …" | When the laptop closes today. "(extra time)" means later than the rules say. `24:00` is midnight. |
 | "The laptop is closed now." | Outside the allowed hours. |
@@ -105,7 +112,7 @@ sudo timekpra --getuserinfo kid
 
 | You want to… | Where |
 |---|---|
-| Take back game minutes | Not possible. |
+| Take back some game minutes | Not possible. You can only [stop games for the day](#no-games-today). |
 | Give more than 120 minutes of games in a day | [More game time today](../operate/today.md#more-game-time-today), with your agent or a command |
 | Give more time when the daily total is used up | [More total time today](../operate/today.md#more-total-time-today) |
 | Get a notification when something happens | Not built, neither here nor in the app. |

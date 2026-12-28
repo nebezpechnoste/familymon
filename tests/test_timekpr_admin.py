@@ -115,3 +115,26 @@ def test_any_other_failure_still_stops_the_apply(monkeypatch):
             [_change("daily_limits", "--settimelimits"), _change("x", "--setallowedhours")]
         )
     assert seen == ["--settimelimits"]
+
+
+def test_a_second_timekpra_does_nothing_and_exits_0(monkeypatch):
+    from types import SimpleNamespace
+
+    from familymon.policy import timekpr_admin
+
+    busy = 'Timekpr-nExT "timekpra" is already running for user "root"\n'
+    answers = [busy, busy, ""]
+    monkeypatch.setattr(timekpr_admin.time, "sleep", lambda _: None)
+    monkeypatch.setattr(
+        timekpr_admin.subprocess,
+        "run",
+        lambda *_, **__: SimpleNamespace(returncode=0, stdout=answers.pop(0), stderr=""),
+    )
+    timekpr_admin._timekpra("give", ["--setplaytimeleft", "kid", "+", "60"])
+    assert answers == []
+    answers[:] = [busy] * 20
+    with pytest.raises(timekpr_admin.TimekprError, match="another timekpra is running"):
+        timekpr_admin._timekpra("give", [])
+    answers[:] = ["FAILED to obtain connection to timekpr. Please check"]
+    with pytest.raises(timekpr_admin.TimekprError, match="failed"):
+        timekpr_admin._timekpra("give", [])

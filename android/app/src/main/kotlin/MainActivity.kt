@@ -36,6 +36,12 @@ class MainActivity : ComponentActivity() {
         val file = File(noBackupFilesDir, "laptops")
         viewModelFactory { initializer { AppModel(Store(file)) } }
     }
+    private val updates: UpdateModel by viewModels {
+        val here = applicationContext
+        viewModelFactory {
+            initializer { UpdateModel(Updates(BuildConfig.UPDATE_URL), PhoneInstaller(here)) }
+        }
+    }
     private val allowed = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,6 +50,7 @@ class MainActivity : ComponentActivity() {
         allowed.value = mayUseNetwork()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                updates.check()
                 allowed.value = mayUseNetwork() // it may have changed in the settings
                 allowed.collectLatest { if (it) model.poll() }
             }
@@ -61,6 +68,7 @@ class MainActivity : ComponentActivity() {
             FamilymonTheme {
                 App(
                     model = model,
+                    updates = updates,
                     cards = cards,
                     network = when {
                         mayUse -> Network.ALLOWED

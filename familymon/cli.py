@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import os
 
@@ -944,12 +945,14 @@ def enforce_chargeback(dry_run: bool) -> None:
         )
         return
 
+    from familymon.ops import charge_games
+
     transport = LiveTimekpr()
     result = run_chargeback(
         user,
         user_sessions,
         state_path,
-        lambda u, secs: transport.adjust_playtime_left(u, -secs),
+        lambda u, secs: charge_games(transport, u, secs),
         interval_seconds=capture_interval_seconds(),
         focused_title_is_game=focused_pred,
     )
@@ -1117,6 +1120,44 @@ def enforce_games(forget: tuple[str, ...], as_json: bool) -> None:
         click.echo(f"  {g['dir']}{'' if g['installed'] else '  (not installed now)'}")
 
 
+@enforce_grp.command("games-off")
+def enforce_games_off() -> None:
+    """No games for the rest of today; everything else goes on as it was.
+
+    After a two-minute notice the game time left is taken away and the game
+    sites of the domain table are blocked in Chrome. Ends at midnight or with
+    `enforce games-on`.
+    """
+    from familymon.ops import games_off
+
+    r = _ops(games_off)
+    click.echo(f"{r['user']}: no games today, from {r['start'][11:16]}")
+
+
+@enforce_grp.command("games-on")
+def enforce_games_on() -> None:
+    """Allow games again today, with the game time that was left."""
+    from familymon.ops import games_on
+
+    r = _ops(games_on)
+    click.echo(
+        f"{r['user']}: games are allowed again, {r['seconds_back'] // 60} minutes given back"
+    )
+
+
+def _hold_games_off() -> None:
+    """The minute tick of "no games today" (ops.games_tick)."""
+    from familymon.ops import games_tick
+
+    try:
+        taken = games_tick()
+    except Exception as e:
+        click.echo(f"no games: {type(e).__name__}: {e}", err=True)
+        return
+    if taken:
+        click.echo(f"no games: {taken}s of game time put aside")
+
+
 def _look_after_break() -> None:
     """The minute tick of a break started by hand (ops.routine_tick). Whatever
     goes wrong with it, the limits must still be published."""
@@ -1172,6 +1213,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
     from familymon.policy.webblock import (
         BREAK_DAY_SUBJECT,
         CHROME_POLICY_DIR,
+        NO_GAMES_SUBJECT,
         POLICY_FILE_NAME,
         describe,
         describe_extension,
@@ -1186,11 +1228,12 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
     if not policy_path().exists():
         raise click.ClickException(f"no policy at {policy_path()}")
     if not dry_run and not schedule_file:
-        # However this ends, but after the block and the sweep: both of these
-        # wait for timekpr, and the break for the routines' lock too. Last
+        # However this ends, but after the block and the sweep: all of these
+        # wait for timekpr, and two for the routines' lock too. Last
         # registered, first run.
         ctx = click.get_current_context()
         ctx.call_on_close(_publish_limits)
+        ctx.call_on_close(_hold_games_off)
         ctx.call_on_close(_look_after_break)
     policy = load_policy(policy_path())
     user = policy.get("user")
@@ -1212,8 +1255,16 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
     table = load_domain_table(config_file("domains_starter.yaml")) if cfg.enabled else {}
     now = datetime.now()
     extension = load_extension_ref() if cfg.enabled else None
+    off = routines.games_off(now)
     plan = plan_web_block(
-        cfg, schedule, now, table, extension=extension, routine=routines.under_break(now)
+        cfg,
+        schedule,
+        now,
+        table,
+        extension=extension,
+        routine=routines.under_break(now),
+        no_games=off is not None and now >= off.start,
+        no_private=off is not None,
     )
     path = CHROME_POLICY_DIR / POLICY_FILE_NAME
 
@@ -1245,7 +1296,12 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
     except PermissionError as e:
         raise click.ClickException(f"cannot write {path} — run as root ({e})") from None
 
-    closed = _sweep_forbidden(user, cfg, kill=True) if sweep and plan.block else []
+    if sweep and plan.block is None and plan.no_games:
+        # Only a Chrome that runs without the tab closer; nothing else is closed.
+        cfg = dataclasses.replace(cfg, forbid_other_browsers=False, forbid_apps=())
+    closed = (
+        _sweep_forbidden(user, cfg, kill=True) if sweep and (plan.block or plan.no_games) else []
+    )
 
     if not changed and not closed:
         click.echo(f"converged: {describe(plan)}")
@@ -1267,7 +1323,8 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
                 "short_break": plan.short_break,
                 "manual": plan.manual.routine if plan.manual else None,
                 "subject": plan.block.subject if plan.block else None,
-                "domains": len(plan.blocked) if plan.block else 0,
+                "no_games": plan.no_games,
+                "domains": len(plan.blocked) if plan.block or plan.no_games else 0,
             },
         )
         click.echo(f"updated: {describe(plan)}")
@@ -1281,12 +1338,21 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
             "lesson_close",
             {
                 "user": user,
-                "subject": plan.block.subject,
+                "subject": plan.block.subject if plan.block else NO_GAMES_SUBJECT,
                 "apps": names,
                 "pids": [c.pid for c in closed],
                 "forced": [c.pid for c in closed if c.forced],
             },
         )
+        if plan.block is None:
+            send_as(
+                user,
+                NO_GAMES_SUBJECT,
+                "Chrome without its extensions isn't available today. Open it the normal way.",
+                icon="dialog-warning",
+            )
+            click.echo(f"closed, no games today: {', '.join(names)} ({len(closed)} process(es))")
+            return
         b = plan.block
         hint = " Use Chrome for lessons."
         if plan.upcoming:

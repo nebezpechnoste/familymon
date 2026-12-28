@@ -161,6 +161,10 @@ A routine ends at the given time, else at midnight, when the parent stops it, or
 
 A grant adds time for today and expires by itself ([`enforce grant`](reference/cli.md#enforce-grant)). The parent can also give game minutes and a later closing time [with buttons](dashboard/README.md#extra-time-today), on the dashboard and in the app.
 
+### 5.3 No games today
+
+The parent can also [switch games off for the day](operate/today.md#no-games-today). The day's budget in timekpr stays as it is. Root notes how much game time was really used (`games_off` in `routines.json`), sets timekpr's counter to the limit, every minute again if some time appears, and sets it back to the time used when the parent allows games again. Charges for browser games meanwhile are only added to that note, because timekpr forgets what is above the limit. If the policy stops limiting games, it ends. Each change is written down before timekpr is asked for it and settled at the next look, so a slow answer or a shutdown neither loses time nor doubles it. The web-block tick meanwhile blocks the domain table's `games` sites, without a lesson, and private windows (unless `block_private` is `off`). Of the process sweep only a Chrome started with `--disable-extensions` is left. At midnight timekpr starts the counter afresh and the entry no longer counts.
+
 ## 6. What is enforced by whom
 
 | Concern | Enforced by | Mechanism | Runs as | Cadence |

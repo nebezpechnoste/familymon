@@ -61,6 +61,7 @@ class Laptop:
                 "open_until": "21:00",
             },
             "extra": {"games_minutes_given": 0, "games_minutes_max": 120, "open_until": None},
+            "games": {"off": False, "from": None},
             "control": {"enabled": True, "why_not": None, "break_minutes": 30},
             "last_request": None,
             "heartbeat": {"status": "ok" if busy else "idle", "session": "active", "age_seconds": 12.0},
@@ -104,7 +105,7 @@ class Laptop:
     def press(self, path: str, form: dict[str, str]) -> dict:
         now = datetime.now()
         rid = uuid.uuid4().hex
-        action = "extra" if path == "/extra" else "stop" if form["routine"] in ("schedule", "end-break") else "start"
+        action = "extra" if path == "/extra" else f"games-{form['games']}" if path == "/games" else "stop" if form["routine"] in ("schedule", "end-break") else "start"
         outcome = self.special.pop("fake_outcome", "ok")
         error = None
         if outcome == "refused":
@@ -115,6 +116,9 @@ class Laptop:
                 outcome, error = "refused", "the end must be later today"
             elif outcome == "ok" and path == "/routine":
                 self._routine(form["routine"], until, now)
+            elif outcome == "ok" and path == "/games":
+                off = form["games"] == "off"
+                self.state["games"] = {"off": off, "from": stamp(now + timedelta(minutes=2)) if off else None}
             elif outcome == "ok" and "games" in form:
                 minutes = int(form["games"])
                 self.state["extra"]["games_minutes_given"] += minutes

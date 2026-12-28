@@ -88,7 +88,7 @@ _SESSION_IDLE_REASONS = frozenset({"session_locked", "session_inactive"})
 # game site the title names; before this rule every successful block showed up
 # as a lesson-time conflict. Anchored on the host so a page merely mentioning
 # the phrase does not match.
-LESSON_BLOCK_TITLE_RE = re.compile(r"^\S+ \u2014 blocked during the lesson\b")
+LESSON_BLOCK_TITLE_RE = re.compile(r"^\S+ \u2014 blocked(?: during the lesson|, no games today)\b")
 
 _DOMAIN_IN_TITLE_RE = re.compile(
     r"\b([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)\b",

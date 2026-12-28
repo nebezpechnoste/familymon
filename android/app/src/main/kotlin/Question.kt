@@ -29,8 +29,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.time.LocalTime
 
-/** The questions that are no routine: "games30" and "open". */
+/** The questions that are no routine: "games30", "no-games" and "open". */
 const val GAMES = "games"
+const val NO_GAMES = "no-games"
 const val OPEN = "open"
 
 /** Asks before a press. Every title names the laptop: with two of them, the wrong one is near. */
@@ -47,6 +48,12 @@ fun Question(card: Card, question: String, onDismiss: () -> Unit, onPress: (Pres
                 { onPress(Press.Games(minutes)) },
             ) { Text(stringResource(R.string.ask_games_text)) }
         }
+        question == NO_GAMES -> Ask(
+            stringResource(R.string.ask_no_games, name),
+            stringResource(R.string.switch_off),
+            onDismiss,
+            { onPress(Press.GamesToday(on = false)) },
+        ) { Text(stringResource(R.string.ask_no_games_text)) }
         question == OPEN -> AskOpen(name, card.state?.limits?.openUntil, onDismiss, onPress)
         else -> AskRoutine(name, question, card.state, onDismiss, onPress)
     }

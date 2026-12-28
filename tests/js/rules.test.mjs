@@ -35,12 +35,13 @@ test("tabHost only sees web pages", () => {
 });
 
 test("normaliseConfig tolerates garbage", () => {
-  const idle = { active: false, blocked: [], allowed: [], subject: "", until: "", starts: "" };
+  const idle = { active: false, blocked: [], allowed: [], subject: "", until: "", starts: "", reason: "" };
   assert.deepEqual(normaliseConfig(undefined), idle);
   assert.deepEqual(normaliseConfig({ active: "yes", blocked: "x", subject: 1, starts: 918 }), idle);
   assert.deepEqual(
     normaliseConfig({ active: true, blocked: ["a.com", 3], allowed: ["b.com"], subject: "Maths", until: "10:00" }),
-    { active: true, blocked: ["a.com"], allowed: ["b.com"], subject: "Maths", until: "10:00", starts: "" });
+    { active: true, blocked: ["a.com"], allowed: ["b.com"], subject: "Maths", until: "10:00", starts: "", reason: "" });
   // `starts` is set while the block runs ahead of the lesson (policy lead_minutes).
   assert.equal(normaliseConfig({ active: true, blocked: ["a.com"], starts: "09:20" }).starts, "09:20");
+  assert.equal(normaliseConfig({ active: true, blocked: ["a.com"], reason: "games" }).reason, "games");
 });

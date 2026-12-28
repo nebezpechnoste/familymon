@@ -316,6 +316,16 @@ def build_server(*, transport: Any = None) -> MCPServer:
         return await _call(ops.revoke_grants, user, **enforce_kw)
 
     @server.tool(annotations=ENFORCE)
+    async def games_switch(on: bool) -> dict[str, Any]:
+        """`on` false: no games for the rest of today, without a lesson block.
+        After a two-minute notice the game time left is taken away (a running
+        game closes) and the listed game sites are blocked in Chrome; other
+        browsers are not closed. Ends at midnight. `on` true: games are allowed
+        again today, with the game time that was left. Only on the parent's
+        word. Verify with routine_show (`games_off_from`)."""
+        return await _call(ops.games_on if on else ops.games_off, source="mcp", **enforce_kw)
+
+    @server.tool(annotations=ENFORCE)
     async def routine_start(
         routine: str, until: str | None = None, note: str = ""
     ) -> dict[str, Any]:

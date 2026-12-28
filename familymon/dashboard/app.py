@@ -20,6 +20,7 @@ Routes:
   GET /api/day         — a day's timeline (JSON, for the app)
   POST /routine        — switch a routine on or off (dashboard/control.py)
   POST /extra          — extra game time or a later closing time, for today
+  POST /games          — no games today, or allow them again
 The routes the app uses are a contract: docs/reference/dashboard-api.md.
 """
 
@@ -40,6 +41,7 @@ from sqlalchemy.orm import sessionmaker
 
 from familymon.config import (
     capture_interval_seconds,
+    config_file,
     db_path,
     limits_path,
     routine_requests_dir,
@@ -59,10 +61,16 @@ from familymon.policy.routines import (
     BREAK_MINUTES,
     EXTRA_GAMES_MAX,
     ROUTINES,
+    GamesOff,
     Period,
     RoutineStore,
 )
-from familymon.policy.webblock import CHROME_POLICY_DIR, POLICY_FILE_NAME, read_document
+from familymon.policy.webblock import (
+    CHROME_POLICY_DIR,
+    POLICY_FILE_NAME,
+    load_domain_table,
+    read_document,
+)
 from familymon.storage.session import make_readonly_engine, make_session_factory
 from familymon.timeline import (
     annotate_conflicts,
@@ -221,8 +229,8 @@ def create_app(
             last = (store.last_request() or {}) if outcome == "refused" else {}
             return JSONResponse({"id": rid, "outcome": outcome, "error": last.get("error")})
         # 303: a reload of the page must not press the button again.
-        if action == "extra" and outcome == "ok":
-            outcome = "given"
+        if outcome == "ok":
+            outcome = {"extra": "given"}.get(action, action if action in _NOTICES else outcome)
         target = "/" if outcome == "refused" else f"/?notice={outcome}"
         return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
 
@@ -259,6 +267,16 @@ def create_app(
                 status_code=400, detail=f"games must be 1 to {EXTRA_GAMES_MAX} minutes"
             )
         return press(request, "extra", games=int(games))
+
+    @app.post("/games")
+    def switch_games(
+        request: Request,
+        _authed: str = Depends(auth),
+        form: dict[str, str] = Depends(_button_form),
+    ) -> Response:
+        if form.get("games") not in ("off", "on"):
+            raise HTTPException(status_code=400, detail="games must be off or on")
+        return press(request, f"games-{form['games']}")
 
     @app.get("/api/state")
     def api_state(request: Request, _authed: str = Depends(auth)) -> dict[str, Any]:
@@ -328,6 +346,8 @@ API_VERSION = 1
 _NOTICES = {
     "ok": "Switched. The block follows within a few seconds.",
     "given": "Given for today.",
+    "games-off": "No games today. Games close in two to three minutes.",
+    "games-on": "Games are allowed again.",
     "pending": "The laptop is still working on it.",
 }
 
@@ -371,6 +391,7 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
             "pending": manual.start > now,
             "then": _period_dict(under) if under and under.end > manual.end else None,
         }
+    off = store.games_off(now)
     takes_requests = routine_requests_dir().is_dir()
     if not takes_requests and not why_not:
         why_not = (
@@ -380,7 +401,7 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
     return {
         "routine": routine,
         "block": {
-            "up": bool(doc.get("URLBlocklist")),
+            "up": bool(doc.get("URLBlocklist")) and not _only_games(doc, block, off, now),
             "subject": block.get("subject") or None,
             "until": block.get("until") or None,
         },
@@ -390,6 +411,11 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
             "games_minutes_max": EXTRA_GAMES_MAX,
             "open_until": extended,
         },
+        "games": {
+            "off": off is not None,
+            "from": off.start.isoformat(timespec="seconds") if off else None,
+            "failing": _games_go_on(off, limits),
+        },
         "control": {
             "enabled": takes_requests and not why_not,
             "why_not": why_not,
@@ -397,6 +423,23 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
         },
         "last_request": store.last_request(),
     }
+
+
+def _games_go_on(off: GamesOff | None, limits: dict | None) -> bool:
+    """Games are off, but game time is still left: timekpr did not take the
+    change. The first tick after the notice gets a minute."""
+    if off is None or not limits or not limits["games_left_seconds"]:
+        return False
+    return datetime.fromisoformat(limits["at"]) >= off.start + timedelta(minutes=1)
+
+
+def _only_games(doc: dict, block: dict, off: GamesOff | None, now: datetime) -> bool:
+    """Is it "no games today" that blocks sites, and no lesson?"""
+    if block or off is None or now < off.start:
+        return block.get("reason") == "games"
+    # A build without the extension: nothing in the file says why.
+    games = load_domain_table(config_file("domains_starter.yaml")).get("games", [])
+    return set(doc.get("URLBlocklist") or ()) <= set(games)
 
 
 def _period_dict(p: Period) -> dict[str, Any]:
@@ -432,10 +475,13 @@ def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) ->
         "block": got["block"],
         "limits": limits,
         "extra": got["extra"],
+        "games_off_from": off_from[11:16] if (off_from := got["games"]["from"]) else None,
+        "games_failing": got["games"]["failing"],
+        "games_limited": bool(limits and limits.get("games_limited")),
         "games_choices": [
             m for m in (15, 30, 60) if got["extra"]["games_minutes_given"] + m <= EXTRA_GAMES_MAX
         ]
-        if limits and limits["games_limit_seconds"] is not None
+        if limits and limits["games_limit_seconds"] is not None and not got["games"]["off"]
         else [],
         "error": error,
         "notice": _NOTICES.get(notice or ""),

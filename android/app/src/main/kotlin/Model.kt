@@ -48,6 +48,8 @@ data class State(
     val block: Block = Block(),
     val limits: Limits? = null,
     val extra: Extra = Extra(),
+    /** Null when the laptop's familymon cannot switch games off yet. */
+    val games: Games? = null,
     val control: Control = Control(),
     val lastRequest: LastRequest? = null,
     val heartbeat: Heartbeat? = null,
@@ -75,6 +77,7 @@ data class Block(val up: Boolean = false, val subject: String? = null, val until
 data class Limits(
     val gamesLeftSeconds: Double? = null,
     val gamesLimitSeconds: Double? = null,
+    val gamesLimited: Boolean = false,
     val timeLeftSeconds: Double? = null,
     val openNow: Boolean = true,
     val openUntil: String? = null,
@@ -86,6 +89,13 @@ data class Extra(
     val gamesMinutesMax: Int = 120,
     val openUntil: String? = null,
 )
+
+/**
+ * `off`: no games for the rest of the day. They close at `from`. `failing`: they did not, the
+ * laptop could not take the game time away yet.
+ */
+@Serializable
+data class Games(val off: Boolean = false, val from: String? = null, val failing: Boolean = false)
 
 @Serializable
 data class Control(
@@ -166,6 +176,11 @@ sealed interface Press {
     data class Games(val minutes: Int) : Press {
         override val path = "extra"
         override val fields = mapOf("games" to "$minutes")
+    }
+
+    data class GamesToday(val on: Boolean) : Press {
+        override val path = "games"
+        override val fields = mapOf("games" to if (on) "on" else "off")
     }
 
     data class OpenUntil(val until: LocalTime) : Press {

@@ -14,6 +14,7 @@ These messages pop up on the child's screen, under the name "familymon":
 | You switch school time or free time on by hand | "Switched on by your parent until 18:00." When you stop it, a message says so too. |
 | You switch bedtime or a break on by hand | "The laptop locks at 20:03 … Save your work now." This is two to three minutes ahead. When you end it early, a message says so too. |
 | You give more game time with a button | "30 more minutes of games today." |
+| You switch games off for the day | "Your parent switched games off for the rest of the day. They close at 16:07. Save your game now." When you allow them again, a message says so too. |
 | You keep the laptop open longer with a button | "The laptop is open until 22:00 today." |
 | Private evening time begins, if you set one | Until when no pictures are taken, and that game time still counts. |
 
@@ -71,7 +72,7 @@ With a normal account, without administrator rights, the child cannot stop famil
 | Use a phone or another computer | No |
 | Press the dashboard's buttons from another device, if they know the password, and so give themselves extra time | Yes: "Switched on by hand" or "extra" time on the dashboard. [Change the password](dashboard/setup.md#change-the-password) |
 
-Outside the school block no site is blocked and every browser may be used. Allowed hours and game time still hold.
+Outside the school block no site is blocked and every browser may be used. The one exception is a day on which you [switch games off](operate/today.md#no-games-today): then the listed game sites and private windows are blocked in Chrome. Allowed hours and game time still hold.
 
 Somebody with administrator rights, or who can start the laptop from a USB stick, can get around everything. Give the child a normal account, and protect the firmware settings with a password.
 

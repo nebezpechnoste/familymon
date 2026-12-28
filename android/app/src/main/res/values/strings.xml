@@ -27,6 +27,16 @@
     <string name="network_settings">Open the settings</string>
     <string name="network_settings_hint">In the settings choose Permissions, then Nearby devices, then Allow.</string>
 
+    <!-- updates of this app -->
+    <string name="update_title">Version %1$s of this app is ready</string>
+    <string name="update_text">The first time, Android asks you to allow familymon to install apps: allow it, go back and press Update again. The app may close for a moment. Your laptops stay paired.</string>
+    <string name="update_install">Update</string>
+    <string name="update_failed">⚠ The update did not work. The app is as it was; try again.</string>
+    <string name="version">Version %1$s</string>
+    <string name="version_newest">Version %1$s is the newest</string>
+    <string name="version_no_answer">Version %1$s. Could not look for a newer one.</string>
+    <string name="check">Check for updates</string>
+
     <!-- what holds now -->
     <string name="on_schedule">On schedule</string>
     <string name="routine_now">%1$s %2$s</string>
@@ -97,6 +107,10 @@
     <string name="back_to_schedule">Back to schedule</string>
     <string name="end_break">End the break</string>
     <string name="extra_games">More game time today</string>
+    <string name="no_games">No games today</string>
+    <string name="no_games_from">No games today, from %1$s</string>
+    <string name="no_games_failing">⚠ Not in force: game time is still open. The laptop tries again every minute.</string>
+    <string name="games_again">Allow games again</string>
     <string name="plus_minutes">+%1$d min</string>
     <string name="plus_minutes_spoken">%1$d more minutes of games</string>
     <string name="extra_given">Given with the buttons today: %1$d of at most %2$d min</string>
@@ -118,6 +132,9 @@
     <string name="ask_games">%2$d more minutes of games for %1$s?</string>
     <string name="ask_games_text">They count for today only. You cannot take them back.</string>
     <string name="give">Give</string>
+    <string name="ask_no_games">No more games today for %1$s?</string>
+    <string name="ask_no_games_text">Running games close in two to three minutes, and game sites are blocked in Chrome. Everything else stays open. You can allow games again; the game time left then comes back.</string>
+    <string name="switch_off">No games</string>
     <string name="ask_open">%1$s: open until when today?</string>
     <string name="ask_open_text">Only for today. 00:00 means midnight. It cannot be earlier than the normal closing time; for that, use Bedtime.</string>
     <string name="ask_open_now">It closes at %1$s now.</string>
@@ -130,6 +147,8 @@
     <string name="done_schedule">Back on schedule.</string>
     <string name="done_end_break">The break is over.</string>
     <string name="done_games">%1$d more minutes of games given.</string>
+    <string name="done_games_off">No games today. Running games close in two to three minutes.</string>
+    <string name="done_games_on">Games are allowed again.</string>
     <string name="done_open">The laptop stays open until %1$s today.</string>
     <string name="refused">Not done: %1$s</string>
     <string name="refused_no_reason">Not done. The laptop gave no reason.</string>

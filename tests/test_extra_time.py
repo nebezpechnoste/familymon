@@ -48,6 +48,7 @@ class Kpr(Timekpr):
             games_enabled=True,
             games_limit=5400,
             games_left=self.games_left,
+            games_spent=5400 - self.games_left,
         )
 
 
@@ -425,8 +426,18 @@ def test_figures_come_from_timekpr(monkeypatch):
 
     monkeypatch.setattr(timekpr_admin, "_fetch_user_info", info)
     got = timekpr_admin.LiveTimekpr().get_today("kid", 1)
-    assert got == TodayInfo((HourWindow(7),), 86400, 6647, True, 9000, 12)
+    assert got == TodayInfo((HourWindow(7),), 86400, 6647, True, 9000, 12, None)
     assert asked == [("F", "S")]
+
+
+@pytest.mark.parametrize("spent", [5700, 5400, -600])
+def test_the_time_used_comes_from_its_file(tmp_path, monkeypatch, spent):
+    from familymon.policy import timekpr_admin
+
+    Daemon(tmp_path, monkeypatch, last=date.today().isoformat(), games=spent)
+    assert timekpr_admin._games_spent("kid") == spent
+    (tmp_path / "work" / "kid.time").write_text("rubbish")
+    assert timekpr_admin._games_spent("kid") is None
 
 
 class Daemon:
@@ -724,7 +735,7 @@ def test_the_documented_fields_are_the_real_ones(state, kpr, web):  # noqa: F811
     ops.publish_limits(transport=kpr)
     real = web.get("/api/state", auth=AUTH).json()
     assert set(real) == set(documented)
-    for key in ("block", "limits", "extra", "control", "heartbeat", "capture_problems"):
+    for key in ("block", "limits", "extra", "games", "control", "heartbeat", "capture_problems"):
         assert set(real[key]) == set(documented[key]), key
     assert set(real["routine"]) == set(documented["routine"])
     if real["routine"]["then"]:

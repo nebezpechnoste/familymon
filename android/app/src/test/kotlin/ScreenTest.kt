@@ -134,6 +134,69 @@ class ScreenTest {
     }
 
     @Test
+    fun `games can be switched off and on again`() {
+        var state by mutableStateOf(STATE)
+        val presses = mutableListOf<Press>()
+        screen.setContent {
+            FamilymonTheme { Home(listOf(card(state = state)), Network.ALLOWED, onPress = { _, p -> presses += p }) }
+        }
+        screen.onNodeWithText("No games today").assertDoesNotExist() // an older laptop
+        state = STATE.copy(games = Games())
+        screen.waitForIdle()
+        screen.onNodeWithText("No games today").performClick()
+        screen.onNodeWithText("No more games today for Kid?").assertIsDisplayed()
+        assertTrue(presses.isEmpty())
+        screen.onNodeWithText("No games").performClick()
+        // A day without a limit: nothing to add to, but games can be switched off.
+        state = STATE.copy(games = Games(), limits = Limits(gamesLimited = true))
+        screen.waitForIdle()
+        screen.onNodeWithText("No games today").assertExists()
+        screen.onNodeWithText("+15 min").assertDoesNotExist()
+        state = STATE.copy(games = Games(), limits = Limits())
+        screen.waitForIdle()
+        screen.onNodeWithText("No games today").assertDoesNotExist()
+        state = STATE.copy(games = Games(off = true, from = "2027-01-11T16:07:00"))
+        screen.waitForIdle()
+        screen.onNodeWithText("No games today, from 16:07").assertIsDisplayed()
+        screen.onNodeWithText("Not in force", substring = true).assertDoesNotExist()
+        state = state.copy(games = Games(off = true, from = "2027-01-11T16:07:00", failing = true))
+        screen.waitForIdle()
+        screen.onNodeWithText("Not in force", substring = true).assertExists()
+        screen.onNodeWithContentDescription("30 more minutes of games").assertDoesNotExist()
+        screen.onNodeWithText("Allow games again").performClick()
+        assertEquals(listOf<Press>(Press.GamesToday(false), Press.GamesToday(true)), presses)
+        assertEquals(mapOf("games" to "off"), presses[0].fields)
+    }
+
+    @Test
+    fun `an update is offered, and a failed one says so`() {
+        var update by mutableStateOf(UpdateState("1", enabled = true))
+        var pressed = ""
+        screen.setContent {
+            FamilymonTheme {
+                Home(listOf(card()), Network.ALLOWED, update = update,
+                    onUpdate = { pressed += "update " }, onCheck = { pressed += "check " })
+            }
+        }
+        screen.onNodeWithText("Version 1").assertIsDisplayed()
+        screen.onNodeWithText("Check for updates").performClick()
+        update = update.copy(release = Release(2, "2", "a.apk"))
+        screen.waitForIdle()
+        screen.onNodeWithText("Version 2 of this app is ready").assertIsDisplayed()
+        screen.onNodeWithText("Update").performClick()
+        assertEquals("check update ", pressed)
+        update = update.copy(progress = 0.4f)
+        screen.waitForIdle()
+        screen.onNodeWithText("Update").assertDoesNotExist()
+        update = update.copy(progress = null, note = UpdateNote.FAILED)
+        screen.waitForIdle()
+        screen.onNodeWithText("The update did not work", substring = true).assertIsDisplayed()
+        update = UpdateState("1")
+        screen.waitForIdle()
+        screen.onNodeWithText("Check for updates").assertDoesNotExist() // a build of one's own
+    }
+
+    @Test
     fun `extra time is named only where it is what closes the laptop`() {
         var state by mutableStateOf(STATE.copy(extra = Extra(openUntil = "24:00"), limits = Limits(openUntil = "24:00")))
         screen.setContent { FamilymonTheme { Home(listOf(card(state = state)), Network.ALLOWED) } }

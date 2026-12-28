@@ -79,6 +79,7 @@ Safety: run production commands with `sudo`. A non-root run silently reports on 
 | [`enforce grant`](#enforce-grant) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none |
 | [`enforce grants`](#enforce-grants) | READ-ONLY | yes in practice | itself |
 | [`enforce games`](#enforce-games) | READ-ONLY, or WRITES-STATE with `--forget` | yes in practice | itself |
+| [`enforce games-off`, `enforce games-on`](#enforce-games-off-and-games-on) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none |
 | [`enforce revoke`](#enforce-revoke) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none |
 | [`enforce web-block`](#enforce-web-block) | TOUCHES-PROCESSES, WRITES-STATE | yes for a real run | `--dry-run` |
 | [`routine show`](#routine-show) | READ-ONLY | yes in practice | itself |
@@ -103,7 +104,7 @@ familymonctl [-v]
          | dashboard-cert
   mcp
   schedule  {import, refresh, show, notify-tick}
-  enforce   {show, plan, apply, chargeback, grant, grants, games, revoke, web-block}
+  enforce   {show, plan, apply, chargeback, grant, grants, games, games-off, games-on, revoke, web-block}
   routine   {show, start, stop, apply-requests (hidden)}
   policy    {get, validate, set}
   config    {list, get, set}
@@ -364,8 +365,8 @@ familymonctl dashboard [--bind TEXT] [--port INTEGER]
 - Root: no, and in production it deliberately does not run as root: the unit runs it as the `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`. Class: TOUCHES-PROCESSES (long-running network server). It serves the state dir's DB (opened read-only) and `schedule.yaml`. The banner reads the newest heartbeat event and a red line summarises the day's `capture_failed` and `capture_tamper` events.
 - Auth: HTTP Basic (realm `familymon`), one shared user and password from the two env vars. The app raises `RuntimeError` at startup if either is unset or empty. After 10 wrong passwords from one address within 15 minutes that address gets 429, even with the right password.
 - `FAMILYMON_DASH_TLS=on` (also `1`, `true`, `yes`, any letter case) serves HTTPS with the certificate of [`dashboard-cert`](#dashboard-cert). `off`, `0`, `false`, `no`, empty or unset serves HTTP. Without a certificate, or with any other value, the command exits 1; it never falls back to HTTP.
-- Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `GET /api/state`, `GET /api/day?day=`, `POST /routine`, `POST /extra`. Metadata only; no screenshot bytes are served. There is no `/openapi.json`. The routes of the phone app are described in [Dashboard API](dashboard-api.md). With HTTPS, the foot of the page shows the phone code of [`dashboard-cert`](#dashboard-cert).
-- Buttons (today's page: [routines](../dashboard/README.md#switch-a-routine) and [extra time](../dashboard/README.md#extra-time-today)): `POST /routine` and `POST /extra` only leave a request file in `requests/`; root validates and applies it (`familymon-routine.path`). They need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
+- Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `GET /api/state`, `GET /api/day?day=`, `POST /routine`, `POST /extra`, `POST /games`. Metadata only; no screenshot bytes are served. There is no `/openapi.json`. The routes of the phone app are described in [Dashboard API](dashboard-api.md). With HTTPS, the foot of the page shows the phone code of [`dashboard-cert`](#dashboard-cert).
+- Buttons (today's page: [routines](../dashboard/README.md#switch-a-routine) and [extra time](../dashboard/README.md#extra-time-today) and [no games](../dashboard/README.md#no-games-today)): the three `POST` routes only leave a request file in `requests/`; root validates and applies it (`familymon-routine.path`). They need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
 - uvicorn runs with `proxy_headers=False`: `X-Forwarded-For` is ignored.
 - Prints `familymon dashboard binding SCHEME://HOST:PORT`, then runs uvicorn.
 - Safety: binding beyond `127.0.0.1` exposes the kid's activity timeline to the network, in clear unless `FAMILYMON_DASH_TLS=on`. Parent decides.
@@ -688,6 +689,20 @@ familymonctl enforce games [--forget DIR]... [--json]
 sudo familymonctl enforce games
 sudo familymonctl enforce games --forget /home/kid/.local/share/Steam/steamapps/common/OldGame
 ```
+
+### enforce games-off and games-on
+
+No games for the rest of today, and back: what it does and what it leaves alone is in [No games today](../operate/today.md#no-games-today).
+
+```
+familymonctl enforce games-off
+familymonctl enforce games-on
+```
+
+- `games-off` stores the wish in `routines.json` and tells the kid. The game time left is taken away two to three minutes later by the tick of [`enforce web-block`](#enforce-web-block), which also blocks the game sites. Refused without a game budget, when timekpr does not answer, when games are off already, and in the last minutes before midnight.
+- `games-on` adds the seconds that were put aside to timekpr's counter and lifts the site block at once.
+- While games are off, `enforce grant --playtime` is refused.
+- They write the events `games_off` and `games_on`.
 
 ### enforce web-block
 

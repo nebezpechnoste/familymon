@@ -297,3 +297,27 @@ Dated decisions with the reasoning, newest last. Each entry says what was decide
 **Rejected:** a browser page or PWA (it cannot check the certificate itself, so the warning stays). A domain with a public certificate (needs a domain and a renewal path into the home). A private authority on every device (whoever gets its key can imitate any site to them). A WebView wrapper around the dashboard page. A central server (an account and data outside the home). Notifications, for now: without a server they arrive only while the phone can reach the laptop, and may be minutes late.
 
 **Consequences:** `GET /api/state` and `GET /api/day`, and JSON answers to the button routes, written down as a contract in [dashboard-api.md](../reference/dashboard-api.md). The phone code in `dashboard-cert` and at the foot of the page. `/openapi.json` is switched off. Browsers still warn. Not built yet: notifications ("distraction in a lesson" first), use away from home, pairing by QR code.
+
+## 2026-12-28 · No games today, without school time
+
+**Decided:** a button on the dashboard and in the app (also `enforce games-off` and MCP `games_switch`) stops games for the rest of the day. After a two-minute notice the game time left becomes 0, and the domain table's `games` sites are blocked in Chrome. So are private windows (unless `block_private` is `off`) and a Chrome without extensions, where the tab closer does not run. Nothing else is touched. It ends at midnight; "Allow games again" gives back what was left. More game time is refused meanwhile.
+
+**Why:** the parent wanted a day without games that is not a school day: chat, video and other browsers stay. School time does more than that, and it does not even stop a native game that is not on the list. The parent said "no games at all", so browser games are included: the budget only charges them and would not have stopped them. It passes the test for a button: it ends by itself.
+
+**How it fits timekpr:** the counter "left today" is changed, not the day's limit. With a limit of 0, extra minutes given before would still count, and timekpr forgets the time already played above the limit at the next change of the counter, so the full budget would come back. The counter also starts afresh at midnight, and the hourly reconciler leaves it alone. The every-minute tick takes away whatever appears later, for example from a raised limit.
+
+What is remembered is the time used, not the time left: a changed limit does not touch it, and what comes back is what the child would have had without the switch. timekpr's answers give only the time left and never less than 0, so the time used is read from its own file. Every change is written down before it is asked for, and settled at the next look.
+
+**Rejected:** closing other browsers, as in a lesson: they are used for more than games. Blocking `web_block.extra_domains` too: that list is for lessons and holds sites of other kinds. Letting +15 minutes end it: the two buttons would contradict each other.
+
+**Consequences:** `POST /games`, the request actions `games-off` and `games-on`, `games_off` in `routines.json`, `games` in `/api/state`, `ops.games_tick`, and `reason: "games"` in the extension's settings, by which the dashboard tells this from a school block.
+
+## 2026-12-28 · The app updates itself from GitHub releases
+
+**Decided:** the app looks for a newer version in the latest GitHub release of this repository when it is opened, at most every six hours, and installs it after one press. `scripts/release-app.sh` builds and publishes it from a pushed commit, signed on the maintainer's computer. This refines "The parents' Android app talks to each laptop and knows it by its key": for updates alone the app talks to a server outside the home. A build of one's own looks nowhere unless it is given an address.
+
+**Why:** the parents did not want to connect each phone by cable for every version. SmartTube, which the parent named as the example, does the same: a small JSON file and an APK in a GitHub release. Nothing has to be trusted on the way: Android installs an update only if it is signed with the installed app's key and is newer, and the app names itself as the only package the file may hold.
+
+**Rejected:** serving the APK from the children's laptops, which works only at home and needs a new route there. Installing without a press: the app would vanish while it is used. Signing in CI: the key would leave the maintainer's computer. Play or F-Droid: an account and a review for an app with two users.
+
+**Consequences:** `Update.kt`, the permissions `REQUEST_INSTALL_PACKAGES` and `UPDATE_PACKAGES_WITHOUT_USER_ACTION`. Whoever holds the signing key can replace the app on the phones, so the key matters more than before. The latest release of this repository must always be one of the app.

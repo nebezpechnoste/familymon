@@ -19,6 +19,7 @@ import fcntl
 import logging
 import re
 import subprocess
+import time
 from datetime import date
 from pathlib import Path
 
@@ -39,6 +40,8 @@ _USER_ADMIN_IFACE = "com.timekpr.server.user.admin"
 _FILES = Path("/var/lib/timekpr")
 # A daemon that is on the bus but does not answer must not hold up the caller.
 _ANSWER_SECONDS = 5
+# Only one timekpra runs at a time; another one does nothing and exits 0.
+_BUSY_TRIES = 5
 
 _ALL_DAYS = ("1", "2", "3", "4", "5", "6", "7")
 
@@ -104,6 +107,16 @@ def _last_checked(user: str) -> str:
     return _section(_FILES / "work" / f"{user}.time", user).get("last_checked", "")[:10]
 
 
+def _games_spent(user: str) -> int | None:
+    """Today's game time as timekpr counts it. Its answers give only what is
+    left, and never less than 0."""
+    section = _section(_FILES / "work" / f"{user}.time", f"{user}.PLAYTIME")
+    try:
+        return int(section["playtime_spent_balance"])
+    except KeyError, ValueError:
+        return None
+
+
 @contextlib.contextmanager
 def _day_file():
     """One process at a time, or a slower one would reset the game time after
@@ -163,6 +176,15 @@ def _begin_day(user: str, *, counters: bool = True) -> None:
 
 
 def _timekpra(what: str, args: list[str]) -> None:
+    for _ in range(_BUSY_TRIES):
+        if _run_timekpra(what, args):
+            return
+        time.sleep(1)
+    raise TimekprError(f"another timekpra is running, close it first ({what})")
+
+
+def _run_timekpra(what: str, args: list[str]) -> bool:
+    """False: it did nothing, because another one was running."""
     argv = ["timekpra", *args]
     logger.info("%s: %s", what, " ".join(argv))
     try:
@@ -176,10 +198,17 @@ def _timekpra(what: str, args: list[str]) -> None:
     output = (proc.stdout + proc.stderr).lower()
     if "noreply" in output or "did not receive a reply" in output:
         raise TimekprUnclear(f"timekpr gave no answer ({what})")
-    if proc.returncode != 0 or "unexpected error" in output:
+    if "is already running for user" in output:
+        return False
+    if (
+        proc.returncode != 0
+        or "unexpected error" in output
+        or "failed to obtain connection" in output
+    ):
         raise TimekprError(
             f"timekpra failed ({what}, rc={proc.returncode}): {proc.stdout} {proc.stderr}"
         )
+    return True
 
 
 def _every_hour(hours: str) -> str:
@@ -309,6 +338,7 @@ class LiveTimekpr:
             games_enabled=bool(config.get("PLAYTIME_ENABLED", False)),
             games_limit=games[weekday],
             games_left=int(config["PLAYTIME_LEFT_DAY"]),
+            games_spent=_games_spent(user),
         )
 
     def adjust_playtime_left(self, user: str, delta_seconds: int) -> None:

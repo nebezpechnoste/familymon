@@ -222,6 +222,7 @@ def test_lesson_block_page_is_plain_browsing():
     for title in (
         "discord.com — blocked during the lesson - Google Chrome",
         "web.whatsapp.com — blocked during the lesson - Google Chrome",
+        "poki.com — blocked, no games today - Google Chrome",
     ):
         cls = c.classify(1, [_win("google-chrome", title, active=True)])
         assert cls.category is Category.BROWSING_OTHER, title
