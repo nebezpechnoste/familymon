@@ -6,6 +6,11 @@ the loop can skip pointless screenshots:
   - session backgrounded (fast-user-switched away)  -> stale/black Wayland frame
   - session locked (lock screen showing)            -> no useful content
 
+The second one is only a hint: logind lets the session's owner set LockedHint
+with one call, because their screen locker reports it. So `locked` never skips
+a screenshot by itself; the capture backend asks KWin (`SessionStatus.locked`
+goes to it as `locked_hint`).
+
 Both cases: record window metadata, skip the screenshot, tag the reason.
 
 Why we enumerate sessions instead of trusting XDG_SESSION_ID: the capture
@@ -48,14 +53,17 @@ class SessionStatus:
     queried: bool = True
 
     def suppress_reason(self) -> str | None:
-        """Why the screenshot should be skipped this tick, or None to capture."""
+        """Why the screenshot should be skipped this tick, or None to capture.
+        A lock is not among the reasons, see `locked_hint`."""
         if not self.found:
             return None  # fail-open
-        if not self.active:
-            return "session_inactive"
-        if self.locked:
-            return "session_locked"
-        return None
+        return None if self.active else "session_inactive"
+
+    @property
+    def locked_hint(self) -> bool:
+        """logind says the screen in front of the user is locked. The user can
+        set this, so it has to be confirmed."""
+        return self.found and self.active and self.locked
 
 
 def session_label(status: SessionStatus) -> str:

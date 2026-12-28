@@ -57,7 +57,7 @@ After a press the page says "Given for today." and reloads once. If it was refus
 "today" and the dates beside it move between days. The routine box is only on today's page. Reload the page to see what is new. From top to bottom:
 
 - **Capture line.** Is it recording now? See [below](#is-it-recording).
-- **Red line, "This day: …".** Captures that failed, or forged data that was rejected. One failed capture can be chance; many are worth a question ([details](../operate/troubleshoot.md#capture_failed-and-capture_tamper-events)).
+- **Red line, "This day: …".** Captures that failed, or forged data that was rejected. One failed capture can be chance; many are worth a question ([details](../operate/troubleshoot.md#capture_failed-and-capture_tamper-events)). It also shows a faked screen lock and a window hidden from the taskbar. Both were recorded anyway ([details](../operate/troubleshoot.md#fake_lock-and-hidden_window-events)).
 - **Notes on the day.** "Switched on by hand" lists the routines of that day. "School break" says why lessons are not checked. "Personal time" says why there are no app names and titles.
 - **Time by category.** Each minute counts for one category only, the most telling one on screen: a visible game beats the browser beside it. `idle` is a locked screen or a session in the background; an unlocked laptop nobody touches still counts as what is on it. `unknown` is not classified yet (this catches up every five minutes) or not recognised.
 - **Conflicts.** Games, chat, social media or known video sites during a lesson. A reason to ask, not a proof: the program may be wrong about a window.

@@ -12,8 +12,13 @@ def test_inactive_suppresses_as_inactive():
     )
 
 
-def test_locked_suppresses_as_locked():
-    assert SessionStatus(found=True, active=True, locked=True).suppress_reason() == "session_locked"
+def test_a_lock_is_only_a_hint():
+    """The user can set logind's LockedHint, so it never skips a screenshot by
+    itself; the backend asks KWin."""
+    status = SessionStatus(found=True, active=True, locked=True)
+    assert status.suppress_reason() is None and status.locked_hint
+    assert not SessionStatus(found=True, active=True, locked=False).locked_hint
+    assert not SessionStatus(found=True, active=False, locked=True).locked_hint
 
 
 def test_inactive_takes_precedence_over_locked():
@@ -54,7 +59,7 @@ async def test_status_reads_discovered_session(monkeypatch):
 
     status = await s.status()
     assert status.found and status.locked
-    assert status.suppress_reason() == "session_locked"
+    assert status.locked_hint
 
 
 async def test_status_fails_open_when_no_graphical_session(monkeypatch):

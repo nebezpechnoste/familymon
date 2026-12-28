@@ -23,7 +23,8 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `capture/supervisor.py` | The production capture loop (`capture-supervise`, root): follows the kid's session via logind, writes a nonce-bearing KWin script per tick, runs `capture-probe` as the kid, then does game detection, dedup, persistence and `capture_failed` / `capture_tamper` events as root. |
 | `capture/loop.py` | The in-session dev loop (`capture-run`, `capture-once`): snapshot, pHash dedup, persist. |
 | `capture/persist.py` | Writes `Capture` rows and PNGs (screenshot directories 0700, files 0600, root only). |
-| `capture/session_state.py` | logind lock/active detection; yields `session_locked` / `session_inactive` suppress reasons. |
+| `capture/session_state.py` | logind lock/active detection; yields the `session_inactive` suppress reason and `locked_hint`, which the backend checks with KWin before it skips a picture as `session_locked`. |
+| `capture/shell_windows.py` | Tells Plasma's own windows from others that are kept off the taskbar. |
 | `capture/messaging_skip.py` | Messaging-window matcher (`messaging_apps.yaml`). |
 | `capture/redact.py` | Black-box redaction of messaging windows from KWin geometry. |
 | `capture/games.py` | Trust-resistant game detection (installed Steam library + curated list) plus the remembered `known_games.json`. |
@@ -90,9 +91,9 @@ familymon user (dashboard unit, sandboxed)
 
 Capture to dashboard:
 
-1. `capture-supervise` ticks every `FAMILYMON_INTERVAL` seconds (default 60). Per tick it asks logind whether the kid has a graphical session (none: the tick is skipped and nothing is recorded), then runs the probe as the kid. The probe enumerates windows, drops windows that are both skipPager and skipTaskbar, takes a screenshot with `spectacle`, redacts messaging windows, and returns the result. Root then computes pHash, drops duplicates of the last 8 hashes (Hamming distance under 4), checks for a running game, and persists.
+1. `capture-supervise` ticks every `FAMILYMON_INTERVAL` seconds (default 60). Per tick it asks logind whether the kid has a graphical session (none: the tick is skipped and nothing is recorded), then runs the probe as the kid. The probe enumerates windows, drops Plasma's own windows (`capture/shell_windows.py`), takes a screenshot with `spectacle`, redacts messaging windows, and returns the result. Root then computes pHash, drops duplicates of the last 8 hashes (Hamming distance under 4), checks for a running game, and persists.
 2. A `Capture` row is written whenever the window list arrived. If it did not, no screenshot is taken (`window_list_unavailable`) and a `capture_failed` event is written instead. The PNG is written only if bytes exist and the frame is not a duplicate. The DB stores the path, never image bytes.
-3. If the session is locked or inactive, window metadata is recorded and the screenshot is skipped (`screenshot_skipped_reason`: `session_locked` or `session_inactive`).
+3. If the session is locked (logind says so and KWin confirms it) or inactive, window metadata is recorded and the screenshot is skipped (`screenshot_skipped_reason`: `session_locked` or `session_inactive`).
 4. `classify` writes one `Classification` per capture. Exactly one category is chosen across the windows on screen: minimized windows, windows on another desktop or activity, and windows completely covered by one above them are left out (the focused window always counts). Priority, highest first: games, video, social, school, homework, code, productivity, messaging, music, browsing_other, idle, unknown. Ties break on confidence. `present_categories` records the others. Overlap-aware time stats are not built.
 5. The dashboard and `conflicts` read captures and classifications. Both use `find_conflicts` (a school-category block plus games/social/messaging, or video with a streaming brand in the title).
 

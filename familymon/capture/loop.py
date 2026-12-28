@@ -44,10 +44,14 @@ async def run_one_tick(
     gamelib: GameLibrary | None = None,
 ) -> TickOutcome:
     suppress_reason: str | None = None
+    locked_hint = False
     if session_state is not None:
-        suppress_reason = (await session_state.status()).suppress_reason()
+        status = await session_state.status()
+        suppress_reason, locked_hint = status.suppress_reason(), status.locked_hint
 
-    result = await backend.snapshot(suppress_screenshot_reason=suppress_reason)
+    result = await backend.snapshot(
+        suppress_screenshot_reason=suppress_reason, locked_hint=locked_hint
+    )
 
     active = result.active_window
     phash_hex: str | None = None

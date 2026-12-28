@@ -145,7 +145,9 @@ async def _probe_once(request: dict):
     async with KWinWaylandBackend(
         script_path=Path(script) if script else None, nonce=nonce
     ) as backend:
-        return await backend.snapshot(suppress_screenshot_reason=suppress)
+        return await backend.snapshot(
+            suppress_screenshot_reason=suppress, locked_hint=bool(request.get("locked_hint"))
+        )
 
 
 @main.command("dashboard")

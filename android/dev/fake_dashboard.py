@@ -64,7 +64,12 @@ class Laptop:
             "control": {"enabled": True, "why_not": None, "break_minutes": 30},
             "last_request": None,
             "heartbeat": {"status": "ok" if busy else "idle", "session": "active", "age_seconds": 12.0},
-            "capture_problems": {"capture_failed": 0, "capture_tamper": 0},
+            "capture_problems": {
+                "capture_failed": 0,
+                "capture_tamper": 0,
+                "fake_lock": 0,
+                "hidden_window": 0,
+            },
             "seconds_per_category": (
                 {"homework": 5400.0, "games": 3900.0, "video": 1260.0, "messaging": 900.0,
                  "browsing_other": 600.0, "music": 300.0, "idle": 120.0}

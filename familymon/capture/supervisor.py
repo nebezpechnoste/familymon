@@ -27,7 +27,10 @@ What that buys:
     tick's nonce (kwin_wayland._WindowSink).
   * A tick that fails while the session exists is recorded as a
     `capture_failed` event, and rejected window-list pushes as
-    `capture_tamper`, so interference is visible instead of silent.
+    `capture_tamper`, so interference is visible instead of silent. So are a
+    lock that logind reports and KWin denies (`fake_lock`) and a program's
+    window kept off the taskbar (`hidden_window`); both ticks are recorded in
+    full.
 
 What it can't stop: the user can still make a tick fail (kill the helper,
 restart KWin, log out). That is detected, not prevented; see heartbeat.py.
@@ -54,6 +57,7 @@ from familymon.capture.games import GameLibrary
 from familymon.capture.kwin_wayland import new_nonce, render_window_list_script
 from familymon.capture.persist import CapturePersistence
 from familymon.capture.session_state import SessionState, session_label
+from familymon.capture.shell_windows import NOTABLE_HEIGHT, NOTABLE_WIDTH
 from familymon.policy.personal_time import SKIP_REASON, PersonalTimeWindow
 from familymon.storage.models import Event
 
@@ -195,7 +199,8 @@ async def run_probe(
         return ProbeOutcome(None, f"probe output unreadable: {str(e)[:200]}")
 
 
-type Probe = Callable[[str | None], Awaitable[ProbeOutcome]]
+# (reason to skip the screenshot, logind says locked)
+type Probe = Callable[[str | None, bool], Awaitable[ProbeOutcome]]
 type WindowLookup = Callable[[datetime], PersonalTimeWindow | None]
 
 
@@ -244,6 +249,22 @@ def _event(sessions: sessionmaker, kind: str, data: dict, at: datetime) -> None:
         s.commit()
 
 
+def _hidden_windows(result: CaptureResult) -> list[str]:
+    """Classes of the windows of some size that are on screen but kept off the
+    taskbar and the pager."""
+    windows = [w for w in (result.active_window, *result.other_windows) if w is not None]
+    return sorted(
+        {
+            (w.wm_class or "unknown")[:100]
+            for w in windows
+            if w.unlisted
+            and not w.hidden
+            and w.width >= NOTABLE_WIDTH
+            and w.height >= NOTABLE_HEIGHT
+        }
+    )
+
+
 async def supervised_tick(
     *,
     session_state: SessionState,
@@ -259,14 +280,15 @@ async def supervised_tick(
 
     `personal_time`: the tick falls in the policy's personal-time window, so
     no screenshot is taken (a locked or inactive session skips it anyway, and
-    that reason wins so the row still classifies as idle) and the row is
+    that reason wins so the row still classifies as idle; a lock counts only
+    when KWin confirms it) and the row is
     flagged for the dashboard to hide its details."""
     status = await session_state.status()
     if status.queried and not status.found:
         return SupervisedTick(None, skipped="no_session")
 
     suppress = status.suppress_reason() or (SKIP_REASON if personal_time else None)
-    outcome = await probe(suppress)
+    outcome = await probe(suppress, status.locked_hint)
     result = outcome.result
     session = session_label(status)
     at = now()
@@ -285,6 +307,20 @@ async def supervised_tick(
         error = outcome.error or "KWin window list unavailable"
         _event(sessions, "capture_failed", {"error": error, "session": session}, at)
         return SupervisedTick(None, error=error)
+
+    # logind is asked again: an ordinary unlock during the tick looks the same.
+    if (
+        status.locked_hint
+        and result.screen_locked is False
+        and (await session_state.status()).locked_hint
+    ):
+        _event(sessions, "fake_lock", {"session": session}, at)
+    if result.screenshot_skipped_reason not in ("session_locked", "session_inactive"):
+        hidden = _hidden_windows(result)
+        if hidden:
+            # Personal time keeps app names out of the parent's view.
+            data = {"count": len(hidden)} if personal_time else {"windows": hidden[:10]}
+            _event(sessions, "hidden_window", data | {"session": session}, at)
 
     # Root's clock, not the probe's.
     result = result.model_copy(update={"captured_at": at})
@@ -335,14 +371,19 @@ async def run_supervisor(
     gamelib_at = float("-inf")
     gate = PersonalTimeGate(personal_time) if personal_time is not None else None
 
-    async def probe(suppress: str | None) -> ProbeOutcome:
+    async def probe(suppress: str | None, locked_hint: bool) -> ProbeOutcome:
         target = session_target(user)
         if target is None:
             return ProbeOutcome(None, "no session bus")
         with kwin_script_drop(script_dir) as (script, nonce):
             return await run_probe(
                 probe_argv(target),
-                {"suppress": suppress, "script": str(script), "nonce": nonce},
+                {
+                    "suppress": suppress,
+                    "locked_hint": locked_hint,
+                    "script": str(script),
+                    "nonce": nonce,
+                },
             )
 
     try:

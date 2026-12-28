@@ -33,6 +33,7 @@ from dbus_next.constants import BusType, RequestNameReply
 from .backend import CaptureResult, WindowSnapshot
 from .messaging_skip import MessagingSkipList
 from .redact import redact_messaging_regions
+from .shell_windows import is_shell_window
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,7 @@ try {
             skipPager: w.skipPager,
             skipTaskbar: w.skipTaskbar,
             windowType: w.windowType,
+            kind: "" + w,
             stack: stackIndex(order, w),
             x: g.x, y: g.y, width: g.width, height: g.height
         });
@@ -99,6 +101,11 @@ callDBus(
     JSON.stringify(out)
 );
 """
+
+LOCK_RECHECK_SECONDS = 2.0
+_NO_LOCK_SCREEN = frozenset(
+    f"org.freedesktop.DBus.Error.Unknown{what}" for what in ("Object", "Interface", "Method")
+)
 
 SINK_NAME = "org.familymon.WindowSink"
 _SINK_PATH = "/sink"
@@ -226,14 +233,15 @@ def _stack_index(value: object) -> int | None:
     return int(value)
 
 
-def _parse_window_list(raw: dict) -> _WindowList:
+def _parse_window_list(raw: dict, compositor_pid: int | None = None) -> _WindowList:
     desktop = raw.get("currentDesktop") or None
     activity = raw.get("currentActivity") or None
     windows: list[WindowSnapshot] = []
     for w in raw.get("windows", []):
-        # Filter out Plasma's own internal/decoration windows. These have
-        # both skipPager and skipTaskbar set and add only noise.
-        if w.get("skipPager") and w.get("skipTaskbar"):
+        # Plasma's own windows (desktop, panels, popups) have both flags set
+        # and add only noise. Any other window with them stays, marked.
+        unlisted = bool(w.get("skipPager") and w.get("skipTaskbar"))
+        if unlisted and is_shell_window(w, compositor_pid):
             continue
         windows.append(
             WindowSnapshot(
@@ -249,6 +257,7 @@ def _parse_window_list(raw: dict) -> _WindowList:
                 width=float(w.get("width") or 0.0),
                 height=float(w.get("height") or 0.0),
                 stack=_stack_index(w.get("stack")),
+                unlisted=unlisted,
             )
         )
     return _WindowList(
@@ -313,22 +322,64 @@ class KWinWaylandBackend:
 
         return self
 
-    async def _kwin_sender(self) -> str | None:
-        """KWin's unique bus name: the only sender the sink trusts."""
+    async def _ask_bus(self, member: str, name: str) -> Any:
+        """One question about a bus name to the bus itself; None on an error."""
         assert self._bus is not None
         reply = await self._bus.call(
             Message(
                 destination="org.freedesktop.DBus",
                 path="/org/freedesktop/DBus",
                 interface="org.freedesktop.DBus",
-                member="GetNameOwner",
+                member=member,
                 signature="s",
-                body=["org.kde.KWin"],
+                body=[name],
             )
         )
         if reply is None or reply.message_type != MessageType.METHOD_RETURN:
             return None
         return reply.body[0]
+
+    async def _kwin_sender(self) -> str | None:
+        """KWin's unique bus name: the only sender the sink trusts."""
+        return await self._ask_bus("GetNameOwner", "org.kde.KWin")
+
+    async def _ask_kwin_locked(self) -> bool | None:
+        """KWin runs the lock screen, so it knows. Asked on its own bus
+        connection, not under the name org.freedesktop.ScreenSaver, which any
+        program may take. None: no answer."""
+        assert self._bus is not None
+        try:
+            kwin = await self._kwin_sender()
+            if kwin is None:
+                return None
+            reply = await asyncio.wait_for(
+                self._bus.call(
+                    Message(
+                        destination=kwin,
+                        path="/ScreenSaver",
+                        interface="org.freedesktop.ScreenSaver",
+                        member="GetActive",
+                    )
+                ),
+                timeout=3.0,
+            )
+        except Exception as e:
+            logger.warning("could not ask KWin for the lock state: %s", e)
+            return None
+        if reply is None:
+            return None
+        if reply.message_type == MessageType.ERROR:
+            # A KWin started without a lock screen cannot be locked.
+            return False if reply.error_name in _NO_LOCK_SCREEN else None
+        return bool(reply.body[0]) if reply.body else None
+
+    async def _screen_locked(self) -> bool | None:
+        locked = await self._ask_kwin_locked()
+        if locked is False:
+            # The lock screen may be just coming up, or going away.
+            await asyncio.sleep(LOCK_RECHECK_SECONDS)
+            locked = await self._ask_kwin_locked()
+        return locked
 
     async def _unload_script(self) -> None:
         try:
@@ -366,6 +417,7 @@ class KWinWaylandBackend:
 
         try:
             kwin = await self._kwin_sender()
+            kwin_pid = await self._ask_bus("GetConnectionUnixProcessID", kwin) if kwin else None
         except Exception as e:
             logger.warning("could not resolve KWin's bus name: %s", e)
             return empty
@@ -392,7 +444,7 @@ class KWinWaylandBackend:
         if raw.get("err"):
             logger.warning("KWin script error: %s", raw["err"])
 
-        return _parse_window_list(raw)
+        return _parse_window_list(raw, kwin_pid)
 
     async def _spectacle(self) -> bytes:
         with tempfile.NamedTemporaryFile(
@@ -425,8 +477,15 @@ class KWinWaylandBackend:
             with contextlib.suppress(OSError):
                 out_path.unlink(missing_ok=True)
 
-    async def snapshot(self, *, suppress_screenshot_reason: str | None = None) -> CaptureResult:
+    async def snapshot(
+        self, *, suppress_screenshot_reason: str | None = None, locked_hint: bool = False
+    ) -> CaptureResult:
+        locked = await self._screen_locked() if locked_hint else None
+        if locked:
+            suppress_screenshot_reason = "session_locked"
         result = await self._snapshot(suppress_screenshot_reason)
+        if locked is not None:
+            result = result.model_copy(update={"screen_locked": locked})
         # Counted last, so pushes that arrive while spectacle runs are included.
         rejected = self.take_sink_rejected()
         return result.model_copy(update={"sink_rejected": rejected}) if rejected else result

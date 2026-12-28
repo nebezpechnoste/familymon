@@ -9,9 +9,10 @@ integration by the smoke script.
 import io
 import json
 import re
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from dbus_next import Message, MessageType
 from PIL import Image
 
 from familymon.capture.backend import WindowSnapshot
@@ -458,3 +459,143 @@ async def test_no_picture_when_the_second_look_fails_or_the_screens_changed():
         backend._spectacle.return_value = _png(100, 100)
         result = await backend.snapshot()
         assert result.screenshot_bytes is None and result.screenshot_skipped_reason == reason
+
+
+# ---- the lock is checked with KWin ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("answers", "personal", "reason", "locked"),
+    [
+        ([True], None, "session_locked", True),
+        ([True], "personal_time", "session_locked", True),
+        ([False, True], None, "session_locked", True),  # the lock screen was coming up
+        ([False, False], None, None, False),
+        ([False, False], "personal_time", "personal_time", False),
+        ([None], None, None, None),
+    ],
+)
+async def test_only_a_lock_kwin_confirms_skips_the_picture(
+    monkeypatch, answers, personal, reason, locked
+):
+    monkeypatch.setattr("familymon.capture.kwin_wayland.LOCK_RECHECK_SECONDS", 0)
+    backend = _make_backend(_skip())
+    backend._enumerate_windows.return_value = _winlist([_browser("Maths")])
+    backend._spectacle.return_value = _png()
+    backend._ask_kwin_locked = AsyncMock(side_effect=answers)
+    result = await backend.snapshot(suppress_screenshot_reason=personal, locked_hint=True)
+    assert result.screenshot_skipped_reason == reason and result.screen_locked is locked
+    assert (result.screenshot_bytes is not None) == (reason is None)
+    assert backend._ask_kwin_locked.await_count == len(answers)
+
+
+async def test_kwin_is_not_asked_without_the_hint():
+    backend = _make_backend(_skip())
+    backend._enumerate_windows.return_value = _winlist([])
+    backend._spectacle.return_value = b""
+    backend._ask_kwin_locked = AsyncMock()
+    assert (await backend.snapshot()).screen_locked is None
+    backend._ask_kwin_locked.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("reply", "locked"),
+    [
+        ({"message_type": MessageType.METHOD_RETURN, "signature": "b", "body": [True]}, True),
+        ({"message_type": MessageType.METHOD_RETURN, "signature": "b", "body": [False]}, False),
+        ({"error_name": "org.freedesktop.DBus.Error.UnknownObject"}, False),
+        ({"error_name": "org.freedesktop.DBus.Error.NoReply"}, None),
+        (TimeoutError(), None),
+    ],
+)
+async def test_the_lock_question_goes_to_kwins_own_connection(reply, locked):
+    backend = _make_backend(_skip())
+    asked = []
+
+    async def call(msg):
+        asked.append((msg.destination, msg.member))
+        if msg.member == "GetNameOwner":
+            return Message(
+                message_type=MessageType.METHOD_RETURN, reply_serial=1, signature="s", body=[":1.7"]
+            )
+        if isinstance(reply, Exception):
+            raise reply
+        return Message(**{"message_type": MessageType.ERROR, "reply_serial": 1} | reply)
+
+    backend._bus = Mock(call=call)
+    assert await backend._ask_kwin_locked() is locked
+    assert asked[-1] == (":1.7", "GetActive")
+
+
+# ---- windows kept off the taskbar -------------------------------------------
+
+_FLAGS = {"skipPager": True, "skipTaskbar": True}
+_KWIN_PID = 77
+
+
+def _parse(monkeypatch, *windows, shell_pids=()):
+    from familymon.capture import kwin_wayland, shell_windows
+
+    monkeypatch.setattr(shell_windows, "runs_shell_program", lambda pid: pid in shell_pids)
+    raw = {"windows": [{"pid": 5, "kind": "KWin::XdgToplevelWindow(0x1)"} | w for w in windows]}
+    return kwin_wayland._parse_window_list(raw, _KWIN_PID).windows
+
+
+def test_flags_alone_do_not_drop_a_window(monkeypatch):
+    kept = _parse(
+        monkeypatch,
+        {"resourceClass": "google-chrome", **_FLAGS},
+        {"resourceClass": "plasmashell", **_FLAGS},  # any program may call itself that
+        {"resourceClass": "x11 game", "kind": "KWin::X11Window(0x2)", "pid": 9, **_FLAGS},
+        {"resourceClass": "x11 kwin", "kind": "KWin::X11Window(0x3)", "pid": _KWIN_PID, **_FLAGS},
+        {"resourceClass": "no pid", "pid": None, **_FLAGS},
+        {"resourceClass": "konsole"},
+        {"resourceClass": "half", "skipTaskbar": True},
+        shell_pids={9},
+    )
+    assert [(w.wm_class, w.unlisted) for w in kept] == [
+        ("google-chrome", True),
+        ("plasmashell", True),
+        ("x11 game", True),
+        ("x11 kwin", True),
+        ("no pid", True),
+        ("konsole", False),
+        ("half", False),
+    ]
+
+
+def test_plasmas_own_windows_are_left_out(monkeypatch):
+    kept = _parse(
+        monkeypatch,
+        {"resourceClass": "plasmashell", "pid": 9, **_FLAGS},
+        {"resourceClass": "kwin_wayland", "pid": _KWIN_PID, **_FLAGS},
+        {"resourceClass": None, "pid": None, "kind": "KWin::InternalWindow(0x4)", **_FLAGS},
+        shell_pids={9},
+    )
+    assert kept == []
+
+
+async def test_a_chat_hidden_from_the_taskbar_is_still_blacked_out(monkeypatch):
+    chat = {"resourceClass": "telegram-desktop", "width": 50, "height": 100, **_FLAGS}
+    backend = _make_backend(_skip("telegram-desktop"))
+    backend._enumerate_windows.return_value = _winlist(_parse(monkeypatch, chat))
+    backend._spectacle.return_value = _png()
+    result = await backend.snapshot()
+    assert result.messaging_present and result.screenshot_redacted
+
+
+def test_a_shell_program_is_known_by_its_file_not_its_path(tmp_path):
+    from familymon.capture.shell_windows import runs_shell_program
+
+    usr, proc = tmp_path / "usr", tmp_path / "proc"
+    (usr / "bin").mkdir(parents=True)
+    (usr / "bin/plasmashell").write_text("real")
+    fake = tmp_path / "home/bin/plasmashell"
+    fake.parent.mkdir(parents=True)
+    fake.write_text("fake")
+    for pid, program in ((1, usr / "bin/plasmashell"), (2, fake)):
+        (proc / str(pid)).mkdir(parents=True)
+        (proc / str(pid) / "exe").symlink_to(program)
+    assert runs_shell_program(1, usr=usr, proc=proc)
+    assert not runs_shell_program(2, usr=usr, proc=proc)
+    assert not runs_shell_program(3, usr=usr, proc=proc)

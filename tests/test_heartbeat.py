@@ -151,10 +151,12 @@ def test_capture_problems_counts_the_days_events(sessions: sessionmaker):
             ("capture_failed", 9),
             ("capture_failed", 10),
             ("capture_tamper", 11),
+            ("fake_lock", 11),
+            ("hidden_window", 12),
             ("heartbeat", 11),
             ("capture_failed", 25),
         ):
             s.add(Event(at=day + timedelta(hours=hour), kind=kind, data={}))
         s.commit()
     got = capture_problems(sessions, day, day + timedelta(days=1))
-    assert got == {"capture_failed": 2, "capture_tamper": 1}
+    assert got == {"capture_failed": 2, "capture_tamper": 1, "fake_lock": 1, "hidden_window": 1}

@@ -35,6 +35,10 @@ class WindowSnapshot(BaseModel):
     # captures, an older KWin). The classifier uses it to skip windows another
     # window covers completely; redaction ignores it (over-redacting is safe).
     stack: int | None = None
+    # Kept off the taskbar and the pager although it is not one of Plasma's own
+    # windows (capture/shell_windows.py). A window rule does that to any window,
+    # and a few programs do it themselves. Not stored in the row.
+    unlisted: bool = False
 
     @property
     def hidden(self) -> bool:
@@ -70,6 +74,9 @@ class CaptureResult(BaseModel):
     # False when KWin's window list never arrived (timeout, script failure):
     # the tick saw nothing, and no screenshot was taken.
     window_list_ok: bool = True
+    # KWin's own answer to "is the screen locked?", asked only when logind says
+    # so. None: not asked, or no answer.
+    screen_locked: bool | None = None
 
 
 @runtime_checkable
@@ -82,16 +89,22 @@ class CaptureBackend(Protocol):
 
     name: str
 
-    async def snapshot(self, *, suppress_screenshot_reason: str | None = None) -> CaptureResult:
+    async def snapshot(
+        self, *, suppress_screenshot_reason: str | None = None, locked_hint: bool = False
+    ) -> CaptureResult:
         """One full tick: active window, all windows, foreground screenshot.
 
         Returning a CaptureResult with `screenshot_bytes=None` is valid
         — e.g. when the active window matches the messaging skip list.
 
         `suppress_screenshot_reason`: when set, the backend skips the
-        screenshot and records this reason (e.g. "session_inactive",
-        "session_locked"). Window enumeration still happens. The caller (the
-        loop, via logind) decides when capturing a screenshot is pointless.
+        screenshot and records this reason (e.g. "session_inactive"). Window
+        enumeration still happens. The caller (the loop, via logind) decides
+        when capturing a screenshot is pointless.
+
+        `locked_hint`: logind says the session is locked. The user can set that
+        hint, so the backend checks it, and only a confirmed lock skips the
+        screenshot, as "session_locked" (which wins over the reason above).
         """
         ...
 

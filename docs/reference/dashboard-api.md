@@ -41,7 +41,7 @@ What holds now, and today's totals. Contains no app names and no window titles.
   "control": {"enabled": true, "why_not": null, "break_minutes": 30},
   "last_request": {"id": "9f1c…", "action": "extra", "ok": true, "error": null, "at": "2027-01-11T16:20:04"},
   "heartbeat": {"status": "ok", "session": "active", "age_seconds": 12.0, "last_capture_at": "2027-01-11T16:19:53", "checked_at": "2027-01-11T16:20:00"},
-  "capture_problems": {"capture_failed": 0, "capture_tamper": 0},
+  "capture_problems": {"capture_failed": 0, "capture_tamper": 0, "fake_lock": 0, "hidden_window": 0},
   "seconds_per_category": {"homework": 5400.0, "games": 3900.0},
   "conflicts": [{"start": "2027-01-11T10:05:00", "end": "2027-01-11T10:12:00", "duration_seconds": 420.0, "category": "video", "subject": "Maths"}],
   "school_break": null

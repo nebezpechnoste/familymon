@@ -131,11 +131,15 @@
 </div>
 {% endif %}
 
-{% if problems and (problems.capture_failed or problems.capture_tamper) %}
+{% if problems and problems.values()|sum %}
 <div class="tamper">
   This day:
-  {% if problems.capture_failed %}{{ problems.capture_failed }} capture(s) failed while the session was open{% endif %}{% if problems.capture_failed and problems.capture_tamper %}; {% endif %}
-  {% if problems.capture_tamper %}{{ problems.capture_tamper }} forged window-list attempt(s) rejected{% endif %}.
+  {% set notes = [] %}
+  {% if problems.capture_failed %}{% set _ = notes.append(problems.capture_failed ~ " capture(s) failed while the session was open") %}{% endif %}
+  {% if problems.capture_tamper %}{% set _ = notes.append(problems.capture_tamper ~ " forged window-list attempt(s) rejected") %}{% endif %}
+  {% if problems.fake_lock %}{% set _ = notes.append(problems.fake_lock ~ " capture(s) with a faked screen lock, recorded anyway") %}{% endif %}
+  {% if problems.hidden_window %}{% set _ = notes.append(problems.hidden_window ~ " capture(s) with a window hidden from the taskbar, recorded anyway") %}{% endif %}
+  {{ notes|join("; ") }}.
   Details: <code>sudo familymonctl events --day {{ target_date }}</code>
 </div>
 {% endif %}

@@ -21,7 +21,7 @@ that the monitored user can't stop. It also asks logind whether the user has a
 graphical session: no session means "idle" (nobody to capture, not a fault),
 while stale/dead *with* a session is the signal that capture is being
 interfered with or is broken. The dashboard reads the newest heartbeat event
-(`latest_heartbeat`) and the day's `capture_failed` / `capture_tamper` events
+(`latest_heartbeat`) and the day's events that point at interference
 (`capture_problems`).
 """
 
@@ -155,13 +155,16 @@ def latest_heartbeat(
     return HeartbeatStatus(status, last, age, at, data.get("session"))
 
 
+# What the dashboard counts per day. The supervisor writes them.
+PROBLEM_KINDS = ("capture_failed", "capture_tamper", "fake_lock", "hidden_window")
+
+
 def capture_problems(sessions: sessionmaker, start: datetime, end: datetime) -> dict[str, int]:
-    """Counts of `capture_failed` and `capture_tamper` events in [start, end)."""
-    kinds = ("capture_failed", "capture_tamper")
+    """Counts of the PROBLEM_KINDS events in [start, end)."""
     with sessions() as s:
         rows = s.execute(
             select(Event.kind, func.count())
-            .where(Event.kind.in_(kinds), Event.at >= start, Event.at < end)
+            .where(Event.kind.in_(PROBLEM_KINDS), Event.at >= start, Event.at < end)
             .group_by(Event.kind)
         ).all()
-    return dict.fromkeys(kinds, 0) | dict(rows)
+    return dict.fromkeys(PROBLEM_KINDS, 0) | dict(rows)

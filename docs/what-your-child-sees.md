@@ -63,6 +63,7 @@ With a normal account, without administrator rights, the child cannot stop famil
 |---|---|
 | Disturb the recording, for example by stopping its helper program every minute | Yes: a red line on the dashboard, and "stale" or "DOWN" |
 | Log out or lock the screen | Yes, but it is normal: "Not logged in", or `idle` |
+| Pretend that the screen is locked, or hide a window from the taskbar | Yes: a red line on the dashboard. Both are recorded anyway |
 | Turn off familymon's messages in the desktop settings | **No.** Blocking goes on, the child just gets no warning |
 | Log in on a text screen without a desktop | Nothing is recorded there |
 | Watch video during a lesson | Yes, known video sites are listed as a conflict. They are not blocked unless you add them |

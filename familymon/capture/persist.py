@@ -49,7 +49,7 @@ def _stored_windows(windows: Iterable[WindowSnapshot]) -> list[dict]:
     """The windows as they go into the row, at most _WINDOWS_MAX_BYTES of
     JSON. What is on screen goes first, from the top down, so a pile of
     minimised windows cannot crowd out the one that is being looked at."""
-    dumped = [_trimmed(w).model_dump() for w in windows]
+    dumped = [_trimmed(w).model_dump(exclude={"unlisted"}) for w in windows]
     by_weight = sorted(
         range(len(dumped)),
         key=lambda i: (

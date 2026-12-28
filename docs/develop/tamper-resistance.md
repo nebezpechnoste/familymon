@@ -76,8 +76,16 @@ Some interference can't be prevented from inside the child's own session, only m
 | kills each probe, restarts KWin, or squats the `org.familymon.WindowSink` name | that tick fails | `capture_failed` event `{error, session}`; heartbeat **dead while the session is active**; red line on the dashboard |
 | feeds forged window lists | rejected | `capture_tamper` event `{sink_rejected}`; red line on the dashboard |
 | logs out or locks the screen | nothing to capture (locked: metadata only, no screenshot) | heartbeat `idle` / session `locked`; timekpr still counts time |
+| tells logind that the screen is locked while it is not (`SetLockedHint`) | none: the tick is recorded and classified as usual | `fake_lock` event; red line on the dashboard |
+| hides a window from the taskbar and the pager with a window rule | none: the window is recorded, classified and, if it is a chat, blacked out | `hidden_window` event `{windows}`; red line on the dashboard |
 | switches off familymon notifications in Plasma | lesson-start notices and warnings not shown | not detected. Notifications are advisory; blocking is enforced by Chrome policy and timekpr |
 | logs in on a text console | no capture (no browser or games there) | whether it counts as screen time depends on timekpr-next's session-type settings; check them |
+
+**Is the screen really locked?** logind's `LockedHint` is set by the session's own screen locker, so the child can set it too. It is only a reason to ask. The probe asks KWin, which runs the lock screen, on KWin's own bus connection (`GetActive` on `/ScreenSaver`), and asks again two seconds later before it believes a "no". Only a confirmed lock skips the screenshot and counts as `idle`. After a "no" the root loop reads the hint once more, so that an ordinary unlock during the tick is not reported. If KWin does not answer, the tick is recorded in full, without an event.
+
+**Which windows are left out?** Plasma's own (desktop, panels, popups, the lock screen), and nothing else. They have "skip taskbar" and "skip pager" set, but a window rule sets both on any window, so the flags alone decide nothing (`capture/shell_windows.py`). A window with both flags is left out only if KWin drew it, it belongs to the process that owns KWin's bus connection, or its process runs one of the desktop's own program files. The file itself is compared, not its path, and an X11 window never qualifies, because an X11 program can name any pid. The others are recorded. Those of at least 400×300 on screen also give the event. Left over: a child who loads code of their own into the real `plasmashell` program can still show a window that is left out.
+
+Both checks trust the connection that owns the name `org.kde.KWin`, as the window list does.
 
 The **heartbeat** (`familymon-heartbeat.timer`, root, every minute) asks logind about the child's session. "No captures" while the child is logged in is the alarm. "No captures" while nobody is logged in is `idle`, not a fault. The dashboard shows the watcher's latest verdict, and flags a watcher that has stopped reporting (`watcher_down`).
 

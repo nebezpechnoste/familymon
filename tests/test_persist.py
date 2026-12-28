@@ -131,4 +131,4 @@ def test_an_ordinary_desktop_is_stored_whole(sessions):
         for i in range(60)
     )
     row = _stored(sessions, other_windows=windows)
-    assert row.windows == [w.model_dump() for w in windows]
+    assert row.windows == [w.model_dump(exclude={"unlisted"}) for w in windows]

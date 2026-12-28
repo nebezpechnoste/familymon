@@ -19,6 +19,7 @@ The [rules that are never optional](../../AGENTS.md#rules-that-are-never-optiona
 | Heartbeat `stale` / `dead` / `never`, dashboard says "Capture stale" or "Capture DOWN" | [Heartbeat stale or DOWN](#heartbeat-stale-or-down) |
 | Dashboard says "Capture DOWN while the session is active" | [Capture DOWN while the session is active](#capture-down-while-the-session-is-active) |
 | Dashboard shows a red "capture(s) failed ... forged window-list attempt(s)" line, or `events` lists `capture_failed` / `capture_tamper` | [capture_failed and capture_tamper events](#capture_failed-and-capture_tamper-events) |
+| The red line says "faked screen lock" or "window hidden from the taskbar", or `events` lists `fake_lock` / `hidden_window` | [fake_lock and hidden_window events](#fake_lock-and-hidden_window-events) |
 | Dashboard says "Heartbeat watcher not running" | [Heartbeat watcher not running](#heartbeat-watcher-not-running) |
 | Rows show `unknown` | [Captures shown as unknown](#captures-shown-as-unknown) |
 | Timers listed but never fire after late login | [Timers not armed](#timers-not-armed) |
@@ -176,6 +177,25 @@ Common `capture_failed` errors:
 **Diagnose.** Establish facts first. A few scattered `capture_failed` events around log-out, suspend/resume, a KWin crash or a Plasma restart are noise. A sustained run (every minute for a long stretch while the session is `active`), or any `capture_tamper`, is worth the parent's attention. Check the timestamps against `loginctl` session history and `journalctl -b -u familymon-capture.service`.
 
 **Fix.** There is nothing to repair for scattered events. For a persistent run: confirm KWin is running in the kid's session, then `sudo systemctl restart familymon-capture.service`. For `capture_tamper`: nothing prevents a same-user process from trying, and the sink rejected it, so no forged data was stored. Tell the parent; **the parent decides** how to respond. Never relax monitoring or add an exception because the kid asks. See [../develop/tamper-resistance.md](../develop/tamper-resistance.md).
+
+## fake_lock and hidden_window events
+
+**Symptom.** The dashboard's red line says "capture(s) with a faked screen lock" or "capture(s) with a window hidden from the taskbar".
+
+```bash
+sudo familymonctl events --day 2026-10-19 --kind fake_lock --kind hidden_window
+```
+
+| Event | Data | Meaning |
+|---|---|---|
+| `fake_lock` | `session` | The system was told that the screen is locked, but it was not. No ordinary program does this |
+| `hidden_window` | `windows` or `count`, `session` | A window of some size was on screen but kept off the taskbar and the pager. `windows` names the programs; in personal time there is only a `count` |
+
+One event is one capture, so about one minute. Nothing was lost: these captures are recorded and classified like any other, and count towards the limits.
+
+**Diagnose.** A `fake_lock` that repeats is deliberate. A `hidden_window` need not be: some programs, above all Windows games, hide a window of theirs from the taskbar themselves. Look at the program in `windows`. For a browser or a game that normally has a taskbar button, look in the kid's System Settings under Window Management, Window Rules.
+
+**Fix.** Nothing to repair. Tell the parent what was seen and for how long; **the parent decides** how to respond.
 
 ## Heartbeat watcher not running
 

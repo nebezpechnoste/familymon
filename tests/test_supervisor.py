@@ -61,11 +61,13 @@ def _result(**kw) -> CaptureResult:
 
 
 class _State:
-    def __init__(self, status: SessionStatus) -> None:
-        self._status = status
+    """Answers with each status in turn, then keeps to the last one."""
+
+    def __init__(self, *status: SessionStatus) -> None:
+        self._status = list(status)
 
     async def status(self) -> SessionStatus:
-        return self._status
+        return self._status.pop(0) if len(self._status) > 1 else self._status[0]
 
 
 ACTIVE = SessionStatus(found=True, active=True, locked=False)
@@ -76,14 +78,14 @@ NONE = SessionStatus(found=False, active=False, locked=False)
 async def _tick(sessions, status, outcome, *, gamelib=None, personal_time=False):
     asked = []
 
-    async def probe(suppress):
-        asked.append(suppress)
+    async def probe(suppress, locked_hint):
+        asked.append((suppress, "locked?") if locked_hint else suppress)
         return outcome
 
     persistence = Mock()
     persistence.write = Mock(return_value=7)
     tick = await supervised_tick(
-        session_state=_State(status),
+        session_state=_State(*(status if isinstance(status, tuple) else (status,))),
         probe=probe,
         persistence=persistence,
         sessions=sessions,
@@ -119,9 +121,67 @@ async def test_good_probe_is_persisted_with_roots_clock(sessions):
     assert _events(sessions) == []
 
 
-async def test_locked_session_asks_the_probe_to_skip_the_screenshot(sessions):
-    _, asked, _ = await _tick(sessions, LOCKED, ProbeOutcome(_result()))
-    assert asked == ["session_locked"]
+async def test_a_locked_session_is_checked_by_the_probe(sessions):
+    really = _result(screen_locked=True, screenshot_skipped_reason="session_locked")
+    _, asked, persistence = await _tick(sessions, LOCKED, ProbeOutcome(really))
+    assert asked == [(None, "locked?")]
+    assert persistence.write.call_args.args[0].screenshot_skipped_reason == "session_locked"
+    assert _events(sessions) == []
+
+
+async def test_a_faked_lock_is_recorded_in_full_and_reported(sessions):
+    tick, _, persistence = await _tick(
+        sessions, LOCKED, ProbeOutcome(_result(screen_locked=False, screenshot_bytes=_png()))
+    )
+    assert tick.capture_id == 7
+    written = persistence.write.call_args.args[0]
+    assert written.screenshot_bytes and written.screenshot_skipped_reason is None
+    [ev] = _events(sessions)
+    assert ev.kind == "fake_lock" and ev.data == {"session": "locked"}
+
+
+async def test_an_unlock_during_the_tick_or_a_silent_kwin_is_no_fake_lock(sessions):
+    await _tick(sessions, (LOCKED, ACTIVE), ProbeOutcome(_result(screen_locked=False)))
+    await _tick(sessions, LOCKED, ProbeOutcome(_result(screen_locked=None)))
+    assert _events(sessions) == []
+
+
+def _hidden(wm_class="game", **kw) -> WindowSnapshot:
+    return WindowSnapshot(
+        **{"wm_class": wm_class, "unlisted": True, "width": 800, "height": 600} | kw
+    )
+
+
+async def test_a_window_hidden_from_the_taskbar_is_reported(sessions):
+    windows = (_hidden(), _hidden(), _hidden("a" * 900))
+    _, _, persistence = await _tick(sessions, ACTIVE, ProbeOutcome(_result(other_windows=windows)))
+    assert persistence.write.call_args.args[0].other_windows == windows
+    [ev] = _events(sessions)
+    assert ev.kind == "hidden_window"
+    assert ev.data == {"windows": ["a" * 100, "game"], "session": "active"}
+
+
+async def test_small_minimised_and_ordinary_windows_are_not_reported(sessions):
+    windows = (
+        _hidden("steam", width=300, height=90),
+        _hidden(minimized=True),
+        _hidden(on_current_desktop=False),
+        _hidden(unlisted=False),
+    )
+    await _tick(sessions, ACTIVE, ProbeOutcome(_result(other_windows=windows)))
+    behind_the_lock = _result(
+        other_windows=(_hidden(),), screen_locked=True, screenshot_skipped_reason="session_locked"
+    )
+    await _tick(sessions, LOCKED, ProbeOutcome(behind_the_lock))
+    assert _events(sessions) == []
+
+
+async def test_a_hidden_window_in_personal_time_is_not_named(sessions):
+    await _tick(
+        sessions, ACTIVE, ProbeOutcome(_result(other_windows=(_hidden(),))), personal_time=True
+    )
+    [ev] = _events(sessions)
+    assert ev.kind == "hidden_window" and ev.data == {"count": 1, "session": "active"}
 
 
 async def test_personal_time_skips_the_screenshot_and_flags_the_row(sessions):
@@ -134,12 +194,13 @@ async def test_personal_time_skips_the_screenshot_and_flags_the_row(sessions):
 
 
 async def test_a_locked_session_in_personal_time_still_classifies_as_idle(sessions):
-    """The session reason wins: a locked screen must not be billed as the
-    game that was left open behind it."""
+    """The session reason wins (in the backend, once KWin confirms the lock):
+    a locked screen must not be billed as the game left open behind it. An
+    unconfirmed lock still takes no picture."""
     _, asked, persistence = await _tick(
         sessions, LOCKED, ProbeOutcome(_result()), personal_time=True
     )
-    assert asked == ["session_locked"]
+    assert asked == [("personal_time", "locked?")]
     assert persistence.write.call_args.kwargs["personal_time"] is True
 
 

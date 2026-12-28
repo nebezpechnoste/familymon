@@ -496,6 +496,22 @@ def test_failures_and_tamper_attempts_are_shown_for_the_day(sessions: sessionmak
     r = c.get("/", auth=(_USER, _PASS))
     assert "2 capture(s) failed while the session was open" in r.text
     assert "1 forged window-list attempt(s) rejected" in r.text
+    assert "faked screen lock" not in r.text and "hidden from the taskbar" not in r.text
+
+
+@pytest.mark.parametrize(
+    ("kind", "text"),
+    [
+        ("fake_lock", "1 capture(s) with a faked screen lock, recorded anyway."),
+        ("hidden_window", "1 capture(s) with a window hidden from the taskbar, recorded anyway."),
+    ],
+)
+def test_a_fake_lock_or_a_hidden_window_alone_is_shown(sessions: sessionmaker, kind, text):
+    c = TestClient(create_app(session_factory=sessions, user=_USER, pwd=_PASS))
+    assert 'class="tamper"' not in c.get("/", auth=(_USER, _PASS)).text
+    _event(sessions, kind, {"session": "active"})
+    assert text in c.get("/", auth=(_USER, _PASS)).text
+    assert c.get("/api/state", auth=(_USER, _PASS)).json()["capture_problems"][kind] == 1
 
 
 def test_dashboard_opens_the_database_read_only(tmp_path, monkeypatch):
