@@ -1,3 +1,7 @@
+from dataclasses import replace
+
+import pytest
+
 from familymon.analyze.categories import Category
 from familymon.analyze.heuristics import HeuristicClassifier, WindowView
 from familymon.categorize.apps import AppCategoryLookup
@@ -291,6 +295,31 @@ def test_partly_visible_or_unplaced_windows_still_count():
         _placed("com.example.ide", stack=1),
     ]
     assert c.classify(1, under).category is Category.CODE
+
+
+@pytest.mark.parametrize("active", [True, False])
+@pytest.mark.parametrize("wm_class", ["overlay", "google-chrome"])
+def test_a_window_kept_off_the_taskbar_covers_only_work(wm_class, active):
+    """It may be opaque or see-through, and its class is anything the child
+    likes: neither may make the capture look better."""
+    c = _chat_over_maximized_ide()
+    over = replace(_placed(wm_class, "", stack=9, active=active), unlisted=True)
+    chat = _placed("google-chrome", "WhatsApp - Google Chrome", stack=2)
+    ide = _placed("com.example.ide", "editor", stack=2)
+    assert c.classify(1, [over, chat]).category is Category.MESSAGING
+    assert c.classify(1, [over, ide]).category is not Category.CODE
+    page = _placed("firefox", "a site nobody knows", stack=2)
+    assert Category.BROWSING_OTHER in c.classify(1, [over, page]).present_categories
+    # An ordinary window covers both.
+    over = replace(over, unlisted=False)
+    assert c.classify(1, [over, chat]).category is not Category.MESSAGING
+
+
+def test_a_chat_kept_off_the_taskbar_does_not_become_work():
+    front = _placed("google-chrome", "WhatsApp - Google Chrome", stack=5, active=True)
+    ide = _placed("com.example.ide", "editor", stack=2)
+    cls = _chat_over_maximized_ide().classify(1, [replace(front, unlisted=True), ide])
+    assert cls.category is Category.MESSAGING
 
 
 def test_active_window_is_never_covered_and_games_still_win():

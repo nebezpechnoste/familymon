@@ -37,8 +37,10 @@ class WindowSnapshot(BaseModel):
     stack: int | None = None
     # Kept off the taskbar and the pager although it is not one of Plasma's own
     # windows (capture/shell_windows.py). A window rule does that to any window,
-    # and a few programs do it themselves. Not stored in the row.
+    # and a few programs do it themselves.
     unlisted: bool = False
+    # Such a window that the parent should hear about. Not stored in the row.
+    suspicious: bool = False
 
     @property
     def hidden(self) -> bool:

@@ -29,6 +29,7 @@ IDLE rather than polluting UNKNOWN.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from familymon.analyze.categories import Category
@@ -76,6 +77,9 @@ _PRIORITY: tuple[Category, ...] = (
 )
 _PRIORITY_INDEX = {c: i for i, c in enumerate(_PRIORITY)}
 
+# All that a window kept off the taskbar can cover (see `covered`).
+_WORK = frozenset({Category.SCHOOL, Category.HOMEWORK, Category.CODE, Category.PRODUCTIVITY})
+
 _SESSION_IDLE_REASONS = frozenset({"session_locked", "session_inactive"})
 
 # The title the lesson-block extension gives its page
@@ -110,6 +114,8 @@ class WindowView:
     width: float = 0.0
     height: float = 0.0
     stack: int | None = None
+    # Kept off the taskbar and the pager, as overlays are (capture/backend.py).
+    unlisted: bool = False
 
     @property
     def hidden(self) -> bool:
@@ -132,17 +138,24 @@ class WindowView:
         )
 
 
-def covered(windows: list[WindowView]) -> set[int]:
+def covered(
+    windows: list[WindowView], is_work: Callable[[WindowView], bool] = lambda w: False
+) -> set[int]:
     """Indexes of windows another on-screen window above them covers entirely,
     so none of their pixels are on screen. The active window never counts as
-    covered: it is what the user is looking at."""
+    covered: it is what the user is looking at.
+
+    A window kept off the taskbar may be a see-through overlay across the whole
+    screen, and any user can set that up. So it covers work and nothing
+    else: whichever it is, it never makes a capture look better."""
     shown = [w for w in windows if not w.hidden and w.placed]
     out: set[int] = set()
     for i, w in enumerate(windows):
         below = w.stack
         if w.active or w.hidden or not w.placed or below is None:
             continue
-        if any(v.stack is not None and v.stack > below and v.contains(w) for v in shown):
+        above = [v for v in shown if v.stack is not None and v.stack > below and v.contains(w)]
+        if any(not v.unlisted for v in above) or (above and is_work(w)):
             out.add(i)
     return out
 
@@ -210,6 +223,10 @@ class HeuristicClassifier:
             return _WindowVerdict(cat, 0.85, f"app={w.wm_class!r}", "heuristic")
         return None
 
+    def _is_work(self, w: WindowView) -> bool:
+        verdict = self._classify_window(w)
+        return verdict is not None and verdict.category in _WORK
+
     def classify(
         self,
         capture_id: int,
@@ -232,7 +249,7 @@ class HeuristicClassifier:
         # A window fully behind another (a maximized app behind a maximized
         # browser) has no pixel on screen, so it says nothing about what is
         # being looked at. An installed game is still caught by `game_running`.
-        hidden_behind = covered(windows)
+        hidden_behind = covered(windows, self._is_work)
         on_screen = [w for i, w in enumerate(windows) if i not in hidden_behind]
         verdicts = [v for v in (self._classify_window(w) for w in on_screen) if v is not None]
         # Trusted game detection (an installed game's process owns a window) is

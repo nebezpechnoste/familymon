@@ -251,13 +251,13 @@ def _event(sessions: sessionmaker, kind: str, data: dict, at: datetime) -> None:
 
 def _hidden_windows(result: CaptureResult) -> list[str]:
     """Classes of the windows of some size that are on screen but kept off the
-    taskbar and the pager."""
+    taskbar and the pager, without being the desktop's."""
     windows = [w for w in (result.active_window, *result.other_windows) if w is not None]
     return sorted(
         {
             (w.wm_class or "unknown")[:100]
             for w in windows
-            if w.unlisted
+            if w.suspicious
             and not w.hidden
             and w.width >= NOTABLE_WIDTH
             and w.height >= NOTABLE_HEIGHT

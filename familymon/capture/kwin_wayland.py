@@ -33,7 +33,7 @@ from dbus_next.constants import BusType, RequestNameReply
 from .backend import CaptureResult, WindowSnapshot
 from .messaging_skip import MessagingSkipList
 from .redact import redact_messaging_regions
-from .shell_windows import is_shell_window
+from .shell_windows import Unlisted, judge
 
 logger = logging.getLogger(__name__)
 
@@ -233,7 +233,12 @@ def _stack_index(value: object) -> int | None:
     return int(value)
 
 
-def _parse_window_list(raw: dict, compositor_pid: int | None = None) -> _WindowList:
+def _parse_window_list(
+    raw: dict,
+    compositor_pid: int | None = None,
+    *,
+    screen_locked: bool = False,
+) -> _WindowList:
     desktop = raw.get("currentDesktop") or None
     activity = raw.get("currentActivity") or None
     windows: list[WindowSnapshot] = []
@@ -241,8 +246,11 @@ def _parse_window_list(raw: dict, compositor_pid: int | None = None) -> _WindowL
         # Plasma's own windows (desktop, panels, popups) have both flags set
         # and add only noise. Any other window with them stays, marked.
         unlisted = bool(w.get("skipPager") and w.get("skipTaskbar"))
-        if unlisted and is_shell_window(w, compositor_pid):
-            continue
+        whose = None
+        if unlisted:
+            whose = judge(w, compositor_pid=compositor_pid, screen_locked=screen_locked)
+            if whose is Unlisted.SHELL:
+                continue
         windows.append(
             WindowSnapshot(
                 wm_class=w.get("resourceClass"),
@@ -258,6 +266,7 @@ def _parse_window_list(raw: dict, compositor_pid: int | None = None) -> _WindowL
                 height=float(w.get("height") or 0.0),
                 stack=_stack_index(w.get("stack")),
                 unlisted=unlisted,
+                suspicious=whose is Unlisted.REPORT,
             )
         )
     return _WindowList(
@@ -289,6 +298,7 @@ class KWinWaylandBackend:
         self._script_path: Path | None = script_path
         self._nonce: str | None = nonce
         self._owns_script = script_path is None
+        self._locked = False  # this tick's answer from KWin
         self._spectacle_env = _user_session_env()
 
     async def __aenter__(self) -> Self:
@@ -444,7 +454,7 @@ class KWinWaylandBackend:
         if raw.get("err"):
             logger.warning("KWin script error: %s", raw["err"])
 
-        return _parse_window_list(raw, kwin_pid)
+        return _parse_window_list(raw, kwin_pid, screen_locked=self._locked)
 
     async def _spectacle(self) -> bytes:
         with tempfile.NamedTemporaryFile(
@@ -481,6 +491,7 @@ class KWinWaylandBackend:
         self, *, suppress_screenshot_reason: str | None = None, locked_hint: bool = False
     ) -> CaptureResult:
         locked = await self._screen_locked() if locked_hint else None
+        self._locked = bool(locked)
         if locked:
             suppress_screenshot_reason = "session_locked"
         result = await self._snapshot(suppress_screenshot_reason)

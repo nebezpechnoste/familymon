@@ -121,6 +121,7 @@ The dpkg conffiles are `/etc/familymon/messaging_apps.yaml`, `/etc/familymon/gam
 | `familymon_shot_*.png` (temp) | per-tick spectacle output, in the capture unit's private `/tmp`, deleted after reading |
 | `${XDG_STATE_HOME:-~/.local/state}/familymon-deps-up.log` | dev-machine nightly dependency-upgrade log, trimmed to last 1000 lines |
 | `<repo>/.git/uv-upgrade.lock` | dev-machine lock for `scripts/uv-upgrade.sh` |
+| `<repo>/.git/uv-upgrade.unfinished` | checksum of the changed `uv.lock` that this script has not committed yet; normally absent |
 | `dist/familymon_<VERSION>_amd64.deb`, `dist/repo` | deb build output and local apt repo staging (dev machine) |
 | `private/chrome-extension-key.pem`, `private/deploy.conf`, `private/publish-denylist.txt` | extension signing key (0600), deploy settings, pre-push denylist. `private/` is gitignored. |
 
@@ -208,7 +209,7 @@ Engine: SQLAlchemy over SQLite (`familymon/storage/models.py`), tables created w
 | `active_title` | str(512) | nullable |
 | `active_pid` | int | nullable |
 | `active_exe` | str(512) | nullable |
-| `active_frame` | JSON | nullable; the active window's frame and stacking position `{x, y, width, height, stack}`. NULL on rows from before it was recorded |
+| `active_frame` | JSON | nullable; the active window's frame and stacking position `{x, y, width, height, stack, unlisted}` (`unlisted` since December 2026: kept off the taskbar and the pager). NULL on rows from before it was recorded |
 | `windows` | JSON | list of window dicts, default `[]`; at most 64 KB, the windows on screen first |
 | `screenshot_path` | str(512) | nullable; path only |
 | `screenshot_phash` | str(32) | nullable, indexed |
@@ -288,7 +289,7 @@ The only code paths that insert `event` rows are the ones below. The operator fu
 | `capture_failed` | capture supervisor | `error`, `session` | A tick ran while the kid had a session, but the probe failed (timeout, crash, could not start) or the KWin window list did not arrive. No capture was written for that tick. See [../operate/troubleshoot.md](../operate/troubleshoot.md). |
 | `capture_tamper` | capture supervisor | `sink_rejected`, `session` | The window-list sink rejected a push: wrong D-Bus sender or wrong nonce. Something other than KWin's own script tried to deliver a window list. |
 | `fake_lock` | capture supervisor | `session` | logind said the screen was locked and KWin said twice that it was not. The tick was recorded in full. |
-| `hidden_window` | capture supervisor | `windows` (classes, at most 10) or, in personal time, `count`; `session` | A window of at least 400×300 that is not Plasma's own was on screen but kept off the taskbar and the pager. It was recorded like any other. |
+| `hidden_window` | capture supervisor | `windows` (classes, at most 10) or, in personal time, `count`; `session` | A window of at least 400×300 that is not Plasma's own (nor the login splash or an on-screen keyboard) was on screen but kept off the taskbar and the pager. It was recorded like any other, and of the windows below it, it counts as covering only work. |
 | `db_recovered` | DB open (`make_engine`) | `method`, `finding`, `damaged_backup`, `salvaged_tables` | A damaged DB was set aside and rebuilt. `method` is `rows` (readable rows copied) or `fresh` (nothing could be read); before December 2026 also `sqlite3-recover` or `iterdump`. `health` prints it. |
 | `playtime_chargeback` | `enforce chargeback` | `user`, `captures`, `seconds`, `last_capture_id`, `capped` | Browser-game time was charged against PlayTime. `capped` is true when the per-run cap (1800 s) applied. |
 | `screenshots_pruned` | `retention` | `keep_days`, `cutoff`, `files`, `bytes`, `dirs`, `rows`, `first_day`, `last_day` | Screenshot files older than the retention age were deleted and the affected rows' `screenshot_path` cleared. Written only when something was deleted. |

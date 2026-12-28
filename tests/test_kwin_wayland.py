@@ -9,6 +9,7 @@ integration by the smoke script.
 import io
 import json
 import re
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -530,49 +531,89 @@ async def test_the_lock_question_goes_to_kwins_own_connection(reply, locked):
 # ---- windows kept off the taskbar -------------------------------------------
 
 _FLAGS = {"skipPager": True, "skipTaskbar": True}
-_KWIN_PID = 77
+_KWIN_PID, _SHELL_PID, _SPLASH_PID = 77, 9, 8
+_LAYER = "KWin::LayerShellV1Window(0x5)"
 
 
-def _parse(monkeypatch, *windows, shell_pids=()):
+def _parse(monkeypatch, *windows, locked=False):
     from familymon.capture import kwin_wayland, shell_windows
 
-    monkeypatch.setattr(shell_windows, "runs_shell_program", lambda pid: pid in shell_pids)
+    def runs(programs, exe, _usr):
+        pid = _SPLASH_PID if programs is shell_windows._SPLASH else _SHELL_PID
+        return exe == Path(f"/proc/{pid}/exe")
+
+    monkeypatch.setattr(shell_windows, "_runs", runs)
     raw = {"windows": [{"pid": 5, "kind": "KWin::XdgToplevelWindow(0x1)"} | w for w in windows]}
-    return kwin_wayland._parse_window_list(raw, _KWIN_PID).windows
+    return kwin_wayland._parse_window_list(raw, _KWIN_PID, screen_locked=locked).windows
 
 
 def test_flags_alone_do_not_drop_a_window(monkeypatch):
+    x11 = "KWin::X11Window(0x2)"
     kept = _parse(
         monkeypatch,
         {"resourceClass": "google-chrome", **_FLAGS},
         {"resourceClass": "plasmashell", **_FLAGS},  # any program may call itself that
-        {"resourceClass": "x11 game", "kind": "KWin::X11Window(0x2)", "pid": 9, **_FLAGS},
-        {"resourceClass": "x11 kwin", "kind": "KWin::X11Window(0x3)", "pid": _KWIN_PID, **_FLAGS},
+        {"resourceClass": "x11 game", "kind": x11, "pid": _SHELL_PID, **_FLAGS},
+        {"resourceClass": "x11 kwin", "kind": x11, "pid": _KWIN_PID, **_FLAGS},
+        {"resourceClass": "input method", "pid": _KWIN_PID, **_FLAGS},  # an ordinary window
         {"resourceClass": "no pid", "pid": None, **_FLAGS},
         {"resourceClass": "konsole"},
         {"resourceClass": "half", "skipTaskbar": True},
-        shell_pids={9},
     )
-    assert [(w.wm_class, w.unlisted) for w in kept] == [
-        ("google-chrome", True),
-        ("plasmashell", True),
-        ("x11 game", True),
-        ("x11 kwin", True),
-        ("no pid", True),
-        ("konsole", False),
-        ("half", False),
+    assert [(w.wm_class, w.unlisted, w.suspicious) for w in kept] == [
+        ("google-chrome", True, True),
+        ("plasmashell", True, True),
+        ("x11 game", True, True),
+        ("x11 kwin", True, True),
+        ("input method", True, True),
+        ("no pid", True, True),
+        ("konsole", False, False),
+        ("half", False, False),
     ]
 
 
 def test_plasmas_own_windows_are_left_out(monkeypatch):
     kept = _parse(
         monkeypatch,
-        {"resourceClass": "plasmashell", "pid": 9, **_FLAGS},
-        {"resourceClass": "kwin_wayland", "pid": _KWIN_PID, **_FLAGS},
+        {"resourceClass": "plasmashell", "pid": _SHELL_PID, **_FLAGS},
+        {"resourceClass": "kwin_wayland", "pid": _KWIN_PID, "kind": _LAYER, **_FLAGS},
         {"resourceClass": None, "pid": None, "kind": "KWin::InternalWindow(0x4)", **_FLAGS},
-        shell_pids={9},
+        locked=True,
     )
     assert kept == []
+
+
+def test_what_kwin_starts_is_recorded_but_not_reported(monkeypatch):
+    """The user picks the input method, so its windows stay in the record. An
+    on-screen keyboard or the login splash is no reason for a red line."""
+    kept = _parse(
+        monkeypatch,
+        {"resourceClass": "keyboard", "pid": _KWIN_PID, "kind": "KWin::InputPanelV1Window(0x6)"}
+        | _FLAGS,
+        {"resourceClass": "viewer", "pid": _KWIN_PID, "kind": _LAYER, **_FLAGS},
+        {"resourceClass": "ksplashqml", "pid": _SPLASH_PID, "kind": _LAYER, **_FLAGS},
+    )
+    assert [(w.wm_class, w.unlisted, w.suspicious) for w in kept] == [
+        ("keyboard", True, False),
+        ("viewer", True, False),
+        ("ksplashqml", True, False),
+    ]
+
+
+async def test_the_lock_answer_reaches_the_window_list(monkeypatch):
+    backend = _make_backend(_skip())
+    seen = []
+
+    async def windows():
+        seen.append(backend._locked)
+        return _winlist([])
+
+    backend._enumerate_windows = windows
+    backend._spectacle.return_value = b""
+    backend._ask_kwin_locked = AsyncMock(return_value=True)
+    await backend.snapshot(locked_hint=True)
+    await backend.snapshot()
+    assert seen == [True, False]
 
 
 async def test_a_chat_hidden_from_the_taskbar_is_still_blacked_out(monkeypatch):
@@ -584,18 +625,45 @@ async def test_a_chat_hidden_from_the_taskbar_is_still_blacked_out(monkeypatch):
     assert result.messaging_present and result.screenshot_redacted
 
 
-def test_a_shell_program_is_known_by_its_file_not_its_path(tmp_path):
-    from familymon.capture.shell_windows import runs_shell_program
+def _judge(tmp_path, pid: int, program: Path | None = None):
+    from familymon.capture.shell_windows import judge
 
-    usr, proc = tmp_path / "usr", tmp_path / "proc"
-    (usr / "bin").mkdir(parents=True)
-    (usr / "bin/plasmashell").write_text("real")
-    fake = tmp_path / "home/bin/plasmashell"
-    fake.parent.mkdir(parents=True)
-    fake.write_text("fake")
-    for pid, program in ((1, usr / "bin/plasmashell"), (2, fake)):
-        (proc / str(pid)).mkdir(parents=True)
-        (proc / str(pid) / "exe").symlink_to(program)
-    assert runs_shell_program(1, usr=usr, proc=proc)
-    assert not runs_shell_program(2, usr=usr, proc=proc)
-    assert not runs_shell_program(3, usr=usr, proc=proc)
+    if program is not None:
+        (tmp_path / f"proc/{pid}").mkdir(parents=True)
+        (tmp_path / f"proc/{pid}/exe").symlink_to(program)
+    return judge({"pid": pid, "kind": _LAYER}, usr=tmp_path, proc=tmp_path / "proc")
+
+
+def test_a_shell_program_is_known_by_its_file_not_its_path(tmp_path):
+    from familymon.capture.shell_windows import Unlisted
+
+    for name in ("bin/plasmashell", "bin/ksplashqml", "home/bin/plasmashell"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(name)
+    assert _judge(tmp_path, 1, tmp_path / "bin/plasmashell") is Unlisted.SHELL
+    assert _judge(tmp_path, 2, tmp_path / "home/bin/plasmashell") is Unlisted.REPORT
+    assert _judge(tmp_path, 3, tmp_path / "bin/ksplashqml") is Unlisted.QUIET
+    assert _judge(tmp_path, 4) is Unlisted.REPORT  # no such process
+
+
+@pytest.mark.parametrize(
+    ("path", "nlink", "uid", "verdict"),
+    [
+        ("{usr}/bin/plasmashell (deleted)", 0, 0, "QUIET"),  # updated while it runs
+        ("{usr}/bin/plasmashell (deleted)", 0, 1001, "REPORT"),  # the child's own file
+        ("{usr}/bin/plasmashell (deleted)", 1, 0, "REPORT"),  # another file of that name
+        ("/opt/browser/browser (deleted)", 0, 0, "REPORT"),
+    ],
+)
+def test_an_updated_desktop_is_recorded_without_an_alarm(
+    tmp_path, monkeypatch, path, nlink, uid, verdict
+):
+    """The old path can be faked, so it never leaves a window out."""
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/plasmashell").write_text("the new version")
+    link = tmp_path / "proc/2/exe"
+    real = type(link).stat
+    old = Mock(st_nlink=nlink, st_uid=uid, st_ino=-1, st_dev=-1)
+    monkeypatch.setattr(type(link), "stat", lambda p, **kw: old if p == link else real(p, **kw))
+    monkeypatch.setattr(type(link), "readlink", lambda p: Path(path.format(usr=tmp_path)))
+    assert _judge(tmp_path, 2).name == verdict

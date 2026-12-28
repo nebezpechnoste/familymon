@@ -160,3 +160,14 @@ def test_window_views_carry_frames_and_stacking(sessions):
         s.add(old)
         s.commit()
         assert not _window_views(old)[0].placed
+
+
+def test_window_views_carry_the_unlisted_mark():
+    from familymon.analyze.classifier_runner import _window_views
+
+    row = Capture(
+        active_wm_class="a",
+        active_frame={"unlisted": True},
+        windows=[{"wm_class": "b", "unlisted": True}, {"wm_class": "old row"}],
+    )
+    assert [v.unlisted for v in _window_views(row)] == [True, True, False]

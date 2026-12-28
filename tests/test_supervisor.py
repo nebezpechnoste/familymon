@@ -148,7 +148,8 @@ async def test_an_unlock_during_the_tick_or_a_silent_kwin_is_no_fake_lock(sessio
 
 def _hidden(wm_class="game", **kw) -> WindowSnapshot:
     return WindowSnapshot(
-        **{"wm_class": wm_class, "unlisted": True, "width": 800, "height": 600} | kw
+        **{"wm_class": wm_class, "unlisted": True, "suspicious": True, "width": 800, "height": 600}
+        | kw
     )
 
 
@@ -166,7 +167,7 @@ async def test_small_minimised_and_ordinary_windows_are_not_reported(sessions):
         _hidden("steam", width=300, height=90),
         _hidden(minimized=True),
         _hidden(on_current_desktop=False),
-        _hidden(unlisted=False),
+        _hidden(suspicious=False),
     )
     await _tick(sessions, ACTIVE, ProbeOutcome(_result(other_windows=windows)))
     behind_the_lock = _result(

@@ -97,6 +97,7 @@ def test_active_window_frame_and_stacking_are_stored(sessions, tmp_path):
             "width": 2560.0,
             "height": 1440.0,
             "stack": 6,
+            "unlisted": False,
         }
         assert row.windows[0]["stack"] == 2
 
@@ -131,4 +132,4 @@ def test_an_ordinary_desktop_is_stored_whole(sessions):
         for i in range(60)
     )
     row = _stored(sessions, other_windows=windows)
-    assert row.windows == [w.model_dump(exclude={"unlisted"}) for w in windows]
+    assert row.windows == [w.model_dump(exclude={"suspicious"}) for w in windows]
