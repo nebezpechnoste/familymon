@@ -26,7 +26,8 @@ screenshots/
 backups/
 # Family-specific notes (the kid's schedule, policy, dashboard access) — must
 # never be committed; the repo is slated to go public.
-private/
+# No slash at the end: in a worktree it is a link, not a directory.
+private
 *.db
 *.db-wal
 *.db-shm
@@ -48,3 +49,6 @@ private/
 # OS
 .DS_Store
 dist/
+
+# Worktrees of agent sessions (CLAUDE.md)
+.claude/worktrees/

@@ -51,11 +51,12 @@ Environments are kept continuously upgraded. `uv.lock` is a tested snapshot, nev
 
 1. Adopts `$XDG_RUNTIME_DIR/openssh_agent` if `SSH_AUTH_SOCK` is unset.
 2. Takes `flock -n` on `.git/uv-upgrade.lock`; skips if held.
-3. Skips if `uv.lock` has uncommitted changes.
-4. Runs `uv lock --upgrade`; on failure restores the lock, exits 1.
-5. If the lock is unchanged, exits 0 ("already current").
-6. Runs `uv run pytest -q`. On green, commits `chore(deps): nightly locked-dependency upgrade (tests green)` and pushes `origin main` only if on `main`.
-7. On red, runs `git checkout -- uv.lock` and `uv sync`, exits 1.
+3. If `uv.lock` has uncommitted changes: restores it when an interrupted run left them (`.git/uv-upgrade.unfinished` holds the checksum of what the script wrote), otherwise skips the night and exits 1.
+4. On `main`, fetches and fast-forwards to `origin/main`: changes are pushed from worktrees, so this checkout is often behind. First drops its own commits from an earlier night that were never pushed. Skips the night if the fetch fails, and exits 1 if `main` cannot follow (local commits, or uncommitted edits to the same files).
+5. Runs `uv lock --upgrade`; on failure restores the lock, exits 1.
+6. If the lock is unchanged, exits 0 ("already current").
+7. Runs `uv run --all-extras pytest -q`. On green, commits `chore(deps): nightly locked-dependency upgrade (tests green)` and pushes `origin main` only if on `main`. If the push fails, drops the commit again and exits 1.
+8. On red, runs `git checkout -- uv.lock` and `uv sync --all-extras`, exits 1.
 
 Log: `${XDG_STATE_HOME:-~/.local/state}/familymon-deps-up.log`, trimmed to 1000 lines. It runs the test suite, so it also spawns test processes; the test rules apply.
 
@@ -111,7 +112,7 @@ Publish:
 FAMILYMON_APT_HOST=user@host scripts/publish-deb.sh
 ```
 
-Steps: pick the newest `dist/familymon_*_amd64.deb` (exit 1 if none), copy to `dist/repo`, keep the 3 newest, run `dpkg-scanpackages --multiversion`, gzip `Packages`, write `Release`, `rsync -az --delete` to the host, then `apt-get update` remotely and show `apt-cache policy familymon`.
+Steps: pick the newest `dist/familymon_*_amd64.deb` (exit 1 if none), refuse it if its commit lacks something that is on `origin/main` (`FAMILYMON_PUBLISH_BEHIND=1` overrides; `FAMILYMON_PUBLISH_OFFLINE=1` when GitHub cannot be reached), copy to `dist/repo` of the main checkout (all worktrees share it, so the older versions stay available), keep the 3 newest, run `dpkg-scanpackages --multiversion`, gzip `Packages`, write `Release`, `rsync -az --delete` to the host, then `apt-get update` remotely and show `apt-cache policy familymon`.
 
 Safety:
 

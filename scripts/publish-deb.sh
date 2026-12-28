@@ -25,7 +25,9 @@ ASKED_HOST="${FAMILYMON_APT_HOST:-}"
 FAMILYMON_APT_HOST="${ASKED_HOST:-${FAMILYMON_APT_HOST:-}}"
 TARGET_HOST="${FAMILYMON_APT_HOST:?set FAMILYMON_APT_HOST=user@host (the machine hosting the flat apt repo)}"
 TARGET_DIR="/srv/familymon-apt"
-LOCAL_REPO="$REPO/dist/repo"
+# One for all worktrees: the older packages in it are the way back after a bad
+# release, and the rsync below deletes on the laptop what is not here.
+LOCAL_REPO="$(dirname "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)")/dist/repo"
 KEEP=3  # most-recent debs to keep in the repo
 
 if [ "${1:-}" = "--setup" ]; then
@@ -41,6 +43,21 @@ fi
 NEWEST="$(ls -t "$REPO"/dist/familymon_*_amd64.deb 2>/dev/null | head -1 || true)"
 [ -n "$NEWEST" ] || { echo "no deb in dist/ — run scripts/build-deb.sh first"; exit 1; }
 echo "publishing: $(basename "$NEWEST")"
+
+# The version holds the build time, so a package built later from older code
+# would replace a newer fix on the laptop. Built from a branch? Rebase first.
+COMMIT="$(basename "$NEWEST" | sed -nE 's/.*\.g([0-9a-f]+).*/\1/p')"
+if ! git -C "$REPO" fetch -q origin main; then
+    echo "cannot reach origin to see whether this package is up to date" >&2
+    echo "(FAMILYMON_PUBLISH_OFFLINE=1 goes by the origin/main known here)" >&2
+    [ "${FAMILYMON_PUBLISH_OFFLINE:-}" = 1 ] || exit 1
+fi
+if ! git -C "$REPO" merge-base --is-ancestor origin/main "${COMMIT:-unknown}"; then
+    echo "this package lacks commits that are on origin/main:" >&2
+    git -C "$REPO" log --oneline "${COMMIT:-unknown}..origin/main" >&2 || true
+    echo "rebase on origin/main and build again (FAMILYMON_PUBLISH_BEHIND=1 publishes it anyway)" >&2
+    [ "${FAMILYMON_PUBLISH_BEHIND:-}" = 1 ] || exit 1
+fi
 
 mkdir -p "$LOCAL_REPO"
 cp -n "$NEWEST" "$LOCAL_REPO/" 2>/dev/null || true
