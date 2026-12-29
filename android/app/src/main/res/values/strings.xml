@@ -154,8 +154,8 @@
     <string name="done_end_break">The break is over.</string>
     <string name="done_games">%1$d more minutes of games given.</string>
     <string name="done_games_off">No games today. Running games close in two to three minutes.</string>
-    <string name="done_youtube_block">No YouTube today. It closes within a few seconds.</string>
-    <string name="done_youtube_allow">YouTube is allowed today. It opens within a few seconds.</string>
+    <string name="done_youtube_block">YouTube closes within a few seconds.</string>
+    <string name="done_youtube_allow">YouTube opens within a few seconds.</string>
     <string name="done_youtube_usual">The usual rules for YouTube apply again.</string>
     <string name="done_games_on">Games are allowed again.</string>
     <string name="done_open">The laptop stays open until %1$s today.</string>

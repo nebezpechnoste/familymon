@@ -1417,11 +1417,20 @@ def games_tick(*, transport=None, now: datetime | None = None) -> int:
 
 
 def youtube_switch(
-    to: str, *, source: str = "cli", now: datetime | None = None, tell=None
+    to: str,
+    *,
+    source: str = "cli",
+    toggle: bool = False,
+    now: datetime | None = None,
+    tell=None,
 ) -> dict[str, Any]:
     """YouTube for the rest of the day, whatever the rules and the lessons say:
-    "block" it, "allow" it, or go back to "usual". In Chrome only."""
-    from familymon.policy.webblock import parse_web_block
+    "block" it, "allow" it, or go back to "usual". In Chrome only.
+
+    `toggle` is the one button: when the rules alone already give `to` now, it
+    only takes the other press back. Otherwise a press by mistake and one to
+    undo it would leave YouTube open in every lesson of the day."""
+    from familymon.policy.webblock import blocks_youtube, parse_web_block
 
     if to not in ("block", "allow", "usual"):
         raise OpsError("YouTube can be switched to block, allow or usual")
@@ -1435,7 +1444,12 @@ def youtube_switch(
     store = RoutineStore(routines_path())
     with _routines_locked():
         now = fixed or datetime.now()  # after waiting
-        if (store.youtube(now) or "usual") == to:
+        held = store.youtube(now)
+        if toggle and held and to not in (held, "usual"):
+            plan = _web_block_plan(now, store)
+            if plan and blocks_youtube(plan.document or {}) == (to == "block"):
+                to = "usual"
+        if (held or "usual") == to:
             already = {"block": "blocked", "allow": "allowed"}.get(to, "as usual")
             raise OpsError(f"YouTube is {already} today already")
         store.save(store.periods(), youtube=(now, to))
@@ -1965,17 +1979,14 @@ def routine_stop(
     }
 
 
-def routine_show(now: datetime | None = None) -> dict[str, Any]:
-    """What applies right now, whether by hand or by schedule, and today's
-    manual periods."""
+def _web_block_plan(now: datetime, store: RoutineStore, youtube: str | None = None):
+    """What `enforce web-block` would do now, None without a policy. YouTube
+    switched by hand counts only when given."""
     from familymon.policy.routines import load_effective_schedule
     from familymon.policy.schedule import Schedule
-    from familymon.policy.webblock import describe, load_domain_table, parse_web_block
+    from familymon.policy.webblock import load_domain_table, parse_web_block
     from familymon.policy.webblock import plan_web_block as plan_block
 
-    now = now or datetime.now()
-    store = RoutineStore(routines_path())
-    manual = store.current(now)
     schedule: Schedule | None = None
     try:
         if schedule_path().exists():
@@ -1984,15 +1995,30 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
         table = load_domain_table(config_file("domains_starter.yaml"))
     except (PolicyError, ValueError, OSError, yaml.YAMLError) as e:
         raise OpsError(f"cannot work out what applies now: {e}") from None
-    block_by = store.under_break(now)
+    if cfg is None:
+        return None
     off = store.games_off(now)
-    no_games = off is not None and now >= off.start
-    youtube = store.youtube(now)
-    plan = (
-        plan_block(cfg, schedule, now, table, routine=block_by, no_games=no_games, youtube=youtube)
-        if cfg is not None
-        else None
+    return plan_block(
+        cfg,
+        schedule,
+        now,
+        table,
+        routine=store.under_break(now),
+        no_games=off is not None and now >= off.start,
+        youtube=youtube,
     )
+
+
+def routine_show(now: datetime | None = None) -> dict[str, Any]:
+    """What applies right now, whether by hand or by schedule, and today's
+    manual periods."""
+    from familymon.policy.webblock import describe
+
+    now = now or datetime.now()
+    store = RoutineStore(routines_path())
+    manual = store.current(now)
+    off, youtube = store.games_off(now), store.youtube(now)
+    plan = _web_block_plan(now, store, youtube)
     under = _continues(manual, now)
     day = now.date()
     return {
@@ -2036,7 +2062,11 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
                     games_on(source="dashboard", transport=transport, now=now, tell=later)
                 elif req.action.startswith("youtube-"):
                     youtube_switch(
-                        req.action.removeprefix("youtube-"), source="dashboard", now=now, tell=later
+                        req.action.removeprefix("youtube-"),
+                        source="dashboard",
+                        toggle=True,
+                        now=now,
+                        tell=later,
                     )
                 elif req.action == "stop":
                     routine_stop(

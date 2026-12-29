@@ -205,7 +205,7 @@ To block YouTube in every lesson, [add it to the blocked sites](configure-from-i
 
 **Check:** the box at the top of the dashboard says "No YouTube today" or "YouTube is allowed today". As a command: `sudo familymonctl routine show --json` has `youtube`.
 
-**Undo:** press the red button again. To go back to exactly what the rules say before midnight, run `sudo familymonctl enforce youtube usual`.
+**Undo:** press the red button again. If your rules alone already give what you press for, the usual rules apply again, so a press by mistake changes nothing later in the day. Otherwise the opposite holds until midnight. `sudo familymonctl enforce youtube usual` always goes back to the rules.
 
 ## More total time today
 

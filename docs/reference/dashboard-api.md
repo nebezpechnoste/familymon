@@ -81,7 +81,7 @@ The buttons. The body is a form (`application/x-www-form-urlencoded`).
 | `/extra` | `games` | minutes of games to add, 1 to 120. **Cannot be taken back** |
 | | `until` | the new closing time for today, `HH:MM`, `00:00` for midnight (not `24:00`, which is how the answers write it) |
 | `/games` | `games` | `off`: no games for the rest of today. `on`: allow them again, with the game time that was left |
-| `/youtube` | `youtube` | `block` or `allow`, for the rest of today. `usual`: back to the rules |
+| `/youtube` | `youtube` | `block` or `allow`, for the rest of today. `usual`: back to the rules. When the other one is on and the rules alone already give what is asked, `block` and `allow` only end it, as `usual` does |
 
 `/extra` takes one of the two fields. What is refused, such as a closing time earlier than the rules or more than the day's game minutes: [extra time](../operate/today.md#one-more-hour-tonight) and [game time](../operate/today.md#more-game-time-today). Game minutes are refused while games are off.
 

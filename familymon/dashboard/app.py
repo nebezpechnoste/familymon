@@ -69,6 +69,7 @@ from familymon.policy.webblock import (
     CHROME_POLICY_DIR,
     POLICY_FILE_NAME,
     YOUTUBE_DOMAINS,
+    blocks_youtube,
     load_domain_table,
     read_document,
 )
@@ -359,8 +360,8 @@ _NOTICES = {
     "given": "Given for today.",
     "games-off": "No games today. Games close in two to three minutes.",
     "games-on": "Games are allowed again.",
-    "youtube-block": "No YouTube today. It closes within a few seconds.",
-    "youtube-allow": "YouTube is allowed today. It opens within a few seconds.",
+    "youtube-block": "YouTube closes within a few seconds.",
+    "youtube-allow": "YouTube opens within a few seconds.",
     "youtube-usual": "The usual rules for YouTube apply again.",
     "pending": "The laptop is still working on it.",
 }
@@ -407,8 +408,7 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
         }
     off = store.games_off(now)
     since, youtube = store.youtube_switch(now) or (now, None)
-    sites_blocked, sites_allowed = (set(doc.get(k) or ()) for k in ("URLBlocklist", "URLAllowlist"))
-    no_youtube = "youtube.com" in sites_blocked - sites_allowed
+    no_youtube = blocks_youtube(doc)
     takes_requests = routine_requests_dir().is_dir()
     if not takes_requests and not why_not:
         why_not = (

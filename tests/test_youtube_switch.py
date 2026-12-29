@@ -13,6 +13,7 @@ from familymon.policy.webblock import (
     NEVER_BLOCK,
     YOUTUBE_DOMAINS,
     WebBlockConfig,
+    blocks_youtube,
     describe,
     plan_web_block,
 )
@@ -130,6 +131,45 @@ def test_until_midnight_or_as_usual(state):  # noqa: F811
     assert [t[1] for t in told] == ["No YouTube today", "YouTube is allowed", "YouTube"]
 
 
+RULES = "user: kid\nweb_block: {enabled: true, extra_domains: [www.youtube.com]}\n"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "lesson", "left"),
+    [
+        ("block", "allow", False, None),  # by mistake before school: lessons block it as ever
+        ("allow", "block", True, None),  # the video is over
+        ("block", "allow", True, "allow"),
+        ("allow", "block", False, "block"),
+    ],
+)
+def test_the_second_press_only_takes_back_the_first(state, first, second, lesson, left):  # noqa: F811
+    (state / "policy.yaml").write_text(RULES)
+    _store(state).save([SCHOOL] if lesson else [])
+    ops.youtube_switch(first, now=_mon(15, 30), toggle=True)
+    assert _store(state).youtube(_mon(16)) == first
+    ops.youtube_switch(second, now=_mon(16), toggle=True)
+    assert _store(state).youtube(_mon(16)) == left
+    ops.youtube_switch("block" if left == "allow" else "allow", now=_mon(17))  # the command
+    assert _store(state).youtube(_mon(17)) is not None
+
+
+@pytest.mark.parametrize(
+    ("blocked", "allowed", "is_blocked"),
+    [
+        (["youtube.com"], [], True),
+        (["www.youtube.com"], ["accounts.youtube.com"], True),
+        (["music.youtube.com", "notyoutube.com"], [], False),
+        (["youtube.com"], ["www.youtube.com"], False),
+        (["www.youtube.com"], ["youtube.com"], True),
+        (["youtube.com"], ["youtube.com"], False),
+        ([], [], False),
+    ],
+)
+def test_blocked_as_chrome_sees_it(blocked, allowed, is_blocked):
+    assert blocks_youtube({"URLBlocklist": blocked, "URLAllowlist": allowed}) == is_blocked
+
+
 def test_yesterdays_switch_does_not_stand_in_the_way(state):  # noqa: F811
     ops.youtube_switch("block", now=_mon(15))
     ops.youtube_switch("block", now=_mon(15) + timedelta(days=1))
@@ -219,6 +259,9 @@ def test_through_the_api(web, state):  # noqa: F811
     again = _press(web, "block").json()
     assert again["outcome"] == "refused" and "already" in again["error"]
     assert _press(web, "allow").json()["outcome"] == "ok"
+    assert shown()["by_hand"] is None  # the rules leave it open by themselves
+    assert _press(web, "allow").json()["outcome"] == "ok"
+    assert shown()["by_hand"] == "allow"
     assert _press(web, "usual").json()["outcome"] == "ok"
     assert shown()["by_hand"] is None
     assert _press(web, "off").status_code == 400
@@ -234,6 +277,9 @@ def test_through_the_page(web, state):  # noqa: F811
     page = web.get(r.headers["location"], auth=AUTH).text
     assert "<strong>No YouTube today</strong>" in page
     assert ">Allow YouTube</button>" in page and page.count('name="youtube"') == 1
+    web.post("/youtube", data={"youtube": "allow"}, auth=AUTH, headers=ORIGIN)
+    page = web.get("/", auth=AUTH).text
+    assert "YouTube today" not in page and ">Block YouTube</button>" in page
     web.post("/youtube", data={"youtube": "allow"}, auth=AUTH, headers=ORIGIN)
     page = web.get("/", auth=AUTH).text
     assert "<strong>YouTube is allowed today</strong>" in page

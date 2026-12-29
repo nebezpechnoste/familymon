@@ -341,6 +341,17 @@ def build_blocklist(
     return tuple(sorted(blocked)), tuple(allowed)
 
 
+def blocks_youtube(document: dict) -> bool:
+    """Does Chrome with this policy block YouTube's own page? As Chrome decides
+    it: the longest pattern that covers the host wins, and a tie allows."""
+
+    def longest(key: str) -> int:
+        listed = document.get(key) or ()
+        return max((len(d) for d in listed if _under("www.youtube.com", (d,))), default=0)
+
+    return longest("URLBlocklist") > longest("URLAllowlist")
+
+
 def chrome_policy_document(
     blocked: Sequence[str],
     allowed: Sequence[str],

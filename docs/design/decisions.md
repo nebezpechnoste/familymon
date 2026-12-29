@@ -326,7 +326,7 @@ What is remembered is the time used, not the time left: a changed limit does not
 
 **Decided:** a button on the dashboard and in the app (also `enforce youtube` and MCP `youtube_switch`) blocks YouTube for the rest of the day or allows it, whatever the lessons, the routines and the rules say. It ends at midnight.
 
-It is one red button for the opposite of what holds. The first version had one for each, and "YouTube as usual"; the parent found that too much. "As usual" is left for a press that has no effect (`failing`) and for the command.
+It is one red button for the opposite of what holds. The first version had one for each, and "YouTube as usual"; the parent found that too much. A second press goes back to the rules when they alone give what it asks for; else a press by mistake, taken back, would leave YouTube open in every lesson of the day. "As usual" is left for a press that has no effect (`failing`) and for the command. Given up for the one button: allowing a video in a lesson whose rules leave YouTube open, so that it does not count as a distraction. The command does that.
 
 **Why:** the parent asked for it. Teachers now and then show a YouTube video in a lesson or link one in the homework, but most of the time it distracts. So neither "always blocked in school time" nor "always open" is right, and the exception has to be one press away. It passes the test for a button: it ends by itself.
 
