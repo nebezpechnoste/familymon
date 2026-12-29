@@ -10,6 +10,7 @@ from click.testing import CliRunner
 from familymon import ops
 from familymon.policy.routines import new_period, take_requests, write_request
 from familymon.policy.webblock import (
+    NEVER_BLOCK,
     YOUTUBE_DOMAINS,
     WebBlockConfig,
     describe,
@@ -63,7 +64,14 @@ def test_blocked_by_hand_wins_over_a_site_the_rules_always_open():
     cfg = WebBlockConfig(enabled=True, allow_domains=("music.youtube.com", "youtu.be", "a.com"))
     doc = _doc(cfg, youtube="block", routine=SCHOOL)
     assert set(doc["URLBlocklist"]) >= YT
-    assert doc["URLAllowlist"] == ["a.com", "meet.google.com", "teams.microsoft.com", "zoom.us"]
+    assert set(doc["URLAllowlist"]) == {"a.com", *NEVER_BLOCK}
+
+
+def test_signing_in_to_google_still_works():
+    rules = WebBlockConfig(enabled=True, extra_domains=("youtube.com",))
+    for doc in (_doc(youtube="block"), _doc(rules, routine=SCHOOL)):
+        assert "youtube.com" in doc["URLBlocklist"]
+        assert "accounts.youtube.com" in doc["URLAllowlist"]
 
 
 @pytest.mark.parametrize("listed", ["youtube.com", "music.youtube.com"])

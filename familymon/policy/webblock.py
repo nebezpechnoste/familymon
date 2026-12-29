@@ -58,8 +58,15 @@ POLICY_FILE_NAME = "familymon.json"
 
 DEFAULT_BLOCK_CATEGORIES: tuple[str, ...] = ("messaging", "social", "games")
 
-# School conferencing — never blocked, whatever the domain table says.
-NEVER_BLOCK: tuple[str, ...] = ("meet.google.com", "teams.microsoft.com", "zoom.us")
+# Never blocked, whatever the domain table says: school conferencing, and the
+# host that signing in to a Google account passes through, which a blocked
+# youtube.com would take along.
+NEVER_BLOCK: tuple[str, ...] = (
+    "accounts.youtube.com",
+    "meet.google.com",
+    "teams.microsoft.com",
+    "zoom.us",
+)
 
 # Always-on base policy: the browser must use the system resolver so a
 # future DNS layer (and its query log) sees everything. No behaviour change
@@ -320,12 +327,9 @@ def build_blocklist(
     `also_allow` opens further hosts with their subdomains. Listed subdomains
     are dropped from the block set too: Chrome lets the more specific pattern
     win, so an allowed parent alone would not open them. `also_block` wins over
-    everything allowed: the parent blocked it by hand."""
-    allowed = sorted(
-        a
-        for a in set(NEVER_BLOCK) | set(cfg.allow_domains) | set(also_allow)
-        if not _under(a, also_block)
-    )
+    `allow_domains`: the parent blocked it by hand."""
+    opened = {a for a in {*cfg.allow_domains, *also_allow} if not _under(a, also_block)}
+    allowed = sorted(opened | set(NEVER_BLOCK))
     exempt = set(allowed)
     blocked: set[str] = set()
     for cat in cfg.categories:

@@ -190,7 +190,7 @@ Applies during a lesson, which is a `school` block in `schedule.yaml` (breaks su
 
 Fixed behaviour, not configurable:
 
-- Never blocked: `meet.google.com`, `teams.microsoft.com`, `zoom.us`.
+- Never blocked: `meet.google.com`, `teams.microsoft.com`, `zoom.us`, and `accounts.youtube.com`, which signing in to a Google account passes through.
 - Chrome started with `--disable-extensions` is closed during a lesson whenever `web_block.enabled` is true, because it would run without the tab-redirect extension.
 - Safety: the sweep closes processes of `kid` (SIGTERM, then SIGKILL after 3 s) and requires root. It refuses uid 0. Preview with `familymonctl enforce web-block --dry-run`, which lists what would be closed and writes nothing.
 - Chrome URLBlocklist bites on navigation only. Already-open tabs are handled by the force-installed extension (section 9). Its page is titled `<host> — blocked during the lesson`; the classifier files that title as `browsing_other`, so a successful block is never a lesson conflict.

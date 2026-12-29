@@ -189,7 +189,7 @@ Points to keep straight:
 
 - timekpr is the only time and app enforcer. Familymon computes desired state and diffs it against live state; it never reimplements limits.
 - `video` is not in the default web-block categories. Streaming during a lesson is flagged and warned about, not blocked. Parent decides whether to add `video` to `web_block.categories`.
-- `meet.google.com`, `teams.microsoft.com` and `zoom.us` are never blocked.
+- `meet.google.com`, `teams.microsoft.com` and `zoom.us` are never blocked, nor is `accounts.youtube.com`, which signing in to a Google account passes through.
 - The extension does not run in private windows. That is why `block_private` exists (`lessons`, `always` or `off`).
 - Only Chrome is governed as a browser. Other browsers are closed during lessons when `forbid_other_browsers` is true.
 - Native apps are timekpr's domain unless listed in `forbid_apps`.
