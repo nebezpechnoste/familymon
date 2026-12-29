@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card as Panel
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -52,12 +56,16 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
 private val GAME_MINUTES = listOf(15, 30, 60)
 
 /** Lets the four routines stand in one row on most phones. */
 private val TIGHT = PaddingValues(11.dp, 8.dp)
+
+/** YouTube's darker red: white text on the bright one is hard to read. */
+private val YOUTUBE_RED = Color(0xFFCC0000)
 
 @Composable
 fun App(
@@ -330,7 +338,7 @@ private fun LaptopCard(
             if (card.trouble == null) Buttons(card, card.state, fresh, onAsk, onPress)
         }
         card.notice?.let { NoticeBox(it, onNoticeSeen) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FillRow {
             TextButton(onTimeline, enabled = network && card.trouble != Trouble.WRONG_PASSWORD) {
                 Text(stringResource(R.string.timeline))
             }
@@ -589,10 +597,7 @@ private fun Buttons(
     val can = fresh && !card.pressing
     val active = state.routine?.active
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        FillRow {
             for (name in listOf(SCHOOL, FREE, BREAK, BEDTIME)) {
                 val on = active == name
                 val how = Modifier.semantics { selected = on }
@@ -613,22 +618,21 @@ private fun Buttons(
         val budget = state.limits == null || state.limits.gamesLimitSeconds != null
         // A day without a limit has a budget too, only no end to it.
         val limited = budget || state.limits?.gamesLimited == true
-        if (state.games?.off == true) {
-            OutlinedButton({ onPress(Press.GamesToday(on = true)) }, enabled = can) {
-                Text(stringResource(R.string.games_again))
+        FillRow {
+            if (state.games?.off == true) {
+                OutlinedButton({ onPress(Press.GamesToday(on = true)) }, enabled = can) {
+                    Text(stringResource(R.string.games_again))
+                }
+            } else if (limited && state.games != null) {
+                OutlinedButton({ onAsk(NO_GAMES) }, enabled = can) {
+                    Text(stringResource(R.string.no_games))
+                }
             }
-        } else if (limited && state.games != null) {
-            OutlinedButton({ onAsk(NO_GAMES) }, enabled = can) {
-                Text(stringResource(R.string.no_games))
-            }
+            state.youtube?.let { YouTubeButton(it, can, onPress) }
         }
-        state.youtube?.let { YouTubeButtons(it.byHand, can, onPress) }
         if (budget && state.games?.off != true) {
             Quiet(stringResource(R.string.extra_games))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            FillRow {
                 val room = state.extra.gamesMinutesMax - state.extra.gamesMinutesGiven
                 for (minutes in GAME_MINUTES) {
                     val spoken = stringResource(R.string.plus_minutes_spoken, minutes)
@@ -649,7 +653,11 @@ private fun Buttons(
                 )
             }
         }
-        OutlinedButton({ onAsk(OPEN) }, enabled = can) { Text(stringResource(R.string.open_later)) }
+        FillRow {
+            OutlinedButton({ onAsk(OPEN) }, enabled = can) {
+                Text(stringResource(R.string.open_later))
+            }
+        }
         if (card.pressing) {
             Quiet(
                 stringResource(R.string.pressing),
@@ -660,27 +668,64 @@ private fun Buttons(
     }
 }
 
-/** Undone with one more press, so nothing is asked first. */
+/**
+ * Buttons side by side that fill the whole width: as many in a line as fit, all as wide as each
+ * other when their texts allow it.
+ */
 @Composable
-private fun YouTubeButtons(byHand: String?, can: Boolean, onPress: (Press) -> Unit) = FlowRow(
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalArrangement = Arrangement.spacedBy(4.dp),
+private fun FillRow(content: @Composable () -> Unit) =
+    Layout(content, Modifier.fillMaxWidth()) { buttons, limits ->
+        val width = limits.maxWidth
+        val gap = 8.dp.roundToPx()
+        val lines = mutableListOf<MutableList<Pair<Measurable, Int>>>()
+        for (button in buttons) {
+            val wanted = button.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(width)
+            val line = lines.lastOrNull()
+            if (line != null && line.sumOf { it.second + gap } + wanted <= width) line += button to wanted
+            else lines += mutableListOf(button to wanted)
+        }
+        val placed = lines.map { line ->
+            val free = width - gap * (line.size - 1)
+            val equal = line.all { it.second <= free / line.size }
+            val spare = free - line.sumOf { it.second }
+            line.mapIndexed { i, (button, wanted) ->
+                // What the division leaves over goes to the first ones, a pixel each.
+                val total = if (equal) free else spare
+                val share = total / line.size + if (i < total % line.size) 1 else 0
+                button.measure(Constraints.fixedWidth(if (equal) share else wanted + share))
+            }
+        }
+        val between = 4.dp.roundToPx()
+        val heights = placed.map { line -> line.maxOf { it.height } }
+        layout(width, heights.sum() + between * (lines.size - 1).coerceAtLeast(0)) {
+            var y = 0
+            placed.forEachIndexed { n, line ->
+                var x = 0
+                for (button in line) {
+                    button.placeRelative(x, y + (heights[n] - button.height) / 2)
+                    x += button.width + gap
+                }
+                y += heights[n] + between
+            }
+        }
+    }
+
+/** One button for the opposite of what holds now. One more press undoes it, so nothing is asked. */
+@Composable
+private fun YouTubeButton(now: YouTube, can: Boolean, onPress: (Press) -> Unit) = Button(
+    { onPress(Press.YouTubeToday(now.next)) },
+    enabled = can,
+    colors = ButtonDefaults.buttonColors(YOUTUBE_RED, Color.White),
 ) {
-    if (byHand != BLOCK) {
-        OutlinedButton({ onPress(Press.YouTubeToday(BLOCK)) }, enabled = can) {
-            Text(stringResource(R.string.youtube_block))
-        }
-    }
-    if (byHand != ALLOW) {
-        OutlinedButton({ onPress(Press.YouTubeToday(ALLOW)) }, enabled = can) {
-            Text(stringResource(R.string.youtube_allow))
-        }
-    }
-    if (byHand != null) {
-        OutlinedButton({ onPress(Press.YouTubeToday(USUAL)) }, enabled = can) {
-            Text(stringResource(R.string.youtube_usual))
-        }
-    }
+    Text(
+        stringResource(
+            when (now.next) {
+                BLOCK -> R.string.youtube_block
+                ALLOW -> R.string.youtube_allow
+                else -> R.string.youtube_usual
+            }
+        )
+    )
 }
 
 @Composable

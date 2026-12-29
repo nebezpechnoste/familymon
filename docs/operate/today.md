@@ -184,7 +184,7 @@ sudo familymonctl enforce games-off
 
 For the rest of the day YouTube can be closed or open, whatever the timetable, the rules and the routines say.
 
-**On the dashboard:** press **Block YouTube** or **Allow YouTube**. It happens within a few seconds, without a question, and the kid is told.
+**On the dashboard:** press the red button. It is **Block YouTube** while YouTube is open, and **Allow YouTube** while it is blocked, by you or by school time. It happens within a few seconds, without a question, and the kid is told.
 
 **Ask your agent:** "Block YouTube for today", "The teacher shows a video, open YouTube."
 
@@ -196,7 +196,7 @@ sudo familymonctl enforce youtube allow
 ```
 
 - **Block** closes youtube.com, youtu.be, YouTube Music, YouTube Kids and youtube-nocookie.com in Chrome, in school time and outside it. Open tabs change to a "blocked" page. Free time does not open them again. YouTube videos inside other pages are probably blocked too, because they come from the same addresses.
-- **Allow** opens the same sites although school time blocks them. Chat, social media and games stay blocked. While it is on, YouTube in a lesson is no distraction: the kid is not warned, and the dashboard counts no conflict, also later. That holds too if your rules do not block YouTube.
+- **Allow** opens the same sites although school time blocks them. Chat, social media and games stay blocked. While it is on, YouTube in a lesson is no distraction: the kid is not warned, and the dashboard counts no conflict, also later. That holds too if your rules do not block YouTube, but then there is no button for it; use the command.
 - **Other browsers** are closed only during school time, if your rules say so (`forbid_other_browsers`, on by default). Outside it, YouTube stays open in another browser.
 - Private windows are blocked together with YouTube, as with [no games today](#no-games-today).
 - It needs web blocking to be on (`web_block.enabled`), and ends at midnight by itself.
@@ -205,7 +205,7 @@ To block YouTube in every lesson, [add it to the blocked sites](configure-from-i
 
 **Check:** the box at the top of the dashboard says "No YouTube today" or "YouTube is allowed today". As a command: `sudo familymonctl routine show --json` has `youtube`.
 
-**Undo:** press **YouTube as usual**, or run `sudo familymonctl enforce youtube usual`.
+**Undo:** press the red button again. To go back to exactly what the rules say before midnight, run `sudo familymonctl enforce youtube usual`.
 
 ## More total time today
 

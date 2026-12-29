@@ -508,6 +508,12 @@ def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) ->
         "games_off_from": off_from[11:16] if (off_from := got["games"]["from"]) else None,
         "games_failing": got["games"]["failing"],
         "youtube": got["youtube"],
+        # The one button: the opposite of what holds, or the end of a press without effect.
+        "youtube_next": "usual"
+        if got["youtube"]["failing"]
+        else "allow"
+        if (got["youtube"]["by_hand"] or got["youtube"]["blocked"]) in ("block", True)
+        else "block",
         "games_limited": bool(limits and limits.get("games_limited")),
         "games_choices": [
             m for m in (15, 30, 60) if got["extra"]["games_minutes_given"] + m <= EXTRA_GAMES_MAX

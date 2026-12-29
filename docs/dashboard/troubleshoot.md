@@ -173,7 +173,7 @@ The laptop refused, and the text gives the reason. "Not switched" is about a rou
 | "the day is over; press again if you mean the new one" | You pressed just before midnight, and the laptop handled it after. Nothing changed. |
 | "internal error (…), see the journal" | `sudo journalctl -u familymon-routine.service --since '-30min'` |
 
-**"Not in force: Chrome's rules on the laptop say something else"** beside the YouTube line means that Chrome's policy does not follow the button. The usual reason is that web blocking was switched off in the rules (`web_block.enabled`) after the press. **YouTube as usual** ends the switch. Otherwise look at `sudo systemctl status familymon-webblock.timer`.
+**"Not in force: Chrome's rules on the laptop say something else"** beside the YouTube line means that Chrome's policy does not follow the button. The usual reason is that web blocking was switched off in the rules (`web_block.enabled`) after the press. The red button is **YouTube as usual** then, and ends the switch. Otherwise look at `sudo systemctl status familymon-webblock.timer`.
 
 **"Not in force: the game time could not be taken away"** beside "No games today" means that timekpr-next did not take the change, so games may still run. The usual cause is timekpr's own admin window (`timekpra`) left open on the laptop: close it. Otherwise look at `sudo systemctl status timekpr`. The laptop tries again every minute.
 

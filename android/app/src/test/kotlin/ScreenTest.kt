@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -169,33 +170,58 @@ class ScreenTest {
     }
 
     @Test
-    fun `YouTube can be blocked, allowed and left to the rules`() {
+    fun `one YouTube button does the opposite of what holds`() {
         var state by mutableStateOf(STATE)
         val presses = mutableListOf<Press>()
+        val labels = listOf("Block YouTube", "Allow YouTube", "YouTube as usual")
         screen.setContent {
             FamilymonTheme { Home(listOf(card(state = state)), Network.ALLOWED, onPress = { _, p -> presses += p }) }
         }
-        screen.onNodeWithText("Block YouTube").assertDoesNotExist() // an older laptop
-        state = STATE.copy(youtube = YouTube())
-        screen.waitForIdle()
-        screen.onNodeWithText("YouTube as usual").assertDoesNotExist()
-        screen.onNodeWithText("Block YouTube").performScrollTo().performClick()
-        state = STATE.copy(youtube = YouTube(byHand = "block", blocked = true))
-        screen.waitForIdle()
-        screen.onNodeWithText("No YouTube today, blocked by hand").assertExists()
-        screen.onNodeWithText("Not in force", substring = true).assertDoesNotExist()
-        state = STATE.copy(youtube = YouTube(byHand = "block", failing = true))
-        screen.waitForIdle()
-        screen.onNodeWithText("Not in force", substring = true).assertExists()
-        screen.onNodeWithText("Block YouTube").assertDoesNotExist()
-        screen.onNodeWithText("Allow YouTube").performScrollTo().performClick()
-        state = STATE.copy(youtube = YouTube(byHand = "allow"))
-        screen.waitForIdle()
-        screen.onNodeWithText("YouTube allowed today, also in school time").assertExists()
-        screen.onNodeWithText("Allow YouTube").assertDoesNotExist()
-        screen.onNodeWithText("YouTube as usual").performScrollTo().performClick()
-        assertEquals(listOf("block", "allow", "usual").map { mapOf("youtube" to it) }, presses.map { it.fields })
+        labels.forEach { screen.onNodeWithText(it).assertDoesNotExist() } // an older laptop
+        fun press(now: YouTube, label: String, said: String?) {
+            state = STATE.copy(youtube = now)
+            screen.waitForIdle()
+            said?.let { screen.onNodeWithText(it, substring = true).assertExists() }
+            labels.filter { it != label }.forEach { screen.onNodeWithText(it).assertDoesNotExist() }
+            screen.onNodeWithText(label).performScrollTo().performClick()
+        }
+        val off = "No YouTube today, blocked by hand"
+        val on = "YouTube allowed today, also in school time"
+        press(YouTube(), "Block YouTube", null)
+        press(YouTube(blocked = true), "Allow YouTube", null) // by the rules, in a lesson
+        press(YouTube(byHand = "block"), "Allow YouTube", off) // Chrome has not followed yet
+        press(YouTube(byHand = "allow", blocked = true), "Block YouTube", on)
+        press(YouTube(byHand = "block", failing = true), "YouTube as usual", "Not in force")
+        assertEquals(
+            listOf("block", "allow", "allow", "block", "usual").map { mapOf("youtube" to it) },
+            presses.map { it.fields },
+        )
         assertEquals(setOf("youtube"), presses.map { it.path }.toSet())
+    }
+
+    private fun assertRowsAreFull() {
+        val all = screen.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }
+            .filter { it.top > screen.onNodeWithText("School time").fetchSemanticsNode().boundsInRoot.top - 1 }
+        val rows = all.groupBy { it.top }.values
+        assertTrue("${rows.size} rows", rows.size >= 5)
+        assertEquals(1, rows.map { row -> row.minOf { it.left } }.toSet().size)
+        assertEquals(1, rows.map { row -> row.maxOf { it.right } }.toSet().size)
+        for (row in rows) for ((a, b) in row.sortedBy { it.left }.zipWithNext()) assertTrue(a.right < b.left)
+    }
+
+    private val full = STATE.copy(games = Games(), youtube = YouTube(), routine = Routine(active = "free"))
+
+    @Test
+    fun `buttons leave no space at the end of a row`() {
+        show(card(state = full))
+        assertRowsAreFull()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h4000dp", fontScale = 1.5f)
+    fun `nor on a small phone with large text`() {
+        show(card(state = full))
+        assertRowsAreFull()
     }
 
     @Test

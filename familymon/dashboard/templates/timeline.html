@@ -48,11 +48,12 @@
   .routine form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
   .routine .extra { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center;
                     margin-top: 0.6rem; }
-  .routine .games { margin-top: 0.6rem; }
-  .routine .extra span, .routine .games span { color: var(--muted); font-size: 0.85rem; }
+  .routine .games { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+  .routine .extra span { color: var(--muted); font-size: 0.85rem; }
   .routine button { font: inherit; padding: 0.45rem 0.9rem; border-radius: 6px;
                     border: 1px solid #ccc; background: #f4f4f4; cursor: pointer; }
   .routine button.on { background: #1a3d7a; border-color: #1a3d7a; color: #fff; }
+  .routine button.youtube { background: #c00; border-color: #c00; color: #fff; }
   .routine label { color: var(--muted); font-size: 0.85rem; }
   .routine input { font: inherit; padding: 0.35rem; }
   .routine .note { color: var(--muted); font-size: 0.85rem; margin-top: 0.5rem; }
@@ -180,23 +181,21 @@
     {% endif %}
     <label>until <input type="time" name="until" onkeydown="if (event.key === 'Enter') event.preventDefault()"> (empty: rest of the day, a break {{ routine.break_minutes }} minutes)</label>
   </form>
-  {% if routine.games_off_from or routine.games_limited %}
-  <form class="games" method="post" action="/games">
-    {% if routine.games_off_from %}
-    <button name="games" value="off" class="on" disabled>No games today</button>
-    <button name="games" value="on">Allow games again</button>
-    {% else %}
-    <button name="games" value="off"
-            onclick="return confirm('No more games today? Running games close in two to three minutes.')">No games today</button>
+  <div class="games">
+    {% if routine.games_off_from or routine.games_limited %}
+    <form method="post" action="/games">
+      {% if routine.games_off_from %}
+      <button name="games" value="on">Allow games again</button>
+      {% else %}
+      <button name="games" value="off"
+              onclick="return confirm('No more games today? Running games close in two to three minutes.')">No games today</button>
+      {% endif %}
+    </form>
     {% endif %}
-  </form>
-  {% endif %}
-  <form class="games" method="post" action="/youtube">
-    <span>YouTube today:</span>
-    <button name="youtube" value="block" {% if routine.youtube.by_hand == 'block' %}class="on" disabled{% endif %}>Block YouTube</button>
-    <button name="youtube" value="allow" {% if routine.youtube.by_hand == 'allow' %}class="on" disabled{% endif %}>Allow YouTube</button>
-    {% if routine.youtube.by_hand %}<button name="youtube" value="usual">YouTube as usual</button>{% endif %}
-  </form>
+    <form method="post" action="/youtube">
+      <button name="youtube" value="{{ routine.youtube_next }}" class="youtube">{{ {'block': 'Block YouTube', 'allow': 'Allow YouTube', 'usual': 'YouTube as usual'}[routine.youtube_next] }}</button>
+    </form>
+  </div>
   <div class="extra">
     <span>Extra time today:</span>
     {% if routine.games_choices %}

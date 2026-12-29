@@ -228,13 +228,16 @@ def test_through_the_api(web, state):  # noqa: F811
 
 def test_through_the_page(web, state):  # noqa: F811
     page = web.get("/", auth=AUTH).text
-    assert ">Block YouTube</button>" in page and "YouTube as usual" not in page
+    assert ">Block YouTube</button>" in page and page.count('name="youtube"') == 1
     r = web.post("/youtube", data={"youtube": "block"}, auth=AUTH, headers=ORIGIN)
     assert r.headers["location"] == "/?notice=youtube-block"
     page = web.get(r.headers["location"], auth=AUTH).text
-    assert "<strong>No YouTube today</strong>" in page and "YouTube as usual" in page
+    assert "<strong>No YouTube today</strong>" in page
+    assert ">Allow YouTube</button>" in page and page.count('name="youtube"') == 1
     web.post("/youtube", data={"youtube": "allow"}, auth=AUTH, headers=ORIGIN)
-    assert "<strong>YouTube is allowed today</strong>" in web.get("/", auth=AUTH).text
+    page = web.get("/", auth=AUTH).text
+    assert "<strong>YouTube is allowed today</strong>" in page
+    assert ">Block YouTube</button>" in page
 
 
 @pytest.mark.parametrize("extension", [False, True])
@@ -270,13 +273,16 @@ def test_a_press_that_chrome_does_not_follow_is_said(web, state):  # noqa: F811
     def failing(to, minutes):
         _store(state).save([], youtube=(now - timedelta(minutes=minutes), to))
         got = web.get("/api/state", auth=AUTH).json()["youtube"]["failing"]
-        assert ("Not in force" in web.get("/", auth=AUTH).text) == got
+        page = web.get("/", auth=AUTH).text
+        assert ("Not in force" in page) == (">YouTube as usual</button>" in page) == got
         return got
 
     assert failing("block", 4) and not failing("block", 1) and not failing("allow", 4)
     (state / "chrome").mkdir()
     (state / "chrome" / POLICY_FILE_NAME).write_text(json.dumps({"URLBlocklist": sorted(YT)}))
     assert failing("allow", 4) and not failing("block", 4)
+    _store(state).save([], youtube=(now, "usual"))  # the rules block it
+    assert ">Allow YouTube</button>" in web.get("/", auth=AUTH).text
 
 
 # ---- a video the parent allowed is no distraction ----------------------------------
