@@ -10,7 +10,7 @@ val SISTER = Laptop("2", "Sister", "192.0.2.11", "cd".repeat(32), "parent", "sec
 val STATE = State(
     date = "2027-01-11",
     limits = Limits(gamesLeftSeconds = 1500.0, gamesLimitSeconds = 5400.0, openUntil = "21:00"),
-    control = Control(enabled = true),
+    control = Control(enabled = true, opensLaptop = true),
     heartbeat = Heartbeat("ok", "active", 12.0),
     secondsPerCategory = mapOf("homework" to 5400.0, "games" to 3900.0),
 )

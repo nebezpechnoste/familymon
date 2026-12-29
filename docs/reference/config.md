@@ -254,7 +254,7 @@ Per-day map (3.2) of `{from: "HH:MM"}` or `{from: "HH:MM", until: "HH:MM"}`; a d
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `from` | `"HH:MM"` | required | Start of personal time on that day. |
-| `until` | `"HH:MM"` | the bedtime lock | End, exclusive. Default: the minute after the day's last allowed hour (`allowed_hours`, widened by any active grant from `enforce grant --until`), so allowed through 21:59 means 22:00. Must be after `from`. A `from` at or after the end means no personal time that day. |
+| `until` | `"HH:MM"` | the bedtime lock | End, exclusive. Default: the minute after the day's last allowed hour (`allowed_hours`, widened by any active grant from `enforce grant --until` and by school or free time that keeps the laptop open), so allowed through 21:59 means 22:00. Must be after `from`. A `from` at or after the end means no personal time that day. |
 
 While the window is in effect, every tick: the probe takes no screenshot (skip reason `personal_time`; a locked or inactive session keeps its own reason and still classifies as `idle`), window class and title are recorded as usual, and the capture row is flagged `personal_time`. The classifier and `enforce chargeback` treat the row like any other, so browser-game minutes keep counting. The dashboard and `/api/captures` return the category and the time span but `null` for app, title, evidence and skip reason, and tag the span "personal time"; `/api/stats` counts the categories normally. `familymonctl personal-time` shows the day's window and the hidden counts. The kid gets one desktop notice per day while the window is in effect (`schedule notify-tick`).
 

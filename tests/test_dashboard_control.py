@@ -6,7 +6,7 @@ import re
 import socket
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,6 +24,7 @@ from familymon.dashboard.control import (
 from familymon.policy.routines import RoutineStore
 from tests.test_dashboard import sessions  # noqa: F401
 from tests.test_ops import EXAMPLE, _no_steam
+from tests.test_routines import Timekpr, _live
 
 AUTH = ("u", "p")
 ORIGIN = {"Origin": "http://testserver"}
@@ -56,12 +57,13 @@ class _Root:
 
     def __init__(self, state):
         self.dir, self.done = state / "requests", threading.Event()
+        self.kpr = Timekpr(_live(ops.desired_settings(datetime.now())))
         self.thread = threading.Thread(target=self._run)
 
     def _run(self):
         while not self.done.wait(0.02):
             if any(self.dir.glob("*.json")):
-                ops.routine_requests()
+                ops.routine_requests(transport=self.kpr)
 
     def __enter__(self):
         self.thread.start()
@@ -87,7 +89,10 @@ def test_a_press_reaches_root_and_shows(state, sessions):  # noqa: F811
         )
         assert r.status_code == 303 and "Not switched:" in c.get("/", auth=AUTH).text
         c.post("/routine", data={"routine": "schedule"}, auth=AUTH, headers=ORIGIN)
-    assert RoutineStore(state / "routines.json").current(datetime.now()) is None
+    # At night the laptop closes again, and that takes a notice of up to three minutes.
+    soon = datetime.now() + timedelta(minutes=3)
+    left = RoutineStore(state / "routines.json").current(datetime.now())
+    assert left is None or left.opens == left.end <= soon
 
 
 def test_nothing_happens_when_root_does_not_answer(state, sessions):  # noqa: F811

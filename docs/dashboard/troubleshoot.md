@@ -150,6 +150,9 @@ The laptop refused, and the text gives the reason. "Not switched" is about a rou
 | "the break is over already" | You pressed **End the break** twice, or on a page that was open for a while. Nothing else was changed. |
 | "bedtime was switched on by hand, so the laptop is locked already" | To have a break instead, press **Back to schedule** first. |
 | "web_block is off in policy.yaml, so school time would block nothing" | Blocking during lessons is not switched on: [Block chat, social media and games during lessons](../operate/configure-from-intent.md#block-chat-social-media-and-games-during-lessons). |
+| "timekpr stopped answering (…), so look whether the laptop is open; …" | It is not known whether the press worked. Look at the laptop, or wait a minute and reload the page. **Back to schedule** takes it back either way. |
+| "the laptop would close at …, only a moment away" | The "until" you gave would lock the laptop without a warning. Give a later one, or press **Back to schedule** to close it. |
+| "free time keeps the laptop open until …", "school time keeps the laptop open until …" | **Keep open** cannot make it shorter. Press that routine again with the time you want. |
 | "timekpr did not take the change, nothing switched: …" | The time control on the laptop did not answer. Try again, then ask your agent. |
 | "break is on; end it first", "bedtime is on; end it first" | No later closing time while a routine that locks is on. Press **End the break** or **Back to schedule** first. |
 | "without extra time from the buttons the laptop is open until 21:00; to close it earlier, use bedtime" | **Keep open** only makes the evening longer. It also says this when hours from the command line or your agent already reach further. |

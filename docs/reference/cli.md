@@ -770,12 +770,13 @@ familymonctl routine start {school|free|bedtime|break} [--until HH:MM] [--note T
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `--until` | `HH:MM` | end of the day; a break: 30 minutes after the lock | End, today, exclusive. Must be later than the start. |
+| `--until` | `HH:MM` | end of the day; a break: 30 minutes after the lock | End, today, exclusive. Must be later than the start. `00:00` is midnight, not for a break. |
 | `--note` | text | empty | Kept with the routine. |
 
 - Needs `policy.yaml` with a `user`. Writes `routines.json` and a `routine_start` event, starts a web-block tick at once, and sends the kid a desktop notice.
 - `bedtime` and `break` also write today's allowed hours and the lockout to timekpr, and nothing else. Other pending policy changes stay pending.
-- Both are refused when the day ends before the notice does, and `bedtime` also when `--until` falls in the same clock hour as the start of a bedtime that has not begun (timekpr holds one minute range per hour).
+- `school` and `free` also write today's allowed hours when the laptop is closed by its normal hours (policy and grants), or when `--until` lies outside them: it is then open from now until `--until`; without `--until` until the normal hours begin again, or midnight. An open laptop without `--until` keeps the closing time it has. An end that would close the laptop within the notice of two to three minutes is refused. The command prints when the laptop closes: `the laptop is open until 22:41, also outside its normal hours`. In the early morning that is the bedtime, if `--until` reaches into the normal hours. The daily limit still holds, and the command says when it is used up.
+- Bedtime and break are refused when the day ends before the notice does, and `bedtime` also when `--until` falls in the same clock hour as the start of a bedtime that has not begun (timekpr holds one minute range per hour).
 - Starting `bedtime` while a bedtime is on only changes its end. There is no second notice. Once it has begun, any later time than now is accepted, the same clock hour as the start included.
 - `break` ends with today's allowed hours (policy and grants) at the latest, whatever `--until` says. When they shrink while it runs, it ends earlier. It is refused when they end before the lock, and while a manual `bedtime` is on. Started again during a break it moves the end, without `--until` to 30 minutes from now.
 - `break` starts the transient unit `familymon-awake.service`, which holds off sleep, also by the lid, until the end. If that fails, the break still holds and the journal says that the laptop may fall asleep.
@@ -797,6 +798,7 @@ familymonctl routine stop
 ```
 
 - Ends the routine that is on; the schedule applies again. During a break it ends the break only, and school or free time underneath goes on (`stopped Break; Free time goes on`). With nothing on it prints `nothing was switched on by hand`, exit 0. It does not stop a lesson from the timetable or a bedtime from `allowed_hours`; use `start free` or a grant for those.
+- When the laptop would close within that time without the `school` or `free` that was on, it closes two to three minutes later (`stopped Free time; the laptop closes at 22:23`), and the kid is told to save their work.
 - Ending a bedtime or a break puts today's allowed hours and the lockout back. If that would cut the active session (stopped during the notice while the policy itself excludes the current time), timekpr is left alone and the hourly reconciler converges.
 - Writes a `routine_stop` event.
 

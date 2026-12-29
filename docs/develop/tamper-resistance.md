@@ -161,13 +161,13 @@ For `extra`, root also holds the limits itself (`familymon/ops.py`):
 
 `games-on` gives back only what `games-off` took on the same day.
 
-A compromised dashboard can therefore switch routines, which includes `free`, switch games off and on again, block or allow YouTube, and give extra time within these limits. It can do nothing else to policy or hours.
+A compromised dashboard can therefore switch routines, which includes `free` and with it opening a laptop that is closed for the night, switch games off and on again, block or allow YouTube, and give extra time within these limits. It can do nothing else to policy or hours.
 
 ### What the password opens
 
 Whoever has the password and is not on the laptop can, each day:
 
-- switch any routine on or off;
+- switch any routine on or off. School time and free time open the laptop at any time, also after midnight until the hours begin;
 - add up to 120 minutes of games, which cannot be taken back;
 - keep the laptop open until midnight. The parent decided against an earlier limit ([decision log](../design/decisions.md#2026-12-23--extra-time-for-today-from-the-dashboard-and-the-app)).
 
@@ -200,7 +200,7 @@ Without the drop-in the app's check can be beaten by a child who has the passwor
 
 **Password in clear.** Without `FAMILYMON_DASH_TLS=on` the password crosses the LAN in clear. Anyone who can watch the network can read it. With it, the first visit rests on [comparing the fingerprint](../dashboard/certificate.md#check-that-it-is-the-right-certificate): a self-signed certificate that is accepted unseen could be somebody else's. The app rests on [comparing the phone code](../dashboard/certificate.md#phones-and-tablets) once, and then talks only to that key. The private key is readable by root and the `familymon` group only. A renewal keeps it, so a key that somebody copied stays good until `dashboard-cert --new-key`.
 
-**A stolen password on another device.** The child with a phone, a second computer or anything off the laptop that relays the request passes the own-address check. So does a virtual network device on the laptop with a second address behind it, which NetworkManager lets a desktop user create. Naming the real interfaces instead (`RestrictNetworkInterfaces=enp1s0 wlan0`) closes that, at the price of a restart when one of them changes. Signs: `routine_start`, `games_on`, `grant_playtime` or `grant_hours` events with `source: dashboard` that the parent did not cause; on the dashboard, the "Switched on by hand" line, "extra given" behind the game time and "(extra time)" behind the closing time. [Change the password](../dashboard/setup.md#change-the-password).
+**A stolen password on another device.** The child with a phone, a second computer or anything off the laptop that relays the request passes the own-address check. So does a virtual network device on the laptop with a second address behind it, which NetworkManager lets a desktop user create. Naming the real interfaces instead (`RestrictNetworkInterfaces=enp1s0 wlan0`) closes that, at the price of a restart when one of them changes. Signs: `routine_start`, `games_on`, `grant_playtime` or `grant_hours` events with `source: dashboard` that the parent did not cause; on the dashboard, the "Switched on by hand" line, "extra given" behind the game time "(extra time)" behind the closing time, and a laptop that is open at night. [Change the password](../dashboard/setup.md#change-the-password).
 
 **A fake dashboard, on view-only installs.** A port from 1024 up, the default 8765 included, can be bound by the child. While the dashboard is down they can serve a page that looks like it and collect the password the parent types. With the dashboard bound to `0.0.0.0`, which is IPv4 only, the child can also listen on `[::]`, the IPv6 side of the same port, while the real one runs, and a parent who opens the laptop by name may reach the fake. Nothing detects either. On a port below 1024 neither is possible, so set `FAMILYMON_DASH_PORT=443`. On a high port, use the laptop's IPv4 address and treat an unexpected password prompt as suspect.
 

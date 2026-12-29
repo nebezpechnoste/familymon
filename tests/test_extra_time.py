@@ -754,7 +754,7 @@ def test_state_when_nothing_is_known(state, sessions):  # noqa: F811
     assert "min games" not in page and "Keep open" in page
 
 
-def test_the_page_says_that_the_laptop_stays_closed(state, kpr, sessions):  # noqa: F811
+def test_the_page_says_what_opens_a_closed_laptop(state, kpr, sessions):  # noqa: F811
     from familymon.config import routines_path
     from familymon.policy.routines import Period, RoutineStore
 
@@ -768,20 +768,27 @@ def test_the_page_says_that_the_laptop_stays_closed(state, kpr, sessions):  # no
         RoutineStore(routines_path()).save(on)
         return _client(sessions).get("/", auth=AUTH).text
 
-    hint, way = "free time do not open it", 'To open it today, use "Keep open"'
-    for routine in ("free", "school", None):
+    opens, midnight = "School time and free time open it now", "or until midnight"
+    for routine in ("free", "school", "bedtime", None):
         text = page(routine)
-        assert hint in text and way in text, routine
+        assert opens in text and midnight in text, routine
         text = page(routine, stays_closed="hours")
-        assert hint in text and way not in text, routine
+        assert opens in text and midnight not in text, routine
+        assert "for the rest of the night" in text, routine
         text = page(routine, stays_closed="time")
-        assert "total time is used up" in text and way not in text, routine
-        assert hint not in page(routine, open_now=True, stays_closed=None), routine
-    # Free time ends a bedtime by hand, but not the normal one that follows it.
-    # "Keep open" is refused as long as the first one is on.
-    assert hint not in page("bedtime", stays_closed=None)
-    text = page("bedtime")
-    assert hint in text and way not in text
+        assert "total time is used up" in text and opens not in text, routine
+        assert opens not in page(routine, open_now=True, stays_closed=None), routine
+
+
+def test_a_routine_says_when_the_total_time_is_used_up(state, kpr, monkeypatch):  # noqa: F811
+    r = ops.routine_start("free", until="23:00", transport=kpr, now=_mon(22, 26))
+    assert r["opens_until"] == "23:00" and not r["time_used_up"]
+    info = kpr.get_today("kid", 0)
+    monkeypatch.setattr(kpr, "get_today", lambda *_: replace(info, time_spent=info.daily_limit))
+    r = ops.routine_start("free", until="23:10", transport=kpr, now=_mon(22, 30))
+    assert r["opens_until"] is None and r["time_used_up"]
+    # By day too, when the hours are not the reason.
+    assert ops.routine_start("free", transport=kpr, now=_mon(19))["time_used_up"]
 
 
 def test_state_names_no_app_and_no_title(state, sessions):  # noqa: F811

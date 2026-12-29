@@ -342,12 +342,17 @@ def build_server(*, transport: Any = None) -> MCPServer:
         lesson block goes up: chat, social and game sites in Chrome; other
         browsers and apps matching web_block.forbid_apps are closed, native
         games only if listed there), `free` (no lesson block, even during a lesson;
-        game budget and bedtime still apply), `bedtime` (the laptop locks
+        the game budget still applies), `bedtime` (the laptop locks
         after a two-minute notice) or `break` (a rest from the screen: locks
         after the same notice, but the laptop stays awake and reachable, and
         it opens again by itself). Lasts until `until` HH:MM today, else for
         the rest of the day, a break for 30 minutes and never past the day's
-        allowed hours. Replaces a routine already on; under a break, school or
+        allowed hours. `school` and `free` open a laptop that is closed by its
+        normal hours, and with `until` keep it open until then, also past the
+        normal bedtime (`opens_until`); without `until` an open laptop keeps
+        its closing time. `time_used_up`: it stays closed all the same, because
+        today's total time is used up; `grant` with `total_time` adds some.
+        Replaces a routine already on; under a break, school or
         free time goes on (`continues`). Only on the parent's word. Verify
         with routine_show."""
         return await _call(
@@ -358,8 +363,9 @@ def build_server(*, transport: Any = None) -> MCPServer:
     async def routine_stop() -> dict[str, Any]:
         """End the routine switched on by hand (`stopped` is null when there
         was none); the schedule applies again at once. A break ends alone:
-        school or free time underneath goes on (`continues`). Only on the
-        parent's word."""
+        school or free time underneath goes on (`continues`). When only that
+        routine kept the laptop open, it closes after a notice of two to three
+        minutes (`closes`). Only on the parent's word."""
         return await _call(ops.routine_stop, source="mcp", **enforce_kw)
 
     @server.tool(annotations=WRITE)

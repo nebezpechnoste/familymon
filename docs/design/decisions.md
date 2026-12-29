@@ -335,3 +335,13 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **Rejected:** closing other browsers outside school time. The parent expects to use the button mostly in school time, when they are closed anyway. A general switch for any site: the parent named one site, and each such button would need its own list. A question before the press: nothing is lost by it, and one more press undoes it.
 
 **Consequences:** `POST /youtube`, the request actions `youtube-block`, `youtube-allow` and `youtube-usual`, `youtube` in `routines.json` and in `/api/state`, `youtube_allowed` in `routines.json`. The extension's `reason` can be `games`, `youtube` or `games youtube`; `no_youtube` tells its page, in a lesson too, that YouTube does not come back after the lesson.
+
+## 2026-12-30 · School time and free time open a closed laptop
+
+**Decided:** school time or free time by hand takes effect at any time. Outside the allowed hours it opens the laptop: until its end, else until midnight, in the early morning until the hours begin. While the laptop is open, an end past bedtime moves the bedtime to it, for today; without an end the closing time stays as it is, also one that another routine has moved. Personal time that runs until bedtime follows, as it does with extra hours. When only the routine keeps the laptop open, "Back to schedule" closes it after the notice that bedtime gives.
+
+**Why:** a parent gave a few minutes of free time after closing time, and nothing happened, because routines only decided the lesson block. The first answer was a message that said so. The parent expects a routine to work whenever they switch it on. An explicit end is a clear wish; without one, moving the bedtime of an open laptop would be a surprise, since "free time" at noon mostly means "no lessons".
+
+**Rejected:** a message only. A grant made by the button: it would outlive "Back to schedule" and would have to be undone by hand. Free time only: school work can be late too. Opening it when the daily limit is used up: that is another rule, with its own command.
+
+**Consequences:** a period in `routines.json` can carry `opens`, and `desired_settings` adds that time before a bedtime or a break is cut out. `opens_until` and `closes` in the results of the tools. The dashboard and the app say what a press will do to a closed laptop.

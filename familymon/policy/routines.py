@@ -48,6 +48,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from familymon.policy.enforcement import HourWindow
 from familymon.policy.schedule import Schedule, ScheduleBlock
 from familymon.storage.untrusted import read_untrusted
 
@@ -122,9 +123,30 @@ class Period:
     end: datetime  # exclusive; the next midnight when no end was given
     source: str = ""  # cli, mcp or dashboard
     note: str = ""
+    # School and free time outside the normal hours: the laptop is open from
+    # `start` until then all the same. None: the normal hours are enough.
+    opens: datetime | None = None
+    # The parent ended it, or switched bedtime on: this is only the notice.
+    closing: bool = False
 
     def covers(self, when: datetime) -> bool:
         return self.start <= when < self.end
+
+    def until(self, end: datetime) -> Period:
+        """The same with an earlier end; `opens` never goes past it."""
+        opens = min(self.opens, end) if self.opens is not None and end > self.start else None
+        return replace(self, end=end, opens=opens)
+
+    def open_windows(self) -> tuple[HourWindow, ...]:
+        """The time from `start` until `opens`, as timekpr's hours of that day."""
+        if self.opens is None:
+            return ()
+        first = self.start.hour * 60 + self.start.minute
+        last = int((self.opens - midnight_after(self.start)).total_seconds()) // 60 + 24 * 60 - 1
+        return tuple(
+            HourWindow(h, max(first - h * 60, 0), min(last - h * 60, 59))
+            for h in range(first // 60, last // 60 + 1)
+        )
 
     @property
     def label(self) -> str:
@@ -138,6 +160,12 @@ class Period:
         d = asdict(self)
         d["start"] = self.start.isoformat(timespec="seconds")
         d["end"] = self.end.isoformat(timespec="seconds")
+        if self.opens is None:
+            del d["opens"]
+        else:
+            d["opens"] = self.opens.isoformat(timespec="seconds")
+        if not self.closing:
+            del d["closing"]
         return d
 
     @classmethod
@@ -148,7 +176,11 @@ class Period:
         start, end = datetime.fromisoformat(d["start"]), datetime.fromisoformat(d["end"])
         if start.tzinfo is not None or end.tzinfo is not None or end <= start:
             raise ValueError(f"bad period {d!r}")
-        return cls(routine, start, end, str(d.get("source") or ""), str(d.get("note") or ""))
+        opens = datetime.fromisoformat(d["opens"]) if d.get("opens") else None
+        if opens is not None and (opens.tzinfo is not None or not start < opens <= end):
+            raise ValueError(f"bad period {d!r}")
+        source, note = str(d.get("source") or ""), str(d.get("note") or "")
+        return cls(routine, start, end, source, note, opens, d.get("closing") is True)
 
 
 def midnight_after(when: datetime) -> datetime:
@@ -354,6 +386,14 @@ class RoutineStore:
         block, and holds again when the break is over."""
         return _under_break(self.periods(), now)
 
+    def opening(self, now: datetime) -> Period | None:
+        """The school or free time that keeps the laptop open now, whatever the
+        normal hours say; also under a break, and in the notice of a bedtime."""
+        for p in reversed(self.periods()):
+            if p.opens is not None and p.start <= now < p.opens:
+                return p
+        return None
+
     def ended(self, now: datetime, *, only: str | None = None) -> list[Period]:
         """The periods as they stand once whatever is in force at `now` stops;
         with `only`, just the period of that routine."""
@@ -363,7 +403,7 @@ class RoutineStore:
             if p.end <= oldest:
                 continue
             if p.end > now and only in (None, p.routine):
-                p = replace(p, end=now.replace(microsecond=0))
+                p = p.until(now.replace(microsecond=0))
             if p.end > p.start:  # a lock stopped during its notice never was
                 out.append(p)
         return out

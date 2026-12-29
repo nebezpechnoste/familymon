@@ -97,7 +97,7 @@ web_block:
   min_break_minutes: 0
 
 # Personal time: from `from` until the bedtime lock of that day (the end of
-# allowed_hours, widened by an active grant), or until an explicit `until`,
+# allowed_hours, widened by a grant or a routine), or until an explicit `until`,
 # familymon takes no screenshots and the dashboard hides app names and window
 # titles. Categories are still shown and game time still counts, including
 # browser games. Per day like allowed_hours; a day set to `off` has none.

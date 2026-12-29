@@ -388,15 +388,21 @@ def retention_cmd(dry_run: bool, days: int | None) -> None:
 
 
 def _personal_time_window(now):
-    """Today's personal-time window from policy.yaml and the active grants,
-    or None. Raises on an unusable policy (PolicyError, OSError, YAML)."""
-    from familymon.config import policy_path, state_dir
+    """Today's personal-time window from policy.yaml, the active grants and a
+    routine that keeps the laptop open, or None. Raises on an unusable policy
+    (PolicyError, OSError, YAML)."""
+    from familymon.config import policy_path, routines_path, state_dir
     from familymon.policy.personal_time import current_window
 
     path = policy_path()
     if not path.exists():
         return None
-    return current_window(now, policy_path=path, grants_path=state_dir() / "grants.json")
+    return current_window(
+        now,
+        policy_path=path,
+        grants_path=state_dir() / "grants.json",
+        routines_path=routines_path(),
+    )
 
 
 @main.command("personal-time")
@@ -1743,6 +1749,9 @@ def routine_start_cmd(routine: str, until_: str | None, note: str) -> None:
     same for half an hour or until --until, and the laptop stays awake. It
     ends at --until, at midnight, at `routine stop`, or when another one
     starts; school or free time goes on underneath a break.
+
+    school and free also open a laptop that its normal hours keep closed, and
+    with --until they keep it open until then, past the normal bedtime.
     """
     from familymon.ops import UnsafeNow, routine_start
 
@@ -1751,6 +1760,14 @@ def routine_start_cmd(routine: str, until_: str | None, note: str) -> None:
     except UnsafeNow as e:
         _refuse(e, hint="nothing was switched. Check `enforce plan` for a pending policy change.")
     click.echo(_routine_text(r))
+    if r["opens_until"]:
+        until = "midnight" if r["opens_until"] == "00:00" else r["opens_until"]
+        click.echo(f"the laptop is open until {until}, also outside its normal hours")
+    if r["time_used_up"]:
+        click.echo(
+            "the laptop stays closed: today's total time is used up. "
+            "Give more with `enforce grant USER --total-time 30m`."
+        )
     if r["replaced"]:
         click.echo(f"replaces {_routine_text(r['replaced'])}")
     if r["continues"]:
@@ -1768,6 +1785,8 @@ def routine_stop_cmd() -> None:
         click.echo("nothing was switched on by hand")
         return
     then = f"{r['continues']['label']} goes on" if r["continues"] else "the schedule applies again"
+    if r["closes"]:
+        then = f"the laptop closes at {r['closes']}"
     click.echo(f"stopped {r['stopped']['label']}; {then}")
     _echo_deferred(r)
 

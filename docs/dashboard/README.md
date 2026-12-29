@@ -19,15 +19,29 @@ The box near the top says what applies now: "On schedule.", or what you switched
 
 | Button | What it does | What stays as it is |
 |---|---|---|
-| **School time** | The school block goes up, as in a lesson. Chrome cannot open chat, social and game sites, and open tabs on them change to a "blocked" page. Other browsers (unless your rules allow them) and the apps on your list for lessons are closed; unsaved work in them is lost. | Allowed hours and game budget. A game that is not on your list keeps running. |
-| **Free time** | No school block, also during lessons. Lessons do not count: no warnings, no conflicts. | Game budget, daily limit and the normal bedtime. It gives no extra time, and after bedtime it does not open the laptop: for that, use [Keep open](#extra-time-today). |
+| **School time** | The school block goes up, as in a lesson. Chrome cannot open chat, social and game sites, and open tabs on them change to a "blocked" page. Other browsers (unless your rules allow them) and the apps on your list for lessons are closed; unsaved work in them is lost. Opens a closed laptop, see below. | Game budget and daily limit. A game that is not on your list keeps running. |
+| **Free time** | No school block, also during lessons. Lessons do not count: no warnings, no conflicts. Opens a closed laptop, see below. | Game budget and daily limit. It adds no game time and no total time. |
 | **Bedtime** | Asks you to confirm, tells the kid, and locks the laptop two to three minutes later. | The laptop stays on, so you can undo it. |
 | **Break** | A rest from the screen. Asks you to confirm, tells the kid, and locks the laptop two to three minutes later, for 30 minutes or until the time you gave. Then the laptop opens again by itself. | School time or free time that you switched on goes on underneath. The laptop stays awake, so you can end the break at any moment. |
-| **Back to schedule** | Ends what you switched on. During a break the button is called **End the break** and ends only the break. | Lessons and bedtime from the normal schedule. |
+| **Back to schedule** | Ends what you switched on. During a break the button is called **End the break** and ends only the break. If only school time or free time kept the laptop open, it closes two to three minutes later, and the kid is told. | Lessons and bedtime from the normal schedule. |
 
 1. To end at a certain time, fill in "until" first. It must be later today. Empty means the rest of the day, for a break 30 minutes.
 2. Press the button. The page says "Switched. The block follows within a few seconds." and reloads once.
 3. To undo it, press **Back to schedule** (**End the break** during a break).
+
+**School time and free time work at any time, also when the laptop is closed for the night:**
+
+| You press it | The laptop is open |
+|---|---|
+| after bedtime, with "until" | until that time |
+| after bedtime, "until" empty | until midnight |
+| after midnight or in the early morning, with "until" | until that time; until bedtime if the normal hours have begun by then |
+| after midnight or in the early morning, "until" empty | from now on, all night and all day until bedtime. The routine lasts all day too: with free time, that day's lessons have no block |
+| while it is open, with "until" later than bedtime | until that time: bedtime moves, for today only |
+| while it is open, "until" empty | until the closing time it has now. For midnight, give `00:00` |
+| while it is open, "until" before the normal bedtime | until the normal bedtime |
+
+If the total time for today is used up, no button opens it: [give more total time](../operate/today.md#more-total-time-today). A laptop that sleeps or is off gets no press; wake it first. An "until" that would close the laptop within two to three minutes is refused.
 
 Good to know:
 
@@ -107,7 +121,7 @@ The box on today's page shows it, with the other figures of the day:
 | "No YouTube today", "YouTube is allowed today" | You switched it by hand. |
 | "Total time: … left." | Only if you set a limit on the total time per day. |
 | "Open until …" | When the laptop closes today. "(extra time)" means later than the rules say. `24:00` is midnight. |
-| "The laptop is closed now." | Outside the allowed hours. School time and free time do not change that. In the evening, **Keep open** opens it; in the morning, before the allowed hours begin, it does not. |
+| "The laptop is closed now." | Outside the allowed hours, or a bedtime or a break is on. **School time** and **Free time** open it at any time, [until when](#switch-a-routine) depends on "until". In the evening **Keep open** does it too. |
 | "Today's total time is used up." | No button adds any. [Give more total time](../operate/today.md#more-total-time-today) with your agent or the command line. |
 
 The laptop writes these figures once a minute, and again right after extra time from a button. When they are older than three minutes, they are not shown: [Figures or game buttons are missing](troubleshoot.md#figures-or-game-buttons-are-missing).

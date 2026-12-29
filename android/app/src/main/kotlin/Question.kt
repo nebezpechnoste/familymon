@@ -89,11 +89,14 @@ private fun soon(): LocalTime {
     return if (slot >= 48) LocalTime.of(23, 59) else LocalTime.of(slot / 2, slot % 2 * 30)
 }
 
-/** Midnight is no time a routine takes: the rest of the day is no time, a break needs one. */
+/**
+ * Midnight is no time a routine takes. For a bedtime that is the rest of the day. School time and
+ * free time need an end to keep the laptop open that long, and a break needs one anyway.
+ */
 private fun end(routine: String, picked: LocalTime): LocalTime? = when {
     picked != LocalTime.MIDNIGHT -> picked
-    routine == BREAK -> LocalTime.of(23, 59)
-    else -> null
+    routine == BEDTIME -> null
+    else -> LocalTime.of(23, 59)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,7 +108,10 @@ private fun AskRoutine(
     onDismiss: () -> Unit,
     onPress: (Press) -> Unit,
 ) {
-    var timed by rememberSaveable { mutableStateOf(false) }
+    val opens = routine == SCHOOL || routine == FREE
+    // They open a closed laptop, and hardly ever is that meant for the whole night.
+    val closed = state?.limits?.staysClosed.let { it != null && it != TIME_USED_UP }
+    var timed by rememberSaveable { mutableStateOf(opens && closed && state?.control?.opensLaptop == true) }
     val first = soon()
     val picked = rememberTimePickerState(first.hour, first.minute, is24Hour = true)
     Ask(
@@ -124,7 +130,7 @@ private fun AskRoutine(
                 }
             )
         )
-        StaysClosed(routine, state)
+        if (opens) Opens(state, if (timed) end(routine, picked.time()) else null)
         Column(Modifier.selectableGroup()) {
             Choice(
                 if (routine == BREAK) {
@@ -140,19 +146,26 @@ private fun AskRoutine(
     }
 }
 
-/** School time or free time is on, or about to be, and the laptop stays closed all the same. */
+/**
+ * What school time or free time does to a laptop that is closed, or that closes before [end]. It
+ * opens at any time, except when the day's total time is used up.
+ */
 @Composable
-fun StaysClosed(routine: String?, state: State?) {
-    val why = state?.limits?.staysClosed ?: return
-    if (routine != SCHOOL && routine != FREE) return
-    // The laptop takes no closing time while a bedtime or a break by hand is on.
-    val locked = state.routine?.active == BEDTIME || state.routine?.active == BREAK
+private fun Opens(state: State?, end: LocalTime?) {
+    val limits = state?.limits ?: return
+    val closes = parseTime(limits.openUntil)
     val text = when {
-        why == TIME_USED_UP -> R.string.stays_closed_time
-        why == CLOSED_TODAY && !locked -> R.string.stays_closed_today
-        else -> R.string.stays_closed
+        limits.staysClosed == TIME_USED_UP -> stringResource(R.string.time_used_up)
+        !state.control.opensLaptop ->
+            if (limits.staysClosed != null) stringResource(R.string.opens_not) else return
+        limits.staysClosed == CLOSED_TODAY && end == null -> stringResource(R.string.opens_till_midnight)
+        limits.staysClosed == CLOSED_TODAY -> stringResource(R.string.opens_until)
+        limits.staysClosed != null && end != null -> stringResource(R.string.opens_until_morning)
+        limits.staysClosed != null -> stringResource(R.string.opens_all_night)
+        closes != null && end != null && end > closes -> stringResource(R.string.opens_longer, limits.openUntil.orEmpty())
+        else -> return
     }
-    Text(stringResource(text), fontWeight = FontWeight.SemiBold)
+    Text(text, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable

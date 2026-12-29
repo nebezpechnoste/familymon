@@ -38,6 +38,7 @@ from familymon.policy.enforcement import (
     merge_hour_windows,
 )
 from familymon.policy.grants import GrantStore, active_windows
+from familymon.policy.routines import RoutineStore
 
 SKIP_REASON = "personal_time"  # screenshot_skipped_reason on rows in the window
 
@@ -149,10 +150,15 @@ def window_for(
 
 
 def current_window(
-    now: datetime, *, policy_path: Path, grants_path: Path | None = None
+    now: datetime,
+    *,
+    policy_path: Path,
+    grants_path: Path | None = None,
+    routines_path: Path | None = None,
 ) -> PersonalTimeWindow | None:
-    """Today's window from policy.yaml plus the active grants, or None when
-    the policy has no personal time today. Raises PolicyError (or OSError,
+    """Today's window from policy.yaml plus the active grants and the school or
+    free time that keeps the laptop open past bedtime, or None when the policy
+    has no personal time today. Raises PolicyError (or OSError,
     yaml.YAMLError) when the policy can't be used; callers decide what that
     means (the supervisor: monitor in full)."""
     local = _local(now)
@@ -171,4 +177,7 @@ def current_window(
         user = policy.get("user")
         if grants_path is not None and isinstance(user, str):
             hours = merge_hour_windows(hours, active_windows(GrantStore(grants_path), user, local))
+        opening = RoutineStore(routines_path).opening(local) if routines_path is not None else None
+        if opening is not None:
+            hours = merge_hour_windows(hours, opening.open_windows())
     return window_for(rules, local.date(), hours)

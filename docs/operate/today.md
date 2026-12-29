@@ -51,14 +51,15 @@ sudo familymonctl routine start bedtime                 # locks after a notice o
 ```
 
 - Without an end it lasts until midnight. All three start now; none can be set for later.
+- **School time and free time open a closed laptop**, at night and in the early morning: until the end you gave, else until midnight. After midnight without an end that is the whole night, so give one. While the laptop is open, an end later than bedtime moves the bedtime to it, for today only; without an end the closing time stays as it is. [Personal time](configure-from-intent.md#private-evening-time) that runs until bedtime gets longer too. They cannot open it when the total time for today is used up: [give more](#more-total-time-today).
 - **School time** closes other browsers and the apps on your list, and unsaved work in them is lost. An installed game that is not on your list keeps running. It needs web blocking to be on (`web_block.enabled`).
-- **Free time** gives no extra time: the game budget, the total time and the bedtime stay. After bedtime it does not open the laptop, and the dashboard and the app say so. For that, [keep it open](#one-more-hour-tonight).
+- **Free time** adds no game time and no total time.
 - **Bedtime** with an end opens the laptop again at that time, if the normal hours allow it. The end must be in a later clock hour than the start; for less, take [a break](#a-break-from-the-screen).
 - One at a time: a new one replaces the one that is on. Only a break lies on top of school or free time.
 
 **Check:** the box at the top of the dashboard says what is on and whether the block is up. As a command: `sudo familymonctl routine show`.
 
-**Undo:** press **Back to schedule**, or run `sudo familymonctl routine stop`. It does not bring back a routine that was replaced. It also does not end a lesson from the timetable; for that, start free time.
+**Undo:** press **Back to schedule**, or run `sudo familymonctl routine stop`. It does not bring back a routine that was replaced. If only school time or free time kept the laptop open, it closes two to three minutes later. It also does not end a lesson from the timetable; for that, start free time.
 
 ## A break from the screen
 
@@ -107,7 +108,7 @@ You cannot tell familymon in the afternoon to lock at 20:00. You have two ways:
 - The time is the moment the laptop closes. `00:00` means midnight, and that is the latest.
 - It never closes the laptop earlier than the rules do. For that, use [bedtime](#an-earlier-bedtime-tonight).
 - Press it again with another time to replace it: that is how you put a wrong time right.
-- It is refused while a bedtime or a break is on, and when the time is less than about three minutes ahead.
+- It is refused while a bedtime or a break is on, when school time or free time keeps the laptop open longer (press that one again with the time you want), and when the time is less than about three minutes ahead.
 - The kid gets a notification with the new closing time.
 - Hours given on the command line or by your agent are kept apart and stay.
 

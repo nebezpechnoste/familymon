@@ -445,6 +445,8 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
             "enabled": takes_requests and not why_not,
             "why_not": why_not,
             "break_minutes": BREAK_MINUTES,
+            # The app is updated on its own: what a press does here.
+            "opens_laptop": True,
         },
         "last_request": store.last_request(),
     }

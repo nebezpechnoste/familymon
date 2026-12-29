@@ -129,9 +129,13 @@
     <string name="ask_routine">%2$s for %1$s?</string>
     <string name="ask_school">Blocks chat, social media and game sites, as in a lesson. Other browsers close, and unsaved work in them is lost.</string>
     <string name="ask_free">No lesson block, also during lessons. This gives no extra game time.</string>
-    <string name="stays_closed">The laptop is closed now. School time and free time do not open it.</string>
-    <string name="stays_closed_today">The laptop is closed now. School time and free time do not open it. To open it today, use “Laptop open until…”.</string>
-    <string name="stays_closed_time">Today’s total time is used up. School time and free time add none. Your agent or the command line can.</string>
+    <string name="opens_until">The laptop is closed now. This opens it until the time you pick, for today only.</string>
+    <string name="opens_until_morning">The laptop is closed now. This opens it until the time you pick. From its normal opening time on it is open anyway, until bedtime.</string>
+    <string name="opens_till_midnight">The laptop is closed now. This opens it until midnight.</string>
+    <string name="opens_all_night">The laptop is closed now. This opens it for the rest of the night, and it stays open until the normal bedtime. The routine lasts all day too, also in lessons.</string>
+    <string name="opens_not">The laptop is closed now, and the familymon on it is too old for this to open it. Update it, or use “Laptop open until…” in the evening.</string>
+    <string name="opens_longer">The laptop then stays open until the time you pick, past its closing time at %1$s.</string>
+    <string name="time_used_up">Today’s total time is used up. School time and free time add none. Your agent or the command line can.</string>
     <string name="ask_bedtime">The laptop locks in two to three minutes.</string>
     <string name="ask_break">The laptop locks in two to three minutes. Afterwards it opens again by itself.</string>
     <string name="ask_for_day">For the rest of the day</string>

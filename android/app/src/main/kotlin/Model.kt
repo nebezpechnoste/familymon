@@ -87,8 +87,8 @@ data class Limits(
     val openNow: Boolean = true,
     val openUntil: String? = null,
     /**
-     * Why it is closed whatever routine is on: [CLOSED_TODAY], [TIME_USED_UP] or, until it opens
-     * by itself, "hours". An older familymon does not say.
+     * Why it is closed, apart from a bedtime or a break by hand: [CLOSED_TODAY], [TIME_USED_UP]
+     * or, until it opens by itself, "hours". An older familymon does not say.
      */
     val staysClosed: String? = null,
 )
@@ -127,6 +127,8 @@ data class Control(
     val enabled: Boolean = false,
     val whyNot: String? = null,
     val breakMinutes: Int = 30,
+    /** School time and free time open a closed laptop. An older familymon does not do that. */
+    val opensLaptop: Boolean = false,
 )
 
 /** How the last press went, from whichever client it came: `id` says which one it was. */

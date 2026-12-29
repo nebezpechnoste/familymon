@@ -670,6 +670,383 @@ def test_the_laptop_stays_awake_for_the_break_only(state: Path, monkeypatch):
 # ---- operations --------------------------------------------------------------
 
 
+# ---- school and free time open the laptop ------------------------------------
+
+
+def _night(state: Path) -> Timekpr:
+    """The example's Monday: open 07:00-22:00, `suspend` when it is over."""
+    _suspend_policy()
+    fake = Timekpr(_live(ops.desired_settings(_mon(12))))
+    assert [fake.open(_mon(h, m)) for h, m in ((6, 59), (7, 0), (21, 59), (22, 0))] == [
+        False,
+        True,
+        True,
+        False,
+    ]
+    return fake
+
+
+def _open_minutes(fake: Timekpr) -> set[int]:
+    return {m for m in range(24 * 60) if fake.open(_mon(m // 60, m % 60))}
+
+
+DAY = set(range(7 * 60, 22 * 60))
+
+
+@pytest.mark.parametrize("routine", [SCHOOL, FREE])
+@pytest.mark.parametrize(
+    ("now", "until", "opens_until", "extra"),
+    [
+        (_mon(22, 26, 30), "22:41", "22:41", range(22 * 60 + 26, 22 * 60 + 41)),
+        (_mon(22, 26), "23:05", "23:05", range(22 * 60 + 26, 23 * 60 + 5)),
+        (_mon(22, 26), None, "00:00", range(22 * 60 + 26, 24 * 60)),
+        (_mon(23, 59, 50), None, "00:00", range(23 * 60 + 59, 24 * 60)),
+        # In the morning it opens by itself: no longer than until then.
+        (_mon(5, 30), None, "22:00", range(5 * 60 + 30, 7 * 60)),
+        (_mon(5, 30), "06:10", "06:10", range(5 * 60 + 30, 6 * 60 + 10)),
+        (_mon(6, 36), "08:06", "22:00", range(6 * 60 + 36, 7 * 60)),
+        # From an open laptop: an end counts, also past bedtime.
+        (_mon(18), "19:00", None, ()),
+        (_mon(18), "22:00", None, ()),
+        (_mon(18), "22:15", "22:15", range(22 * 60, 22 * 60 + 15)),
+        # Nobody said how long: bedtime stays.
+        (_mon(18), None, None, ()),
+    ],
+)
+def test_school_and_free_time_open_the_laptop(state: Path, routine, now, until, opens_until, extra):
+    fake = _night(state)
+    r = ops.routine_start(routine, until=until, transport=fake, now=now)
+    assert r["opens_until"] == opens_until and fake.open(now)
+    assert _open_minutes(fake) == DAY | set(extra)
+    # The hourly reconciler wants the same, and takes it back the week after.
+    assert plan_changes(ops.desired_settings(now), fake.live) == []
+    later = _live(ops.desired_settings(now + timedelta(days=7)))
+    assert _open_minutes(Timekpr(later)) == DAY
+
+
+def test_back_to_schedule_closes_after_a_notice(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="23:30", transport=fake, now=_mon(22, 10))
+    told = []
+    r = ops.routine_stop(
+        transport=fake, now=_mon(22, 20, 5), tell=lambda user, *text: told.append(text)
+    )
+    assert r["closes"] == "22:23" and r["continues"] is None
+    assert told == [("Free time is over", "The laptop closes at 22:23. Save your work now.")]
+    assert _open_minutes(fake) == DAY | set(range(22 * 60 + 10, 22 * 60 + 23))
+    assert plan_changes(ops.desired_settings(_mon(22, 21)), fake.live) == []
+    assert ops.routine_show(_mon(22, 23))["manual"] is None
+    # Pressed twice, the notice gets no longer than one from the last press.
+    assert ops.routine_stop(transport=fake, now=_mon(22, 21))["closes"] == "22:23"
+    assert ops.routine_stop(transport=fake, now=_mon(22, 24))["stopped"] is None
+
+
+def test_back_to_schedule_by_day_takes_the_later_end_away(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="22:15", transport=fake, now=_mon(18))
+    r = ops.routine_stop(transport=fake, now=_mon(19))
+    assert r["closes"] is None and _open_minutes(fake) == DAY
+
+
+def test_a_new_routine_replaces_the_opening(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="23:30", transport=fake, now=_mon(22, 10))
+    r = ops.routine_start(SCHOOL, until="22:45", transport=fake, now=_mon(22, 20))
+    assert r["replaced"]["routine"] == FREE and r["opens_until"] == "22:45"
+    assert max(_open_minutes(fake)) == 22 * 60 + 44
+
+
+def test_bedtime_ends_an_opening_after_its_notice(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="23:30", transport=fake, now=_mon(22, 10))
+    r = ops.routine_start(BEDTIME, transport=fake, now=_mon(22, 20))
+    start = datetime.fromisoformat(r["start"])
+    assert start >= _mon(22, 22)
+    assert max(_open_minutes(fake)) == start.hour * 60 + start.minute - 1
+    # And free time ends the bedtime again.
+    ops.routine_start(FREE, until="23:00", transport=fake, now=_mon(22, 40))
+    assert fake.open(_mon(22, 40)) and max(_open_minutes(fake)) == 23 * 60 - 1
+
+
+def test_free_time_ends_a_bedtime_by_hand_past_the_normal_one(state: Path):
+    fake = _night(state)
+    ops.routine_start(BEDTIME, transport=fake, now=_mon(20))
+    assert not fake.open(_mon(22))
+    ops.routine_start(FREE, until="22:30", transport=fake, now=_mon(22))
+    assert fake.open(_mon(22)) and max(_open_minutes(fake)) == 22 * 60 + 29
+
+
+def test_a_break_lies_on_top_of_an_opening(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="23:30", transport=fake, now=_mon(22, 10))
+    r = ops.routine_start(BREAK, until="22:40", transport=fake, now=_mon(22, 20))
+    assert r["continues"]["routine"] == FREE
+    start = datetime.fromisoformat(r["start"])
+    locked = [f"22:{m}" for m in range(start.minute, 40)]
+    assert _locked_minutes(fake, _mon(22, 20), 80) == [
+        *locked,
+        *(f"23:{m}" for m in range(30, 40)),
+    ]
+
+
+def test_ending_an_opening_just_before_bedtime_gives_the_notice_too(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="23:00", transport=fake, now=_mon(18))
+    r = ops.routine_stop(transport=fake, now=_mon(21, 59, 30))
+    assert r["closes"] == "22:02" and max(_open_minutes(fake)) == 22 * 60 + 1
+    # Early enough, bedtime itself is the notice.
+    ops.routine_start(FREE, until="23:00", transport=fake, now=_mon(21, 30))
+    assert ops.routine_stop(transport=fake, now=_mon(21, 57))["closes"] is None
+    assert _open_minutes(fake) == DAY
+
+
+def test_a_bedtime_taken_back_says_when_the_laptop_closes(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="23:30", transport=fake, now=_mon(22, 10))
+    ops.routine_start(BEDTIME, transport=fake, now=_mon(22, 20))
+    r = ops.routine_stop(transport=fake, now=_mon(22, 21))
+    assert r["stopped"]["routine"] == BEDTIME and r["closes"] == "22:22"
+    assert max(_open_minutes(fake)) == 22 * 60 + 21
+
+
+def test_another_routine_without_an_end_keeps_the_closing_time(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="22:45", transport=fake, now=_mon(22, 10))
+    r = ops.routine_start(SCHOOL, transport=fake, now=_mon(22, 20))
+    assert r["opens_until"] == "22:45" and max(_open_minutes(fake)) == 22 * 60 + 44
+    # But not one that is about to come: the press is there to keep it open.
+    ops.routine_stop(transport=fake, now=_mon(22, 30))
+    assert ops.routine_start(FREE, transport=fake, now=_mon(22, 31))["opens_until"] == "00:00"
+    ops.routine_start(BEDTIME, transport=fake, now=_mon(22, 40))
+    assert ops.routine_start(FREE, transport=fake, now=_mon(22, 41))["opens_until"] == "00:00"
+
+
+def test_an_end_holds_when_extra_hours_are_taken_back(state: Path):
+    from familymon.policy.grants import GrantStore
+
+    fake = _night(state)
+    ops.extra_until("23:00", transport=fake, now=_mon(17))
+    r = ops.routine_start(FREE, until="22:30", transport=fake, now=_mon(18))
+    assert r["opens_until"] is None and max(_open_minutes(fake)) == 23 * 60 - 1
+    GrantStore(state / "grants.json").restore([])
+    assert ops.desired_settings(_mon(19)).allowed_hours[0][-1] == HourWindow(22, 0, 29)
+
+
+def test_extra_hours_do_not_count_on_a_routine(state: Path):
+    fake = _night(state)
+    ops.extra_until("22:30", transport=fake, now=_mon(18))
+    ops.routine_start(FREE, until="23:00", transport=fake, now=_mon(22))
+    assert ops.extra_until("23:00", transport=fake, now=_mon(22, 5))["open_until"] == "23:00"
+    r = ops.routine_stop(transport=fake, now=_mon(22, 10))
+    assert r["closes"] is None and max(_open_minutes(fake)) == 23 * 60 - 1
+
+
+def test_personal_time_lasts_as_long_as_the_laptop_is_open(state: Path):
+    assert ops.personal_time_summary(now=_mon(21))["window"]["end"].endswith("T22:00")
+    fake = Timekpr(_live(ops.desired_settings(_mon(12))))
+    ops.routine_start(FREE, until="23:00", transport=fake, now=_mon(21))
+    assert ops.personal_time_summary(now=_mon(21))["window"]["end"].endswith("T23:00")
+
+
+def test_ending_an_opening_when_the_normal_hours_begin(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, transport=fake, now=_mon(5, 30))
+    told = []
+    r = ops.routine_stop(
+        transport=fake, now=_mon(6, 58, 10), tell=lambda user, *text: told.append(text)
+    )
+    assert r["closes"] is None and fake.open(_mon(6, 59)) and fake.open(_mon(7, 0))
+    assert told == [("Free time is over", "Your normal schedule applies again.")]
+
+
+def test_no_end_is_only_a_moment_away(state: Path):
+    fake = _night(state)
+    with pytest.raises(ops.OpsError, match="would close at 22:21, only a moment away"):
+        ops.routine_start(FREE, until="22:21", transport=fake, now=_mon(22, 20))
+    ops.routine_start(FREE, until="23:30", transport=fake, now=_mon(22, 10))
+    before = fake.live
+    with pytest.raises(ops.OpsError, match="only a moment away"):
+        ops.routine_start(SCHOOL, until="22:21", transport=fake, now=_mon(22, 20, 40))
+    assert fake.live == before and ops.routine_show(_mon(22, 21))["manual"]["routine"] == FREE
+    # Where it does not close the laptop, any end will do.
+    ops.routine_start(SCHOOL, until="18:01", transport=fake, now=_mon(18))
+    ops.routine_start(FREE, until="07:00", transport=fake, now=_mon(6, 58, 30))
+
+
+def test_the_last_end_of_the_day_is_taken_until_midnight(state: Path):
+    # The app sends 23:59 for midnight.
+    fake = _night(state)
+    r = ops.routine_start(FREE, until="23:59", transport=fake, now=_mon(23, 58))
+    assert r["opens_until"] == "23:59" and fake.open(_mon(23, 58))
+
+
+def test_a_broken_policy_is_a_reason_and_no_crash(state: Path):
+    fake = _night(state)
+    path = state / "policy.yaml"
+    path.write_text(path.read_text().replace("lockout: suspend", "lockout: party"))
+    for until in (None, "18:00"):
+        with pytest.raises(ops.OpsError, match=r"policy\.yaml is unusable"):
+            ops.routine_start(FREE, until=until, transport=fake, now=_mon(13))
+
+
+def test_a_press_while_it_is_closing_keeps_it_open(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="23:00", transport=fake, now=_mon(18))
+    assert ops.routine_stop(transport=fake, now=_mon(21, 59, 30))["closes"] == "22:02"
+    r = ops.routine_start(FREE, transport=fake, now=_mon(21, 59, 50))
+    assert r["opens_until"] == "00:00" and fake.open(_mon(23, 59))
+
+
+def test_a_second_press_in_the_morning_leaves_the_evening_alone(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, transport=fake, now=_mon(5, 30))
+    ops.routine_stop(transport=fake, now=_mon(5, 40))
+    for now in (_mon(5, 41), _mon(6, 58, 30)):
+        r = ops.routine_start(FREE, transport=fake, now=now)
+        assert r["opens_until"] == "22:00" and fake.open(now)
+        assert max(_open_minutes(fake)) == 22 * 60 - 1
+
+
+def test_an_open_laptop_keeps_its_time_when_the_files_say_closed(state: Path):
+    from familymon.policy.grants import GrantStore
+
+    fake = _night(state)
+    ops.extra_until("23:00", transport=fake, now=_mon(18))
+    # Taken back late: the child is logged in, so timekpr is left alone.
+    GrantStore(state / "grants.json").restore([])
+    r = ops.routine_start(FREE, transport=fake, now=_mon(22, 31))
+    assert r["opens_until"] == "23:00" and max(_open_minutes(fake)) == 23 * 60 - 1
+
+
+def test_ending_an_opening_keeps_its_breaks_on_record(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="23:30", transport=fake, now=_mon(22, 10))
+    ops.routine_start(BREAK, until="22:40", transport=fake, now=_mon(22, 19))
+    ops.routine_tick(transport=fake, now=_mon(22, 41))
+    ops.routine_stop(transport=fake, now=_mon(22, 50))
+    got = [(p.routine, f"{p.start:%H:%M}", f"{p.end:%H:%M}") for p in _store(state).periods()]
+    assert got == [(FREE, "22:10", "22:52"), (BREAK, "22:21", "22:40")]
+
+
+def test_an_opening_that_is_over_needs_no_timekpr(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, transport=fake, now=_mon(5, 30))
+    r = ops.routine_start(SCHOOL, until="16:00", transport=Silent(), now=_mon(15))
+    assert r["routine"] == SCHOOL and r["hours"]["timekpr_changes"] == []
+
+
+def test_a_press_at_the_end_of_extra_hours_at_night_keeps_the_bedtime(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="05:59", transport=fake, now=_mon(5, 30))
+    ops.extra_until("06:00", transport=fake, now=_mon(5, 35))
+    ops.routine_start(FREE, transport=fake, now=_mon(5, 58, 30))
+    assert _open_minutes(fake) - DAY == set(range(5 * 60 + 35, 6 * 60))
+
+
+def test_the_last_minutes_of_a_routine_are_no_closing_notice(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, until="22:45", transport=fake, now=_mon(22, 10))
+    for now in (_mon(22, 41), _mon(22, 43), _mon(22, 44, 30)):
+        assert ops.routine_start(SCHOOL, transport=fake, now=now)["opens_until"] == "22:45"
+
+
+def test_midnight_can_be_given_as_an_end(state: Path):
+    fake = _night(state)
+    r = ops.routine_start(FREE, until="00:00", transport=fake, now=_mon(20))
+    assert r["opens_until"] == "00:00" and max(_open_minutes(fake)) == 24 * 60 - 1
+    ops.routine_start(FREE, until="22:30", transport=fake, now=_mon(22, 10))
+    r = ops.routine_start(SCHOOL, until="00:00", transport=fake, now=_mon(22, 20))
+    assert r["opens_until"] == "00:00" and r["until"] is None
+    assert ops.routine_start(BEDTIME, until="00:00", transport=fake, now=_mon(22, 30))
+
+
+def test_extra_hours_do_not_hide_a_longer_routine(state: Path):
+    fake = _night(state)
+    ops.routine_start(FREE, transport=fake, now=_mon(22, 26))
+    with pytest.raises(ops.OpsError, match="free time keeps the laptop open until 24:00"):
+        ops.extra_until("23:00", transport=fake, now=_mon(22, 27))
+    ops.routine_start(FREE, until="23:00", transport=fake, now=_mon(22, 28))
+    assert max(_open_minutes(fake)) == 23 * 60 - 1
+
+
+def test_an_opening_that_timekpr_does_not_take_is_not_recorded(state: Path):
+    fake = _night(state)
+    before = fake.live
+
+    def broken(changes):
+        raise RuntimeError("no D-Bus")
+
+    fake.apply = broken
+    with pytest.raises(Exception, match="no D-Bus"):
+        ops.routine_start(FREE, until="22:40", transport=fake, now=_mon(22, 20))
+    assert fake.live == before and ops.routine_show(_mon(22, 21))["manual"] is None
+
+
+def test_an_opening_whose_answer_was_lost_is_on(state: Path):
+    fake = _night(state)
+    apply = fake.apply
+
+    def lost(changes):
+        apply(changes)
+        raise RuntimeError("timed out")
+
+    fake.apply = lost
+    r = ops.routine_start(FREE, until="23:30", transport=fake, now=_mon(22, 20))
+    assert r["opens_until"] == "23:30" and fake.open(_mon(23, 29))
+    assert ops.routine_show(_mon(22, 21))["manual"]["routine"] == FREE
+    assert ops.routine_stop(transport=fake, now=_mon(22, 30))["closes"] == "22:32"
+    assert max(_open_minutes(fake)) == 22 * 60 + 31
+
+
+class Silent:
+    """A timekpr that does not answer."""
+
+    def __getattr__(self, name):
+        raise RuntimeError("no D-Bus")
+
+
+def test_without_an_answer_nothing_is_switched(state: Path):
+    with pytest.raises(ops.OpsError, match="nothing switched: no D-Bus"):
+        ops.routine_start(FREE, until="23:30", transport=Silent(), now=_mon(22, 20))
+    assert ops.routine_show(_mon(22, 21))["manual"] is None
+
+
+def test_an_opening_nobody_can_see_can_be_taken_back(state: Path, monkeypatch):
+    fake = _night(state)
+    apply, look = fake.apply, fake.get_live_state
+
+    def lost(changes):
+        apply(changes)
+        fake.get_live_state = silent
+        raise RuntimeError("timed out")
+
+    def silent(user):
+        raise RuntimeError("no D-Bus")
+
+    fake.apply = lost
+    told, events = [], []
+    monkeypatch.setattr(ops, "_audit", lambda kind, data: events.append((kind, data)))
+    with pytest.raises(ops.OpsError, match="look whether the laptop is open"):
+        ops.routine_start(FREE, transport=fake, now=_mon(22, 26), tell=lambda *a: told.append(a))
+    # It counts as on: the child is told, and the event is there to be seen.
+    assert len(told) == 1 and [k for k, _ in events] == ["routine_start"]
+    assert events[0][1]["unconfirmed"] is True
+    fake.apply, fake.get_live_state = apply, look
+    assert fake.open(_mon(23, 0))
+    assert ops.routine_stop(transport=fake, now=_mon(22, 28))["closes"] == "22:30"
+    assert not fake.open(_mon(22, 30))
+
+
+def test_an_opening_is_kept_in_the_file_only_when_there_is_one(state: Path):
+    p = new_period(FREE, until=time(23, 0), now=_mon(22))
+    assert "opens" not in p.to_dict() and Period.from_dict(p.to_dict()) == p
+    d = {**p.to_dict(), "opens": "2026-10-12T23:00:00"}
+    assert Period.from_dict(d).opens == _mon(23)
+    for bad in ("2026-10-12T21:00:00", "2026-10-13T01:00:00", "2026-10-12T23:00:00+01:00", "x"):
+        with pytest.raises(ValueError):
+            Period.from_dict({**d, "opens": bad})
+
+
 def test_switching_and_stopping(state: Path):
     fake = FakeTimekpr(_open_live(sessions=1))
     r = ops.routine_start("school", until="16:00", note="essay", transport=fake, now=_mon(13))
@@ -697,24 +1074,9 @@ def test_school_needs_a_web_block(state: Path):
         ops.routine_start("school", now=_mon(13))
 
 
-def test_cli_round_trip(state: Path):
-    env = {"FAMILYMON_STATE_DIR": str(state)}
-    r = CliRunner().invoke(main, ["routine", "show"], env=env)
-    assert r.exit_code == 0 and "the schedule applies" in r.output
-    r = CliRunner().invoke(main, ["routine", "start", "free"], env=env)
-    assert r.exit_code == 0 and "for the rest of the day" in r.output
-    r = CliRunner().invoke(main, ["enforce", "web-block", "--dry-run"], env=env)
-    assert "free time switched on by hand" in r.output, r.output
-    r = CliRunner().invoke(main, ["routine", "stop"], env=env)
-    assert "stopped Free time" in r.output
-    r = CliRunner().invoke(main, ["routine", "stop"], env=env)
-    assert r.exit_code == 0 and "nothing was switched on" in r.output
-    assert CliRunner().invoke(main, ["routine", "start", "party"], env=env).exit_code == 2
-
-
-def test_cli_names_what_goes_on_after_a_break(state: Path, monkeypatch):
-    import familymon.cli as cli
-
+@pytest.fixture
+def at(state: Path, monkeypatch):
+    """The command line at a time of our choosing (`at["now"]`), on a fake timekpr."""
     at = {"now": _mon(17, 0)}
 
     class Clock(datetime):
@@ -722,15 +1084,47 @@ def test_cli_names_what_goes_on_after_a_break(state: Path, monkeypatch):
         def now(cls, tz=None):
             return at["now"]
 
-    fake = Timekpr(_live(ops.desired_settings(at["now"])))
+    at["kpr"] = Timekpr(_live(ops.desired_settings(at["now"])))
     monkeypatch.setattr(ops, "datetime", Clock)
-    monkeypatch.setattr(ops, "_transport", lambda: fake)
+    monkeypatch.setattr(ops, "_transport", lambda: at["kpr"])
+    return at
 
-    def run(*args):
-        r = CliRunner().invoke(main, ["routine", *args])
-        assert r.exit_code == 0, r.output
-        return r.output
 
+def _routine_cli(*args: str) -> str:
+    r = CliRunner().invoke(main, ["routine", *args])
+    assert r.exit_code == 0, r.output
+    return r.output
+
+
+def test_cli_round_trip(at):
+    assert "the schedule applies" in _routine_cli("show")
+    out = _routine_cli("start", "free")
+    assert "for the rest of the day" in out and "the laptop is open" not in out
+    assert "stopped Free time; the schedule applies again" in _routine_cli("stop")
+    assert "nothing was switched on" in _routine_cli("stop")
+    assert CliRunner().invoke(main, ["routine", "start", "party"]).exit_code == 2
+
+
+def test_the_web_block_names_what_was_switched_on(state: Path):
+    # This command takes the time from the real clock.
+    _store(state).save([new_period(FREE, until=None, now=datetime.now())])
+    r = CliRunner().invoke(main, ["enforce", "web-block", "--dry-run"])
+    assert "free time switched on by hand" in r.output, r.output
+
+
+def test_cli_opens_and_closes_the_laptop_at_night(at):
+    at["now"] = _mon(22, 26)
+    assert not at["kpr"].open(at["now"])
+    out = _routine_cli("start", "free", "--until", "22:41")
+    assert "the laptop is open until 22:41, also outside its normal hours" in out
+    assert "the laptop is open until 22:41" in _routine_cli("start", "school")
+    assert "stopped School time; the laptop closes at 22:28" in _routine_cli("stop")
+
+
+def test_cli_names_what_goes_on_after_a_break(at):
+    import familymon.cli as cli
+
+    fake, run = at["kpr"], _routine_cli
     run("start", "free")
     out = run("start", "break", "--until", "17:20")
     assert "Break" in out and "after that: Free time" in out and "replaces" not in out

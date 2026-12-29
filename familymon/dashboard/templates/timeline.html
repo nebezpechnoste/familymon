@@ -166,8 +166,8 @@
     </div>
     {% if routine.limits.stays_closed == 'time' %}
     <div><strong>Today's total time is used up. School time and free time add none.</strong> Your agent or the command line can.</div>
-    {% elif routine.limits.stays_closed %}
-    <div><strong>School time and free time do not open it.</strong>{% if routine.limits.stays_closed == 'today' and routine.enabled and routine.active not in ('bedtime', 'break') %} To open it today, use "Keep open" below.{% endif %}</div>
+    {% elif routine.limits.stays_closed and routine.enabled %}
+    <div>School time and free time open it now: until the "until" time, {% if routine.limits.stays_closed == 'today' %}or until midnight{% else %}or, without one, for the rest of the night and until the normal bedtime. Without an end the routine lasts all day too, also in lessons{% endif %}.</div>
     {% endif %}
     {% endif %}
   </div>
