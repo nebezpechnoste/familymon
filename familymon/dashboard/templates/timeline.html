@@ -164,6 +164,11 @@
       {% if routine.limits.time_left_seconds is not none %}Total time: {{ routine.limits.time_left_seconds|fmt_duration }} left.{% endif %}
       {% if routine.limits.open_now %}Open until {{ routine.limits.open_until }}{% if routine.extra.open_until == routine.limits.open_until %} (extra time){% endif %}.{% else %}The laptop is closed now.{% endif %}
     </div>
+    {% if routine.limits.stays_closed == 'time' %}
+    <div><strong>Today's total time is used up. School time and free time add none.</strong> Your agent or the command line can.</div>
+    {% elif routine.limits.stays_closed %}
+    <div><strong>School time and free time do not open it.</strong>{% if routine.limits.stays_closed == 'today' and routine.enabled and routine.active not in ('bedtime', 'break') %} To open it today, use "Keep open" below.{% endif %}</div>
+    {% endif %}
     {% endif %}
   </div>
   {% if routine.enabled %}

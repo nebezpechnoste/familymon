@@ -339,6 +339,9 @@ class LiveTimekpr:
             games_limit=games[weekday],
             games_left=int(config["PLAYTIME_LEFT_DAY"]),
             games_spent=_games_spent(user),
+            time_spent=int(spent)
+            if (spent := config.get("TIME_SPENT_BALANCE")) is not None
+            else None,
         )
 
     def adjust_playtime_left(self, user: str, delta_seconds: int) -> None:

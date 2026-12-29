@@ -20,7 +20,7 @@ The box near the top says what applies now: "On schedule.", or what you switched
 | Button | What it does | What stays as it is |
 |---|---|---|
 | **School time** | The school block goes up, as in a lesson. Chrome cannot open chat, social and game sites, and open tabs on them change to a "blocked" page. Other browsers (unless your rules allow them) and the apps on your list for lessons are closed; unsaved work in them is lost. | Allowed hours and game budget. A game that is not on your list keeps running. |
-| **Free time** | No school block, also during lessons. Lessons do not count: no warnings, no conflicts. | Game budget, daily limit and the normal bedtime. It gives no extra time. |
+| **Free time** | No school block, also during lessons. Lessons do not count: no warnings, no conflicts. | Game budget, daily limit and the normal bedtime. It gives no extra time, and after bedtime it does not open the laptop: for that, use [Keep open](#extra-time-today). |
 | **Bedtime** | Asks you to confirm, tells the kid, and locks the laptop two to three minutes later. | The laptop stays on, so you can undo it. |
 | **Break** | A rest from the screen. Asks you to confirm, tells the kid, and locks the laptop two to three minutes later, for 30 minutes or until the time you gave. Then the laptop opens again by itself. | School time or free time that you switched on goes on underneath. The laptop stays awake, so you can end the break at any moment. |
 | **Back to schedule** | Ends what you switched on. During a break the button is called **End the break** and ends only the break. | Lessons and bedtime from the normal schedule. |
@@ -107,7 +107,8 @@ The box on today's page shows it, with the other figures of the day:
 | "No YouTube today", "YouTube is allowed today" | You switched it by hand. |
 | "Total time: … left." | Only if you set a limit on the total time per day. |
 | "Open until …" | When the laptop closes today. "(extra time)" means later than the rules say. `24:00` is midnight. |
-| "The laptop is closed now." | Outside the allowed hours. |
+| "The laptop is closed now." | Outside the allowed hours. School time and free time do not change that. In the evening, **Keep open** opens it; in the morning, before the allowed hours begin, it does not. |
+| "Today's total time is used up." | No button adds any. [Give more total time](../operate/today.md#more-total-time-today) with your agent or the command line. |
 
 The laptop writes these figures once a minute, and again right after extra time from a button. When they are older than three minutes, they are not shown: [Figures or game buttons are missing](troubleshoot.md#figures-or-game-buttons-are-missing).
 

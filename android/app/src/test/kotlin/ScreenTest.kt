@@ -60,6 +60,58 @@ class ScreenTest {
     }
 
     @Test
+    fun `free time after closing time says that the laptop stays closed`() {
+        val closed = STATE.copy(limits = Limits(openNow = false, staysClosed = CLOSED_TODAY))
+        var state by mutableStateOf(closed)
+        screen.setContent { FamilymonTheme { Home(listOf(card(state = state)), Network.ALLOWED) } }
+        val line = "School time and free time do not open it"
+        val way = "To open it today, use “Laptop open until…”"
+        for (name in listOf("School time", "Free time")) {
+            screen.onNodeWithText(name).performClick()
+            screen.onNodeWithText(way, substring = true).assertIsDisplayed()
+            screen.onNodeWithText("Cancel").performClick()
+        }
+        screen.onNodeWithText("Bedtime").performClick()
+        screen.onNodeWithText(line, substring = true).assertDoesNotExist()
+        screen.onNodeWithText("Cancel").performClick()
+        // It stays on the card for as long as it holds.
+        state = closed.copy(routine = Routine(FREE, "Free time", end = "2027-01-11T22:41:00"))
+        screen.waitForIdle()
+        screen.onNodeWithText(way, substring = true).assertIsDisplayed()
+        // Before it opens in the morning, a later closing time is no help.
+        state = state.copy(limits = Limits(openNow = false, staysClosed = "hours"))
+        screen.waitForIdle()
+        screen.onNodeWithText(line, substring = true).assertIsDisplayed()
+        screen.onNodeWithText(way, substring = true).assertDoesNotExist()
+        state = state.copy(limits = Limits(openUntil = "22:46"))
+        screen.waitForIdle()
+        screen.onNodeWithText(line, substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `free time ends a bedtime by hand, but not the normal one after it`() {
+        val byHand = Routine(BEDTIME, "Bedtime", end = "2027-01-12T00:00:00", restOfDay = true)
+        var state by mutableStateOf(STATE.copy(routine = byHand, limits = Limits(openNow = false)))
+        screen.setContent { FamilymonTheme { Home(listOf(card(state = state)), Network.ALLOWED) } }
+        screen.onNodeWithText("Free time").performClick()
+        screen.onNodeWithText("Free time for Kid?").assertIsDisplayed()
+        screen.onNodeWithText("do not open it", substring = true).assertDoesNotExist()
+        state = state.copy(limits = Limits(openNow = false, staysClosed = CLOSED_TODAY))
+        screen.waitForIdle()
+        screen.onNodeWithText("do not open it", substring = true).assertIsDisplayed()
+        // The laptop would refuse that now.
+        screen.onNodeWithText("To open it today", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a later closing time is not offered when the total time is used up`() {
+        show(card(state = STATE.copy(limits = Limits(openNow = false, staysClosed = TIME_USED_UP))))
+        screen.onNodeWithText("Free time").performClick()
+        screen.onNodeWithText("total time is used up", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("To open it today", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `a yes goes to that laptop only`() {
         show(card(), card(SISTER))
         screen.onAllNodesWithText("Bedtime")[1].performClick()

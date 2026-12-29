@@ -597,6 +597,7 @@ private fun Buttons(
     val can = fresh && !card.pressing
     val active = state.routine?.active
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        StaysClosed(active, state)
         FillRow {
             for (name in listOf(SCHOOL, FREE, BREAK, BEDTIME)) {
                 val on = active == name

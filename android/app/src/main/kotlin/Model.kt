@@ -75,6 +75,9 @@ data class Routine(
 @Serializable
 data class Block(val up: Boolean = false, val subject: String? = null, val until: String? = null)
 
+const val CLOSED_TODAY = "today"
+const val TIME_USED_UP = "time"
+
 @Serializable
 data class Limits(
     val gamesLeftSeconds: Double? = null,
@@ -83,6 +86,11 @@ data class Limits(
     val timeLeftSeconds: Double? = null,
     val openNow: Boolean = true,
     val openUntil: String? = null,
+    /**
+     * Why it is closed whatever routine is on: [CLOSED_TODAY], [TIME_USED_UP] or, until it opens
+     * by itself, "hours". An older familymon does not say.
+     */
+    val staysClosed: String? = null,
 )
 
 @Serializable

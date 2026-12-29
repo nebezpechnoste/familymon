@@ -36,7 +36,8 @@ What holds now, and today's totals. Contains no app names and no window titles.
     "games_limited": true,
     "time_left_seconds": null,
     "open_now": true,
-    "open_until": "21:00"
+    "open_until": "21:00",
+    "stays_closed": null
   },
   "extra": {"games_minutes_given": 30, "games_minutes_max": 120, "open_until": null},
   "games": {"off": false, "from": null, "failing": false},
@@ -55,7 +56,7 @@ What holds now, and today's totals. Contains no app names and no window titles.
 |---|---|
 | `routine` | The routine switched on by hand, or `null` when the schedule applies. `active` is `school`, `free`, `bedtime` or `break`. `pending`: a bedtime or a break whose notice is still running; the laptop locks at `start`. `then`: what goes on after a break, or `null` |
 | `block` | The lesson block as Chrome has it. It follows a press by a few seconds. `until` is a time today as `HH:MM`, `23:59` for the rest of the day. `subject` and `until` can be `null` while it is up |
-| `limits` | What timekpr-next said at `at`, once a minute. The whole object is `null` when that is unknown or older than three minutes. Single values are `null` when there is no such limit: `games_left_seconds` and `games_limit_seconds` without a game budget, `time_left_seconds` without a daily limit. `games_limited` says whether there is a game budget at all, also on a day without a limit. `open_until` is when the laptop closes, `"24:00"` for midnight, and `null` when it is closed now (`open_now` is false) |
+| `limits` | What timekpr-next said at `at`, once a minute. The whole object is `null` when that is unknown or older than three minutes. Single values are `null` when there is no such limit: `games_left_seconds` and `games_limit_seconds` without a game budget, `time_left_seconds` without a daily limit. `games_limited` says whether there is a game budget at all, also on a day without a limit. `open_until` is when the laptop closes, `"24:00"` for midnight, and `null` when it is closed now (`open_now` is false). `stays_closed` says why the laptop is closed whatever routine is on: `"today"` when the allowed hours are over (a later closing time opens it), `"hours"` when it opens by itself later today, `"time"` when the total time for today is used up (no button adds any). `null` when it is open, or closed only by a bedtime or a break by hand, which school time and free time end. Missing in an older familymon |
 | `extra` | `games_minutes_given` counts the game minutes given today with the buttons; `games_minutes_max` is the most they give in a day. `open_until` is the end of today's extra hours, from a button, the command line or an agent; `null` when they do not go past the normal closing time, or when `limits` is `null` |
 | `games` | `off`: the parent switched games off for the rest of the day; `from` is when they close, up to two minutes ahead. `failing`: games may still run, because the laptop has not seen for three minutes that no game time is left. `games_left_seconds` is then 0 and `block` says nothing about it, because it is no lesson block. Missing on a laptop whose familymon cannot do it: show no button |
 | `youtube` | `by_hand`: `block` or `allow` when the parent switched YouTube for the rest of the day, else `null`. `blocked`: whether Chrome blocks it now, for whatever reason; it follows a press by a few seconds. `failing`: three minutes after the press Chrome's policy still says something else. For one button: offer `usual` when `by_hand` is set, else `allow` when `blocked` is true, else `block`. A block by hand outside school time is not in `block`, because it is no lesson block. Missing on a laptop whose familymon cannot do it: show no button |

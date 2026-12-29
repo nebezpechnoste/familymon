@@ -396,6 +396,51 @@ def test_hours_inside_the_normal_ones_are_no_extra_time(state, kpr):  # noqa: F8
     assert ops.publish_limits(transport=kpr, now=_mon(20))["extended_until"] == "22:15"
 
 
+def test_why_the_laptop_stays_closed(state, kpr):  # noqa: F811
+    rules = (*whole_hours(range(7, 12)), *whole_hours(range(14, 21)))
+    info = replace(kpr.get_today("kid", 0), hours=rules, daily_limit=7200, time_left=0)
+
+    def why(info, hour):
+        return today.document(info, _mon(hour), None, rules)["stays_closed"]
+
+    said = {h: why(info, h) for h in (0, 6, 9, 13, 20, 21, 23)}
+    assert said == {
+        0: "hours", 6: "hours", 9: None, 13: "hours", 20: None, 21: "today", 23: "today"
+    }  # fmt: skip
+    # A bedtime by hand closes it at once, but free time ends that until 21:00.
+    by_hand = replace(info, hours=whole_hours(range(7, 12)))
+    assert why(by_hand, 18) is None and why(by_hand, 21) == "today"
+    # Nothing left is no sign: it is 0 after closing time as well.
+    assert why(replace(info, time_spent=7199), 21) == "today"
+    assert (
+        why(replace(info, time_spent=7200), 21) == why(replace(info, time_spent=7200), 18) == "time"
+    )
+
+
+def test_published_with_the_hours_without_the_bedtime_by_hand(state, kpr):  # noqa: F811
+    ops.routine_start("bedtime", transport=kpr, now=_mon(18))
+    doc = ops.publish_limits(transport=kpr, now=_mon(19))
+    assert not doc["open_now"] and doc["stays_closed"] is None
+    late = _mon(23)
+    assert ops.publish_limits(transport=kpr, now=late)["stays_closed"] == "today"
+    ops.routine_stop(transport=kpr, now=_mon(20))
+    ops.extra_until("23:30", transport=kpr, now=_mon(20))
+    assert ops.publish_limits(transport=kpr, now=late)["stays_closed"] is None
+
+
+def test_publishing_never_writes_the_grants(state, kpr, monkeypatch):  # noqa: F811
+    """It runs every minute without the lock: a write could undo extra time
+    that is being given at that moment."""
+    from familymon.policy.grants import GrantStore
+
+    ops.grant("kid", until="21:30", transport=kpr, now=_mon(20))
+    before = (state / "grants.json").read_text()
+    monkeypatch.setattr(GrantStore, "_save", lambda *_: pytest.fail("wrote the grants"))
+    assert ops.publish_limits(transport=kpr, now=_mon(21))["stays_closed"] is None
+    assert ops.publish_limits(transport=kpr, now=_mon(22))["stays_closed"] == "today"
+    assert (state / "grants.json").read_text() == before
+
+
 def test_no_limit_is_not_shown_as_a_number(state, kpr):  # noqa: F811
     info = replace(kpr.get_today("kid", 0), games_enabled=False, daily_limit=86400, games_left=-5)
     doc = today.document(info, _mon(3), None)
@@ -421,12 +466,13 @@ def test_figures_come_from_timekpr(monkeypatch):
             "PLAYTIME_ENABLED": True,
             "ALLOWED_HOURS_2": {"7": {"STARTMIN": 0, "ENDMIN": 60, "UACC": 0}},
             "TIME_LEFT_DAY": 6647,
+            "TIME_SPENT_BALANCE": 31,
             "PLAYTIME_LEFT_DAY": 12,
         }
 
     monkeypatch.setattr(timekpr_admin, "_fetch_user_info", info)
     got = timekpr_admin.LiveTimekpr().get_today("kid", 1)
-    assert got == TodayInfo((HourWindow(7),), 86400, 6647, True, 9000, 12, None)
+    assert got == TodayInfo((HourWindow(7),), 86400, 6647, True, 9000, 12, None, 31)
     assert asked == [("F", "S")]
 
 
@@ -706,6 +752,36 @@ def test_state_when_nothing_is_known(state, sessions):  # noqa: F811
     # The page then offers no game minutes, but still a closing time.
     page = _client(sessions).get("/", auth=AUTH).text
     assert "min games" not in page and "Keep open" in page
+
+
+def test_the_page_says_that_the_laptop_stays_closed(state, kpr, sessions):  # noqa: F811
+    from familymon.config import routines_path
+    from familymon.policy.routines import Period, RoutineStore
+
+    day = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    info = kpr.get_today("kid", 0)
+    closed = today.document(replace(info, hours=()), datetime.now(), None)
+
+    def page(routine: str | None, **limits) -> str:
+        today.write(state / "limits.json", {**closed, **limits})
+        on = [Period(routine, day, day + timedelta(days=1), "dashboard")] if routine else []
+        RoutineStore(routines_path()).save(on)
+        return _client(sessions).get("/", auth=AUTH).text
+
+    hint, way = "free time do not open it", 'To open it today, use "Keep open"'
+    for routine in ("free", "school", None):
+        text = page(routine)
+        assert hint in text and way in text, routine
+        text = page(routine, stays_closed="hours")
+        assert hint in text and way not in text, routine
+        text = page(routine, stays_closed="time")
+        assert "total time is used up" in text and way not in text, routine
+        assert hint not in page(routine, open_now=True, stays_closed=None), routine
+    # Free time ends a bedtime by hand, but not the normal one that follows it.
+    # "Keep open" is refused as long as the first one is on.
+    assert hint not in page("bedtime", stays_closed=None)
+    text = page("bedtime")
+    assert hint in text and way not in text
 
 
 def test_state_names_no_app_and_no_title(state, sessions):  # noqa: F811

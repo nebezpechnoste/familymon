@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.LocalTime
 
@@ -123,6 +124,7 @@ private fun AskRoutine(
                 }
             )
         )
+        StaysClosed(routine, state)
         Column(Modifier.selectableGroup()) {
             Choice(
                 if (routine == BREAK) {
@@ -136,6 +138,21 @@ private fun AskRoutine(
         }
         if (timed) TimeInput(picked)
     }
+}
+
+/** School time or free time is on, or about to be, and the laptop stays closed all the same. */
+@Composable
+fun StaysClosed(routine: String?, state: State?) {
+    val why = state?.limits?.staysClosed ?: return
+    if (routine != SCHOOL && routine != FREE) return
+    // The laptop takes no closing time while a bedtime or a break by hand is on.
+    val locked = state.routine?.active == BEDTIME || state.routine?.active == BREAK
+    val text = when {
+        why == TIME_USED_UP -> R.string.stays_closed_time
+        why == CLOSED_TODAY && !locked -> R.string.stays_closed_today
+        else -> R.string.stays_closed
+    }
+    Text(stringResource(text), fontWeight = FontWeight.SemiBold)
 }
 
 @Composable

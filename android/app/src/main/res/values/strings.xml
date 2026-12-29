@@ -129,6 +129,9 @@
     <string name="ask_routine">%2$s for %1$s?</string>
     <string name="ask_school">Blocks chat, social media and game sites, as in a lesson. Other browsers close, and unsaved work in them is lost.</string>
     <string name="ask_free">No lesson block, also during lessons. This gives no extra game time.</string>
+    <string name="stays_closed">The laptop is closed now. School time and free time do not open it.</string>
+    <string name="stays_closed_today">The laptop is closed now. School time and free time do not open it. To open it today, use “Laptop open until…”.</string>
+    <string name="stays_closed_time">Today’s total time is used up. School time and free time add none. Your agent or the command line can.</string>
     <string name="ask_bedtime">The laptop locks in two to three minutes.</string>
     <string name="ask_break">The laptop locks in two to three minutes. Afterwards it opens again by itself.</string>
     <string name="ask_for_day">For the rest of the day</string>

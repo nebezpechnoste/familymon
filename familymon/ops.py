@@ -52,6 +52,7 @@ from familymon.policy.enforcement import (
     build_settings,
     cut_hours,
     load_policy,
+    merge_hour_windows,
     parse_duration,
     plan_changes,
     plan_is_safe_now,
@@ -1564,16 +1565,20 @@ def publish_limits(*, transport=None, now: datetime | None = None) -> dict[str, 
     user = _policy_user()
     now = now or datetime.now()
     info = (transport or _transport()).get_today(user, now.weekday())
-    ends = [
-        int(g.end[:2]) * 60 + int(g.end[3:5]) + 1
+    # Only read, never `active()`: that one drops old grants from the file, and
+    # without the lock it could take one along that was given this very moment.
+    grants = [
+        g
         for g in GrantStore(state_dir() / "grants.json")._load()
         if g.user == user and g.is_active(now)
     ]
+    ends = [int(g.end[:2]) * 60 + int(g.end[3:5]) + 1 for g in grants]
     # Hours given inside the normal ones extend nothing.
     rules = _policy_hours(now)
     extended = max(ends, default=0)
     later = extended > today.closing_minute(rules)
-    doc = today.document(info, now, today.clock(extended) if later else None)
+    with_grants = merge_hour_windows(rules, [w for g in grants for w in g.windows()])
+    doc = today.document(info, now, today.clock(extended) if later else None, with_grants)
     today.write(limits_path(), doc)
     return doc
 

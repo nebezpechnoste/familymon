@@ -31,6 +31,9 @@ class TodayInfo:
     # What `games_left` is counted from: above the limit after a late charge,
     # below 0 after extra minutes. None: timekpr's file could not be read.
     games_spent: int | None = None
+    # What counts against `daily_limit`. `time_left` cannot say whether that is
+    # used up: it is 0 as soon as the allowed hours are over, too.
+    time_spent: int | None = None
 
 
 def clock(minutes: int) -> str:
@@ -59,7 +62,25 @@ def closing_minute(hours: tuple[HourWindow, ...]) -> int:
     return max(minutes_open(hours), default=-1) + 1
 
 
-def document(info: TodayInfo, now: datetime, extended_until: str | None) -> dict[str, Any]:
+def stays_closed(info: TodayInfo, now: datetime, rules: tuple[HourWindow, ...]) -> str | None:
+    """Why the laptop is closed whatever routine is on or ends: "time" (today's
+    total is used up), "today" (the hours are over; only a later closing time
+    helps) or "hours" (it opens by itself later today). `rules` are the hours
+    without a bedtime or a break by hand, which school and free time do end."""
+    if info.time_spent is not None and info.time_spent >= info.daily_limit:
+        return "time"
+    if open_until(info.hours, now.time()) or open_until(rules, now.time()):
+        return None
+    minute = now.hour * 60 + now.minute
+    return "hours" if any(m > minute for m in minutes_open(rules)) else "today"
+
+
+def document(
+    info: TodayInfo,
+    now: datetime,
+    extended_until: str | None,
+    rules: tuple[HourWindow, ...] | None = None,
+) -> dict[str, Any]:
     end = open_until(info.hours, now.time())
     games = info.games_enabled and info.games_limit < _UNLIMITED_SECONDS
     limited = info.daily_limit < _UNLIMITED_SECONDS
@@ -71,6 +92,7 @@ def document(info: TodayInfo, now: datetime, extended_until: str | None) -> dict
         "time_left_seconds": max(info.time_left, 0) if limited else None,
         "open_now": end is not None,
         "open_until": clock(end) if end is not None else None,
+        "stays_closed": stays_closed(info, now, info.hours if rules is None else rules),
         "extended_until": extended_until,
     }
 

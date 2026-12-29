@@ -52,7 +52,7 @@ sudo familymonctl routine start bedtime                 # locks after a notice o
 
 - Without an end it lasts until midnight. All three start now; none can be set for later.
 - **School time** closes other browsers and the apps on your list, and unsaved work in them is lost. An installed game that is not on your list keeps running. It needs web blocking to be on (`web_block.enabled`).
-- **Free time** gives no extra time: the game budget, the total time and the bedtime stay.
+- **Free time** gives no extra time: the game budget, the total time and the bedtime stay. After bedtime it does not open the laptop, and the dashboard and the app say so. For that, [keep it open](#one-more-hour-tonight).
 - **Bedtime** with an end opens the laptop again at that time, if the normal hours allow it. The end must be in a later clock hour than the start; for less, take [a break](#a-break-from-the-screen).
 - One at a time: a new one replaces the one that is on. Only a break lies on top of school or free time.
 
