@@ -196,7 +196,7 @@ sudo familymonctl enforce youtube allow
 ```
 
 - **Block** closes youtube.com, youtu.be, YouTube Music, YouTube Kids and youtube-nocookie.com in Chrome, in school time and outside it. Open tabs change to a "blocked" page. Free time does not open them again. YouTube videos inside other pages are probably blocked too, because they come from the same addresses.
-- **Allow** opens the same sites although school time blocks them. Chat, social media and games stay blocked. If your rules do not block YouTube, it changes nothing.
+- **Allow** opens the same sites although school time blocks them. Chat, social media and games stay blocked. While it is on, YouTube in a lesson is no distraction: the kid is not warned, and the dashboard counts no conflict, also later. That holds too if your rules do not block YouTube.
 - **Other browsers** are closed only during school time, if your rules say so (`forbid_other_browsers`, on by default). Outside it, YouTube stays open in another browser.
 - Private windows are blocked together with YouTube, as with [no games today](#no-games-today).
 - It needs web blocking to be on (`web_block.enabled`), and ends at midnight by itself.

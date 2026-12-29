@@ -1430,7 +1430,7 @@ def youtube_switch(
         enabled = parse_web_block(load_policy(policy_path())).enabled
     except PolicyError as e:
         raise OpsError(f"policy.yaml is unusable: {e}") from None
-    if not enabled:
+    if not enabled and to != "usual":
         raise OpsError("web_block is off in policy.yaml, so familymon does not touch YouTube")
     store = RoutineStore(routines_path())
     with _routines_locked():
@@ -1438,7 +1438,7 @@ def youtube_switch(
         if (store.youtube(now) or "usual") == to:
             already = {"block": "blocked", "allow": "allowed"}.get(to, "as usual")
             raise OpsError(f"YouTube is {already} today already")
-        store.save(store.periods(), youtube=False if to == "usual" else (now.date(), to))
+        store.save(store.periods(), youtube=(now, to))
     _audit("youtube", {"user": user, "to": to, "source": source})
     _kick_web_block()
     (tell or _tell_child)(

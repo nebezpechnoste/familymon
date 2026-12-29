@@ -19,7 +19,11 @@ from pathlib import Path
 
 from familymon.analyze.categories import Category
 from familymon.analyze.heuristics import WindowView
-from familymon.policy.conflicts import conflicting_block, streaming_brand_in_title
+from familymon.policy.conflicts import (
+    conflicting_block,
+    on_youtube,
+    streaming_brand_in_title,
+)
 from familymon.policy.schedule import Schedule, ScheduleBlock
 
 LOOKBACK_MINUTES = 3
@@ -100,6 +104,8 @@ def pending_warnings(
         block = conflicting_block(schedule, when, category, title=title)
         if block is None or block != current or not category:
             continue
+        if on_youtube(category, title) and schedule.allows_youtube(now):
+            continue  # seen just before the parent allowed it
         detail = streaming_brand_in_title(title) if category == Category.VIDEO else None
         w = LiveWarning(block=block, category=category, seen_at=when, detail=detail)
         found[w.key] = w  # later rows overwrite: newest sighting

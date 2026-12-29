@@ -49,7 +49,7 @@
   .routine .extra { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center;
                     margin-top: 0.6rem; }
   .routine .games { margin-top: 0.6rem; }
-  .routine .extra span { color: var(--muted); font-size: 0.85rem; }
+  .routine .extra span, .routine .games span { color: var(--muted); font-size: 0.85rem; }
   .routine button { font: inherit; padding: 0.45rem 0.9rem; border-radius: 6px;
                     border: 1px solid #ccc; background: #f4f4f4; cursor: pointer; }
   .routine button.on { background: #1a3d7a; border-color: #1a3d7a; color: #fff; }
@@ -156,6 +156,7 @@
     {% if routine.games_off_from %}<div><strong>No games today</strong>, from {{ routine.games_off_from }}, switched off by hand.{% if routine.games_failing %} <strong>Not in force: the game time could not be taken away.</strong> The laptop tries again every minute.{% endif %}</div>{% endif %}
     {% if routine.youtube.by_hand == 'block' %}<div><strong>No YouTube today</strong>, blocked by hand.</div>
     {% elif routine.youtube.by_hand == 'allow' %}<div><strong>YouTube is allowed today</strong>, also in school time, switched by hand.</div>{% endif %}
+    {% if routine.youtube.failing %}<div><strong>Not in force:</strong> Chrome's rules on the laptop say something else. Is web blocking still switched on?</div>{% endif %}
     {% if routine.limits %}
     <div>
       {% if routine.games_off_from %}{% elif routine.limits.games_limit_seconds is not none %}Games: {{ routine.limits.games_left_seconds|fmt_duration }} left of {{ routine.limits.games_limit_seconds|fmt_duration }}{% if routine.extra.games_minutes_given %}, plus {{ routine.extra.games_minutes_given }}m extra given{% endif %}.{% endif %}

@@ -405,7 +405,10 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
             "pending": manual.start > now,
             "then": _period_dict(under) if under and under.end > manual.end else None,
         }
-    off, youtube = store.games_off(now), store.youtube(now)
+    off = store.games_off(now)
+    since, youtube = store.youtube_switch(now) or (now, None)
+    sites_blocked, sites_allowed = (set(doc.get(k) or ()) for k in ("URLBlocklist", "URLAllowlist"))
+    no_youtube = "youtube.com" in sites_blocked - sites_allowed
     takes_requests = routine_requests_dir().is_dir()
     if not takes_requests and not why_not:
         why_not = (
@@ -433,8 +436,10 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
         },
         "youtube": {
             "by_hand": youtube,
-            "blocked": "youtube.com" in set(doc.get("URLBlocklist") or ())
-            and "youtube.com" not in set(doc.get("URLAllowlist") or ()),
+            "blocked": no_youtube,
+            "failing": youtube is not None
+            and no_youtube != (youtube == "block")
+            and now - since > timedelta(minutes=3),
         },
         "control": {
             "enabled": takes_requests and not why_not,

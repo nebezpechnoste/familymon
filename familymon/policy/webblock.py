@@ -346,6 +346,7 @@ def chrome_policy_document(
     private_windows: bool = False,
     upcoming: bool = False,
     reason: str = "",
+    no_youtube: bool = False,
 ) -> dict:
     """The JSON Chrome loads. Without `blocked` only the base policy remains —
     dropping the key is how a policy is unset.
@@ -358,6 +359,8 @@ def chrome_policy_document(
     then says when the lesson starts instead of calling it in progress.
     `reason` is set when there is no lesson block and only what the parent
     switched off for the day is blocked: "games", "youtube" or "games youtube".
+    `no_youtube`: the parent blocked YouTube for the day, lesson or not, so its
+    page must not promise it back after the lesson.
     """
     doc = dict(BASE_POLICY)
     if private_windows:
@@ -378,6 +381,7 @@ def chrome_policy_document(
                     "until": f"{block.end:%H:%M}" if block is not None else "",
                     "starts": f"{block.start:%H:%M}" if upcoming and block is not None else "",
                     **({"reason": reason} if reason else {}),
+                    **({"no_youtube": True} if no_youtube else {}),
                 }
             }
         }
@@ -567,6 +571,7 @@ def plan_web_block(
                 extension=extension,
                 private_windows=private,
                 reason=" ".join(plan.by_hand),
+                no_youtube=youtube == "block",
             ),
         )
     return WebBlockPlan(
@@ -582,6 +587,7 @@ def plan_web_block(
             block=block,
             private_windows=private,
             upcoming=upcoming,
+            no_youtube=youtube == "block",
         ),
         blocked=blocked,
         extension=extension,

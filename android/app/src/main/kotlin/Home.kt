@@ -434,6 +434,7 @@ private fun Now(state: State) = Column(verticalArrangement = Arrangement.spacedB
         ALLOW -> R.string.youtube_allowed
         else -> null
     }?.let { Text(stringResource(it), fontWeight = FontWeight.SemiBold) }
+    if (state.youtube?.failing == true) Text(stringResource(R.string.youtube_failing))
     state.schoolBreak?.let { Text(stringResource(R.string.school_break, it)) }
     Recording(state)
 }

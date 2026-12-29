@@ -99,9 +99,16 @@ data class Extra(
 @Serializable
 data class Games(val off: Boolean = false, val from: String? = null, val failing: Boolean = false)
 
-/** `byHand`: [BLOCK] or [ALLOW] for the rest of the day, null when the rules decide. */
+/**
+ * `byHand`: [BLOCK] or [ALLOW] for the rest of the day, null when the rules decide. `failing`:
+ * Chrome on the laptop has not followed it.
+ */
 @Serializable
-data class YouTube(val byHand: String? = null, val blocked: Boolean = false)
+data class YouTube(
+    val byHand: String? = null,
+    val blocked: Boolean = false,
+    val failing: Boolean = false,
+)
 
 @Serializable
 data class Control(

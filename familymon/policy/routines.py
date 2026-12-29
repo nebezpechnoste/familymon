@@ -27,6 +27,9 @@ replaces it. Then the schedule applies again by itself.
             on top of what is on: school or free time started by hand goes on
             underneath and still holds when the break is over.
 
+Beside the routines, YouTube can be blocked or allowed for the day
+(`RoutineStore.youtube`).
+
 Past periods are kept (KEEP_DAYS) because the dashboard and `conflicts` judge
 old lessons too: one lifted by the parent must not turn into a conflict later.
 
@@ -259,12 +262,32 @@ class RoutineStore:
             return None
         return off if off.start.date() == now.date() else None
 
-    def youtube(self, now: datetime) -> str | None:
-        """YouTube switched by hand for the day of `now`: "block", "allow" or None."""
+    def youtube_switch(self, now: datetime) -> tuple[datetime, str] | None:
+        """YouTube switched by hand for the day of `now`: since when, and to
+        "block" or "allow"."""
         got = self._raw().get("youtube")
-        if not isinstance(got, dict) or got.get("day") != now.date().isoformat():
+        try:
+            start, to = datetime.fromisoformat(got["start"]), got["to"]
+        except KeyError, TypeError, ValueError:
             return None
-        return got.get("to") if got.get("to") in ("block", "allow") else None
+        return (start, to) if start.date() == now.date() and to in ("block", "allow") else None
+
+    def youtube(self, now: datetime) -> str | None:
+        """ "block", "allow", or None when the rules decide."""
+        got = self.youtube_switch(now)
+        return got[1] if got else None
+
+    def youtube_allowed(self) -> list[tuple[datetime, datetime]]:
+        """When the parent had allowed YouTube, the past included: a video they
+        allowed in a lesson must not turn into a conflict later."""
+        out = []
+        raw = self._raw().get("youtube_allowed")
+        for d in raw if isinstance(raw, list) else []:
+            try:
+                out.append((datetime.fromisoformat(d["start"]), datetime.fromisoformat(d["end"])))
+            except KeyError, TypeError, ValueError:
+                logger.warning("skipping a bad youtube_allowed in %s", self.path)
+        return out
 
     def save(
         self,
@@ -274,10 +297,10 @@ class RoutineStore:
         break_pending: bool | None = None,
         extra_games: tuple[date, int] | None = None,
         games_off: GamesOff | Literal[False] | None = None,
-        youtube: tuple[date, str] | Literal[False] | None = None,
+        youtube: tuple[datetime, str] | None = None,
     ) -> None:
         """Write the periods; what is not given stays as it is in the file.
-        `games_off=False` and `youtube=False` end it."""
+        `games_off=False` ends it, and so does `youtube` with "usual"."""
         from familymon.storage.perms import secure
 
         payload: dict[str, Any] = {"periods": [p.to_dict() for p in periods]}
@@ -294,10 +317,21 @@ class RoutineStore:
             payload["games_off"] = games_off.to_dict()
         elif games_off is None and isinstance(off := self._raw().get("games_off"), dict):
             payload["games_off"] = off
-        if youtube:
-            payload["youtube"] = {"day": youtube[0].isoformat(), "to": youtube[1]}
-        elif youtube is None and isinstance(kept_yt := self._raw().get("youtube"), dict):
+        allowed = self.youtube_allowed()
+        if youtube is not None:
+            at, to = youtube[0].replace(microsecond=0), youtube[1]
+            if to != "usual":
+                payload["youtube"] = {"start": at.isoformat(), "to": to}
+            oldest = at - timedelta(days=KEEP_DAYS)
+            allowed = [(s, min(e, at)) for s, e in allowed if s < at and e > oldest]
+            if to == "allow":
+                allowed.append((at, datetime.combine(at.date() + timedelta(days=1), time.min)))
+        elif isinstance(kept_yt := self._raw().get("youtube"), dict):
             payload["youtube"] = kept_yt
+        if allowed:
+            payload["youtube_allowed"] = [
+                {"start": s.isoformat(), "end": e.isoformat()} for s, e in allowed
+            ]
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Temp file + rename: timers and the dashboard read this concurrently.
         tmp = self.path.with_name(f".{self.path.name}.tmp")
@@ -349,6 +383,10 @@ class EffectiveSchedule(Schedule):
     you only get the timetable back."""
 
     lifted: tuple[Period, ...] = ()
+    youtube_allowed: tuple[tuple[datetime, datetime], ...] = ()
+
+    def allows_youtube(self, dt: datetime) -> bool:
+        return any(start <= dt < end for start, end in self.youtube_allowed)
 
     def in_effect(self, block: ScheduleBlock, dt: datetime) -> bool:
         if block.category == SCHOOL and any(p.covers(dt) for p in self.lifted):
@@ -363,6 +401,7 @@ def load_effective_schedule(schedule_path: Path, store: RoutineStore) -> Effecti
         timezone=s.timezone,
         breaks=s.breaks,
         lifted=tuple(p for p in store.periods() if p.routine == FREE),
+        youtube_allowed=tuple(store.youtube_allowed()),
     )
 
 

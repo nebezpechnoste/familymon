@@ -115,6 +115,7 @@
     <string name="youtube_usual">YouTube as usual</string>
     <string name="youtube_blocked">No YouTube today, blocked by hand</string>
     <string name="youtube_allowed">YouTube allowed today, also in school time</string>
+    <string name="youtube_failing">Not in force: Chrome\'s rules on the laptop say something else. Is web blocking still switched on?</string>
     <string name="games_again">Allow games again</string>
     <string name="plus_minutes">+%1$d min</string>
     <string name="plus_minutes_spoken">%1$d more minutes of games</string>

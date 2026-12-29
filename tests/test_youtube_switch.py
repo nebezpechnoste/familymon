@@ -88,7 +88,9 @@ def test_the_page_of_the_extension_gets_the_reason():
         ({"youtube": "allow"}, None),
     ):
         doc = _doc(extension=EXT, **how)
-        assert doc["3rdparty"]["extensions"][EXT.id].get("reason") == reason
+        got = doc["3rdparty"]["extensions"][EXT.id]
+        assert got.get("reason") == reason
+        assert got.get("no_youtube", False) == (how.get("youtube") == "block")
 
 
 def test_the_title_of_our_page_is_no_youtube():
@@ -135,10 +137,14 @@ def test_other_changes_keep_it(state):  # noqa: F811
     assert store.extra_games(_mon(15).date()) == 15 and len(store.periods()) == 1
 
 
-@pytest.mark.parametrize("bad", [1, "block", [], {}, {"day": "2027-01-11"}, {"to": "block"}])
+@pytest.mark.parametrize(
+    "bad", [1, "block", [], {}, {"start": "2027-01-11T15:00:00"}, {"start": 5, "to": "block"}]
+)
 def test_a_damaged_entry_is_none(state, bad):  # noqa: F811
-    (state / "routines.json").write_text(json.dumps({"periods": [], "youtube": bad}))
-    assert _store(state).youtube(_mon(15)) is None
+    (state / "routines.json").write_text(
+        json.dumps({"periods": [], "youtube": bad, "youtube_allowed": [bad]})
+    )
+    assert _store(state).youtube(_mon(15)) is None and _store(state).youtube_allowed() == []
 
 
 def test_refused_when_nothing_would_be_blocked(state):  # noqa: F811
@@ -148,6 +154,10 @@ def test_refused_when_nothing_would_be_blocked(state):  # noqa: F811
     with pytest.raises(ops.OpsError, match="block, allow or usual"):
         ops.youtube_switch("off", now=_mon(15))
     assert _store(state).youtube(_mon(15)) is None
+    # Switched off after the press: the press can still be undone.
+    _store(state).save([], youtube=(_mon(15), "block"))
+    ops.youtube_switch("usual", now=_mon(16))
+    assert _store(state).youtube(_mon(16)) is None
 
 
 def test_the_command(state):  # noqa: F811
@@ -195,7 +205,7 @@ def test_through_the_api(web, state):  # noqa: F811
     def shown():
         return web.get("/api/state", auth=AUTH).json()["youtube"]
 
-    assert shown() == {"by_hand": None, "blocked": False}
+    assert shown() == {"by_hand": None, "blocked": False, "failing": False}
     assert _press(web, "block").json()["outcome"] == "ok"
     assert shown()["by_hand"] == "block"
     again = _press(web, "block").json()
@@ -232,7 +242,70 @@ def test_it_is_no_school_block(web, state, extension):  # noqa: F811
         return web.get("/api/state", auth=AUTH).json()
 
     now = datetime.now()
-    _store(state).save([], youtube=(now.date(), "block"))
+    _store(state).save([], youtube=(now, "block"))
     got = put(sorted(YT), "youtube")
-    assert got["block"]["up"] is False and got["youtube"] == {"by_hand": "block", "blocked": True}
+    assert got["block"]["up"] is False and got["youtube"] == {
+        "by_hand": "block",
+        "blocked": True,
+        "failing": False,
+    }
     assert put([*sorted(YT), "discord.com"], "")["block"]["up"] is True
+
+
+def test_a_press_that_chrome_does_not_follow_is_said(web, state):  # noqa: F811
+    from familymon.policy.webblock import POLICY_FILE_NAME
+
+    now = datetime.now()
+    if now.hour == 0 and now.minute < 5:
+        pytest.skip("too close to midnight")
+
+    def failing(to, minutes):
+        _store(state).save([], youtube=(now - timedelta(minutes=minutes), to))
+        got = web.get("/api/state", auth=AUTH).json()["youtube"]["failing"]
+        assert ("Not in force" in web.get("/", auth=AUTH).text) == got
+        return got
+
+    assert failing("block", 4) and not failing("block", 1) and not failing("allow", 4)
+    (state / "chrome").mkdir()
+    (state / "chrome" / POLICY_FILE_NAME).write_text(json.dumps({"URLBlocklist": sorted(YT)}))
+    assert failing("allow", 4) and not failing("block", 4)
+
+
+# ---- a video the parent allowed is no distraction ----------------------------------
+
+
+def _lesson(state):  # noqa: F811
+    from familymon.policy.routines import load_effective_schedule
+    from familymon.policy.schedule import Schedule, ScheduleBlock
+
+    path = state / "sched.yaml"
+    Schedule(blocks=[ScheduleBlock("Monday", _mon(9).time(), _mon(11).time(), "Maths")]).save(path)
+    return load_effective_schedule(path, _store(state))
+
+
+VIDEO = "Quadratics - YouTube - Google Chrome"
+
+
+def test_an_allowed_video_is_no_conflict_then_or_later(state):  # noqa: F811
+    from familymon.policy.conflicts import find_conflicts
+
+    def seen(hour, minute=0, title=VIDEO, category="video"):
+        return len(find_conflicts(_lesson(state), [(_mon(hour, minute), category, title)]))
+
+    assert seen(10) == 1
+    ops.youtube_switch("allow", now=_mon(9, 30))
+    ops.youtube_switch("usual", now=_mon(10, 30))
+    assert (seen(9, 29), seen(9, 30), seen(10, 29), seen(10, 30)) == (1, 0, 0, 1)
+    assert seen(10, title="Show - Netflix") == 1 and seen(10, category="games") == 1
+    ops.youtube_switch("block", now=_mon(9) + timedelta(days=1))
+    assert seen(10) == 0 and len(_store(state).youtube_allowed()) == 1  # still so the next day
+
+
+def test_an_allowed_video_is_not_warned_about(state):  # noqa: F811
+    from familymon.policy.livewarn import pending_warnings
+
+    rows = [(_mon(10, 4), "video", VIDEO)]
+    assert len(pending_warnings(_lesson(state), rows, _mon(10, 5), {})) == 1
+    ops.youtube_switch("allow", now=_mon(10, 5))  # just after it was seen
+    assert pending_warnings(_lesson(state), rows, _mon(10, 5), {}) == []
+    assert pending_warnings(_lesson(state), [(_mon(10, 6), "games", "x")], _mon(10, 6), {})

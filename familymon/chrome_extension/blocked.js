@@ -6,7 +6,7 @@ const starts = q.get("starts") || ""; // set while the block runs ahead of the l
 document.getElementById("title").textContent = `${host} isn't available right now`;
 const reasons = (q.get("reason") || "").split(" ");
 const isYouTube = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|youtubekids\.com)$/.test(host);
-const off = isYouTube && reasons.includes("youtube") ? "YouTube"
+const off = isYouTube && q.get("no_youtube") ? "YouTube"
   : reasons.includes("games") ? "games" : "";
 let detail;
 if (off) {

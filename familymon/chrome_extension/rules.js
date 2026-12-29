@@ -47,5 +47,7 @@ export function normaliseConfig(raw) {
     // No lesson, only what the parent switched off for today: "games",
     // "youtube" or "games youtube".
     reason: typeof raw?.reason === "string" ? raw.reason : "",
+    // The parent blocked YouTube for today, lesson or not.
+    no_youtube: raw?.no_youtube === true,
   };
 }

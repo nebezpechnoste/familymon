@@ -87,6 +87,11 @@ def streaming_brand_in_title(
     return None
 
 
+def on_youtube(category: str | None, title: str | None) -> bool:
+    t = (title or "").lower()
+    return category == Category.VIDEO and ("youtube" in t or "youtu.be" in t)
+
+
 def is_distraction(
     category: str | None,
     title: str | None,
@@ -119,8 +124,11 @@ def conflicting_block(
     """The school block this activity conflicts with, or None.
 
     A conflict requires both: the time falls in a school block, and the activity
-    is a distraction (see `is_distraction`).
+    is a distraction (see `is_distraction`). YouTube is none while the parent
+    allows it by hand.
     """
+    if on_youtube(category, title) and schedule.allows_youtube(when):
+        return None
     if not is_distraction(category, title, conflict_categories, streaming_brands):
         return None
     # Only real lessons count. Parent-added extras (self-study, workout) are

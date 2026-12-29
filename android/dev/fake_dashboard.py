@@ -62,7 +62,7 @@ class Laptop:
             },
             "extra": {"games_minutes_given": 0, "games_minutes_max": 120, "open_until": None},
             "games": {"off": False, "from": None},
-            "youtube": {"by_hand": None, "blocked": False},
+            "youtube": {"by_hand": None, "blocked": False, "failing": False},
             "control": {"enabled": True, "why_not": None, "break_minutes": 30},
             "last_request": None,
             "heartbeat": {"status": "ok" if busy else "idle", "session": "active", "age_seconds": 12.0},
@@ -122,7 +122,7 @@ class Laptop:
                 self.state["games"] = {"off": off, "from": stamp(now + timedelta(minutes=2)) if off else None}
             elif outcome == "ok" and path == "/youtube":
                 to = form["youtube"]
-                self.state["youtube"] = {"by_hand": None if to == "usual" else to, "blocked": to == "block"}
+                self.state["youtube"] = {"by_hand": None if to == "usual" else to, "blocked": to == "block", "failing": False}
             elif outcome == "ok" and "games" in form:
                 minutes = int(form["games"])
                 self.state["extra"]["games_minutes_given"] += minutes

@@ -328,8 +328,8 @@ What is remembered is the time used, not the time left: a changed limit does not
 
 **Why:** the parent asked for it. Teachers now and then show a YouTube video in a lesson or link one in the homework, but most of the time it distracts. So neither "always blocked in school time" nor "always open" is right, and the exception has to be one press away. It passes the test for a button: it ends by itself.
 
-**Against the rules' lists:** a block by hand wins over `allow_domains`, and "allow" opens YouTube although `extra_domains` or a category lists it, a single subdomain included. Both cover the same sites, YouTube Music too.
+**Against the rules' lists:** a block by hand wins over `allow_domains`, and "allow" opens YouTube although `extra_domains` or a category lists it, a single subdomain included. Both cover the same sites, YouTube Music too. While YouTube is allowed by hand it is no distraction: no live warning and no conflict, on that day or when it is looked at later.
 
 **Rejected:** closing other browsers outside school time. The parent expects to use the button mostly in school time, when they are closed anyway. A general switch for any site: the parent named one site, and each such button would need its own list. A question before the press: nothing is lost by it, and one more press undoes it.
 
-**Consequences:** `POST /youtube`, the request actions `youtube-block`, `youtube-allow` and `youtube-usual`, `youtube` in `routines.json` and in `/api/state`. The extension's `reason` can be `games`, `youtube` or `games youtube`.
+**Consequences:** `POST /youtube`, the request actions `youtube-block`, `youtube-allow` and `youtube-usual`, `youtube` in `routines.json` and in `/api/state`, `youtube_allowed` in `routines.json`. The extension's `reason` can be `games`, `youtube` or `games youtube`; `no_youtube` tells its page, in a lesson too, that YouTube does not come back after the lesson.

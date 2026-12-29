@@ -161,6 +161,10 @@ class Schedule:
         """Whether `block` counts at that moment (it need not cover it)."""
         return self.suspended(block, dt) is None
 
+    def allows_youtube(self, dt: datetime) -> bool:
+        """Did the parent allow YouTube by hand at that moment? (policy/routines.py)"""
+        return False
+
     def break_on(self, when: datetime | date) -> SchoolBreak | None:
         """The break covering a date (whatever its categories), for display."""
         d = when.date() if isinstance(when, datetime) else when
