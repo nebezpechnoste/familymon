@@ -131,33 +131,6 @@ def test_until_midnight_or_as_usual(state):  # noqa: F811
     assert [t[1] for t in told] == ["No YouTube today", "YouTube is allowed", "YouTube"]
 
 
-RULES = "user: kid\nweb_block: {enabled: true, extra_domains: [www.youtube.com]}\n"
-
-
-@pytest.mark.parametrize(
-    ("first", "second", "lesson", "left"),
-    [
-        ("block", "allow", False, None),  # by mistake before school: lessons block it as ever
-        ("allow", "block", True, None),  # the video is over
-        ("block", "allow", True, "allow"),
-        ("allow", "block", False, "block"),
-    ],
-)
-def test_the_second_press_only_takes_back_the_first(state, first, second, lesson, left):  # noqa: F811
-    (state / "policy.yaml").write_text(RULES)
-    # The first press may come from before the lesson, or from inside it.
-    ops.youtube_switch(first, now=_mon(15, 30))
-    _store(state).save([SCHOOL] if lesson else [])
-    assert _store(state).youtube(_mon(16)) == first
-    ops.youtube_switch(second, now=_mon(16), toggle=True)
-    assert _store(state).youtube(_mon(16)) == left
-    with pytest.raises(ops.OpsError, match="already"):  # pressed twice
-        ops.youtube_switch(second, now=_mon(16), toggle=True)
-    assert _store(state).youtube(_mon(16)) == left
-    ops.youtube_switch("block" if left == "allow" else "allow", now=_mon(17))  # the command
-    assert _store(state).youtube(_mon(17)) is not None
-
-
 @pytest.mark.parametrize(
     ("blocked", "allowed", "is_blocked"),
     [
@@ -167,6 +140,11 @@ def test_the_second_press_only_takes_back_the_first(state, first, second, lesson
         (["youtube.com"], ["www.youtube.com"], False),
         (["www.youtube.com"], ["youtube.com"], True),
         (["youtube.com"], ["youtube.com"], False),
+        (["*"], ["zoom.us"], True),
+        (["*"], ["youtube.com"], False),
+        ([".www.youtube.com", "https://a.com"], [], True),
+        (["https://youtube.com/*"], [], True),
+        (["youtube.com/shorts"], [], False),
         ([], [], False),
     ],
 )
@@ -263,10 +241,7 @@ def test_through_the_api(web, state):  # noqa: F811
     again = _press(web, "block").json()
     assert again["outcome"] == "refused" and "already" in again["error"]
     assert _press(web, "allow").json()["outcome"] == "ok"
-    assert shown()["by_hand"] is None  # the rules leave it open by themselves
-    again = _press(web, "allow").json()  # the page had not caught up yet
-    assert again["outcome"] == "refused" and "open already" in again["error"]
-    assert _press(web, "block").json()["outcome"] == "ok"
+    assert shown()["by_hand"] == "allow"
     assert _press(web, "usual").json()["outcome"] == "ok"
     assert shown()["by_hand"] is None
     assert _press(web, "off").status_code == 400
@@ -281,14 +256,14 @@ def test_through_the_page(web, state):  # noqa: F811
     assert r.headers["location"] == "/?notice=youtube-block"
     page = web.get(r.headers["location"], auth=AUTH).text
     assert "<strong>No YouTube today</strong>" in page
-    assert ">Allow YouTube</button>" in page and page.count('name="youtube"') == 1
-    web.post("/youtube", data={"youtube": "allow"}, auth=AUTH, headers=ORIGIN)
+    assert ">YouTube as usual</button>" in page and page.count('name="youtube"') == 1
+    web.post("/youtube", data={"youtube": "usual"}, auth=AUTH, headers=ORIGIN)
     page = web.get("/", auth=AUTH).text
     assert "YouTube today" not in page and ">Block YouTube</button>" in page
     ops.youtube_switch("allow")
     page = web.get("/", auth=AUTH).text
     assert "<strong>YouTube is allowed today</strong>" in page
-    assert ">Block YouTube</button>" in page
+    assert ">YouTube as usual</button>" in page
 
 
 @pytest.mark.parametrize("extension", [False, True])
@@ -325,7 +300,7 @@ def test_a_press_that_chrome_does_not_follow_is_said(web, state):  # noqa: F811
         _store(state).save([], youtube=(now - timedelta(minutes=minutes), to))
         got = web.get("/api/state", auth=AUTH).json()["youtube"]["failing"]
         page = web.get("/", auth=AUTH).text
-        assert ("Not in force" in page) == (">YouTube as usual</button>" in page) == got
+        assert ("Not in force" in page) == got and ">YouTube as usual</button>" in page
         return got
 
     assert failing("block", 4) and not failing("block", 1) and not failing("allow", 4)

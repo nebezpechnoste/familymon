@@ -109,13 +109,9 @@ data class YouTube(
     val blocked: Boolean = false,
     val failing: Boolean = false,
 ) {
-    /** What the one button does: the opposite of what holds, or the end of a press without effect. */
+    /** What the one button does: the opposite of what holds, and then the end of that. */
     val next: String
-        get() = when {
-            failing -> USUAL
-            byHand == BLOCK || byHand == null && blocked -> ALLOW
-            else -> BLOCK
-        }
+        get() = if (byHand != null) USUAL else if (blocked) ALLOW else BLOCK
 }
 
 @Serializable

@@ -710,7 +710,7 @@ private fun FillRow(content: @Composable () -> Unit) =
         }
     }
 
-/** One button for the opposite of what holds now. One more press undoes it, so nothing is asked. */
+/** One button. The second press takes the first one back, so nothing is asked. */
 @Composable
 private fun YouTubeButton(now: YouTube, can: Boolean, onPress: (Press) -> Unit) = Button(
     { onPress(Press.YouTubeToday(now.next)) },

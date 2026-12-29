@@ -346,8 +346,14 @@ def blocks_youtube(document: dict) -> bool:
     it: the longest pattern that covers the host wins, and a tie allows."""
 
     def longest(key: str) -> int:
-        listed = document.get(key) or ()
-        return max((len(d) for d in listed if _under("www.youtube.com", (d,))), default=0)
+        """-1 for none, 0 for "*"."""
+        found = [-1]
+        for pattern in document.get(key) or ():
+            host, _, path = pattern.rpartition("://")[2].partition("/")
+            host = host.lstrip(".")
+            if not path.strip("*") and (host == "*" or _under("www.youtube.com", (host,))):
+                found.append(0 if host == "*" else len(host))
+        return max(found)
 
     return longest("URLBlocklist") > longest("URLAllowlist")
 

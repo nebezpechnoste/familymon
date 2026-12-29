@@ -184,7 +184,7 @@ sudo familymonctl enforce games-off
 
 For the rest of the day YouTube can be closed or open, whatever the timetable, the rules and the routines say.
 
-**On the dashboard:** press the red button. It is **Block YouTube** while YouTube is open, and **Allow YouTube** while it is blocked, by you or by school time. It happens within a few seconds, without a question, and the kid is told.
+**On the dashboard:** press the red button. It is **Block YouTube** while YouTube is open, and **Allow YouTube** while school time blocks it. It happens within a few seconds, without a question, and the kid is told.
 
 **Ask your agent:** "Block YouTube for today", "The teacher shows a video, open YouTube."
 
@@ -205,7 +205,7 @@ To block YouTube in every lesson, [add it to the blocked sites](configure-from-i
 
 **Check:** the box at the top of the dashboard says "No YouTube today" or "YouTube is allowed today". As a command: `sudo familymonctl routine show --json` has `youtube`.
 
-**Undo:** press the red button again. If your rules alone already give what you press for, the usual rules apply again, so a press by mistake changes nothing later in the day. Otherwise the opposite holds until midnight. `sudo familymonctl enforce youtube usual` always goes back to the rules.
+**Undo:** press the button again, it is **YouTube as usual** now. Or run `sudo familymonctl enforce youtube usual`.
 
 ## More total time today
 

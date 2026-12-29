@@ -170,7 +170,7 @@ class ScreenTest {
     }
 
     @Test
-    fun `one YouTube button does the opposite of what holds`() {
+    fun `one YouTube button does the opposite of what holds and then ends it`() {
         var state by mutableStateOf(STATE)
         val presses = mutableListOf<Press>()
         val labels = listOf("Block YouTube", "Allow YouTube", "YouTube as usual")
@@ -189,11 +189,11 @@ class ScreenTest {
         val on = "YouTube allowed today, also in school time"
         press(YouTube(), "Block YouTube", null)
         press(YouTube(blocked = true), "Allow YouTube", null) // by the rules, in a lesson
-        press(YouTube(byHand = "block"), "Allow YouTube", off) // Chrome has not followed yet
-        press(YouTube(byHand = "allow", blocked = true), "Block YouTube", on)
+        press(YouTube(byHand = "block", blocked = true), "YouTube as usual", off)
+        press(YouTube(byHand = "allow"), "YouTube as usual", on)
         press(YouTube(byHand = "block", failing = true), "YouTube as usual", "Not in force")
         assertEquals(
-            listOf("block", "allow", "allow", "block", "usual").map { mapOf("youtube" to it) },
+            listOf("block", "allow", "usual", "usual", "usual").map { mapOf("youtube" to it) },
             presses.map { it.fields },
         )
         assertEquals(setOf("youtube"), presses.map { it.path }.toSet())
