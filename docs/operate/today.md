@@ -13,6 +13,7 @@ One-off changes that end by themselves, at the latest at midnight. The timetable
 | The laptop to stay open longer | **open until**, then **Keep open**: [more](#one-more-hour-tonight) |
 | More minutes for games | **+15**, **+30** or **+60 min games**: [more](#more-game-time-today) |
 | No games for the rest of the day, and everything else as usual | **No games today**: [more](#no-games-today) |
+| No YouTube for the rest of the day, or YouTube although it is school time | **Block YouTube** or **Allow YouTube**: [more](#youtube-today) |
 | To end a routine | **Back to schedule**, or **End the break** |
 
 **On your phone:** the [Android app](../../android/README.md) has the same buttons on each laptop's card. Where this page says "on the dashboard", you can use it too. It differs in this:
@@ -179,6 +180,33 @@ sudo familymonctl enforce games-off
 
 **Undo:** press **Allow games again**, or run `sudo familymonctl enforce games-on`. The game time that was left comes back, extra minutes included. If you changed today's limit meanwhile, that counts too. In the last minute before midnight it is refused; the new day allows games anyway.
 
+## YouTube today
+
+For the rest of the day YouTube can be closed or open, whatever the timetable, the rules and the routines say.
+
+**On the dashboard:** press **Block YouTube** or **Allow YouTube**. It happens within a few seconds, without a question, and the kid is told.
+
+**Ask your agent:** "Block YouTube for today", "The teacher shows a video, open YouTube."
+
+**Command line:**
+
+```bash
+sudo familymonctl enforce youtube block
+sudo familymonctl enforce youtube allow
+```
+
+- **Block** closes youtube.com, youtu.be, YouTube Music, YouTube Kids and youtube-nocookie.com in Chrome, in school time and outside it. Open tabs change to a "blocked" page. Free time does not open them again. YouTube videos inside other pages are probably blocked too, because they come from the same addresses.
+- **Allow** opens the same sites although school time blocks them. Chat, social media and games stay blocked. If your rules do not block YouTube, it changes nothing.
+- **Other browsers** are closed only during school time, if your rules say so (`forbid_other_browsers`, on by default). Outside it, YouTube stays open in another browser.
+- Private windows are blocked together with YouTube, as with [no games today](#no-games-today).
+- It needs web blocking to be on (`web_block.enabled`), and ends at midnight by itself.
+
+To block YouTube in every lesson, [add it to the blocked sites](configure-from-intent.md#block-or-allow-a-site). **Allow YouTube** is then the exception for one day.
+
+**Check:** the box at the top of the dashboard says "No YouTube today" or "YouTube is allowed today". As a command: `sudo familymonctl routine show --json` has `youtube`.
+
+**Undo:** press **YouTube as usual**, or run `sudo familymonctl enforce youtube usual`.
+
 ## More total time today
 
 Only needed if you set a limit on the total time per day (`daily_limits`) and it is used up, or will be. There is no button for this.
@@ -207,15 +235,15 @@ Familymon has no one-day version of these. What you can do instead:
 | Less game time today, but some | Press [**No games today**](#no-games-today) when it is enough. Or lower today's weekday under `games.daily_limits`, and put it back tomorrow. In a school break, if you set `games.break_daily_limits`, lower that instead: it replaces the daily one. |
 | An evening past midnight | Extra hours end at midnight at the latest. After midnight, give new ones, for example `--until 00:30`. The laptop locks in between. |
 | Something for tomorrow or another day | Extra time and the routines work only today. For a day without lessons, enter it as a [one-day break](configure-from-intent.md#school-holidays-and-breaks). |
-| One blocked site open for today | Free time opens all of them. To open a single one, [allow the site](configure-from-intent.md#block-or-allow-a-site) and take it off the list later. |
+| One blocked site open for today | For YouTube press [**Allow YouTube**](#youtube-today). Free time opens all sites. To open a single one, [allow the site](configure-from-intent.md#block-or-allow-a-site) and take it off the list later. |
 
 ## If an agent does this for you
 
-The tools are `grant`, `grant_revoke`, `grants_list`, `games_switch`, `routine_start`, `routine_stop` and `routine_show` ([MCP reference](../reference/mcp.md)). For the agent:
+The tools are `grant`, `grant_revoke`, `grants_list`, `games_switch`, `youtube_switch`, `routine_start`, `routine_stop` and `routine_show` ([MCP reference](../reference/mcp.md)). For the agent:
 
 - Act on the parent's word only. If the kid asks, relay it.
 - "Let them off today" can mean lessons, games or bedtime. Ask which.
 - Never edit the policy or the timetable for something a grant or a routine can do, and never use raw `timekpra`: the hourly check reverts it.
 - Extra time may come from the buttons too. `grants_list` shows their hours (note `dashboard button`); their game minutes show only as `grant_playtime` events with `source` `dashboard`. `grant_revoke` takes the button's hours back with the others.
 - A routine started with the buttons is the parent's decision. Look at `routine_show` before you call a block, or a missing one, a bug, and do not undo it without their word. The `source` of the `routine_start` and `routine_stop` events says from where it was switched (`dashboard`, `cli` or `mcp`), not by whom: all parents share one dashboard login.
-- The same holds for "no games today": `routine_show` says so in `games_off_from`, and the game time left is then 0 on purpose.
+- The same holds for "no games today": `routine_show` says so in `games_off_from`, and the game time left is then 0 on purpose. Its `youtube` is `block` or `allow` when the parent switched YouTube by hand.

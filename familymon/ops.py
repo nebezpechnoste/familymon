@@ -1411,6 +1411,47 @@ def games_tick(*, transport=None, now: datetime | None = None) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# YouTube today
+# ---------------------------------------------------------------------------
+
+
+def youtube_switch(
+    to: str, *, source: str = "cli", now: datetime | None = None, tell=None
+) -> dict[str, Any]:
+    """YouTube for the rest of the day, whatever the rules and the lessons say:
+    "block" it, "allow" it, or go back to "usual". In Chrome only."""
+    from familymon.policy.webblock import parse_web_block
+
+    if to not in ("block", "allow", "usual"):
+        raise OpsError("YouTube can be switched to block, allow or usual")
+    user, fixed = _policy_user(), now
+    try:
+        enabled = parse_web_block(load_policy(policy_path())).enabled
+    except PolicyError as e:
+        raise OpsError(f"policy.yaml is unusable: {e}") from None
+    if not enabled:
+        raise OpsError("web_block is off in policy.yaml, so familymon does not touch YouTube")
+    store = RoutineStore(routines_path())
+    with _routines_locked():
+        now = fixed or datetime.now()  # after waiting
+        if (store.youtube(now) or "usual") == to:
+            already = {"block": "blocked", "allow": "allowed"}.get(to, "as usual")
+            raise OpsError(f"YouTube is {already} today already")
+        store.save(store.periods(), youtube=False if to == "usual" else (now.date(), to))
+    _audit("youtube", {"user": user, "to": to, "source": source})
+    _kick_web_block()
+    (tell or _tell_child)(
+        user,
+        *{
+            "block": ("No YouTube today", "Your parent blocked YouTube for the rest of the day."),
+            "allow": ("YouTube is allowed", "Your parent allowed YouTube for the rest of the day."),
+            "usual": ("YouTube", "The usual rules for YouTube apply again."),
+        }[to],
+    )
+    return {"user": user, "youtube": to}
+
+
 def _policy_hours(now: datetime) -> tuple[HourWindow, ...]:
     """Today's hours as policy.yaml has them, without grants and routines."""
     return build_settings(load_policy(policy_path())).allowed_hours[now.weekday()]
@@ -1946,8 +1987,9 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
     block_by = store.under_break(now)
     off = store.games_off(now)
     no_games = off is not None and now >= off.start
+    youtube = store.youtube(now)
     plan = (
-        plan_block(cfg, schedule, now, table, routine=block_by, no_games=no_games)
+        plan_block(cfg, schedule, now, table, routine=block_by, no_games=no_games, youtube=youtube)
         if cfg is not None
         else None
     )
@@ -1961,6 +2003,7 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
         "web_block": describe(plan) if plan is not None else None,
         "today": [_period_dict(p) for p in store.periods() if p.start.date() == day],
         "games_off_from": off.start.isoformat(timespec="seconds") if off else None,
+        "youtube": youtube or "usual",
     }
 
 
@@ -1991,6 +2034,10 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
                     games_off(source="dashboard", transport=transport, now=now, tell=later)
                 elif req.action == "games-on":
                     games_on(source="dashboard", transport=transport, now=now, tell=later)
+                elif req.action.startswith("youtube-"):
+                    youtube_switch(
+                        req.action.removeprefix("youtube-"), source="dashboard", now=now, tell=later
+                    )
                 elif req.action == "stop":
                     routine_stop(
                         only=req.routine,

@@ -59,6 +59,7 @@ class ClientTest {
         assertNull(state.limits?.timeLeftSeconds)
         assertNull(state.block.subject)
         assertEquals(30, state.extra.gamesMinutesGiven)
+        assertEquals(YouTube(byHand = "allow"), state.youtube)
         assertEquals(LastRequest("9f1c", ok = true), state.lastRequest)
         assertEquals(0, state.captureProblems["capture_tamper"])
         assertEquals("Maths", state.conflicts.single().subject)
@@ -181,6 +182,7 @@ class ClientTest {
   "limits": {"at": "2027-01-11T16:20:01", "games_left_seconds": 1500, "games_limit_seconds": 5400,
     "time_left_seconds": null, "open_now": true, "open_until": "21:00"},
   "extra": {"games_minutes_given": 30, "games_minutes_max": 120, "open_until": null},
+  "youtube": {"by_hand": "allow", "blocked": false},
   "control": {"enabled": true, "why_not": null, "break_minutes": 30},
   "last_request": {"id": "9f1c", "action": "extra", "ok": true, "error": null, "at": "2027-01-11T16:20:04"},
   "heartbeat": {"status": "ok", "session": "active", "age_seconds": 12.0,

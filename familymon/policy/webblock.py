@@ -123,6 +123,14 @@ MORNING_SUBJECT = "Morning quiet time"
 # and for school time switched on by hand.
 BREAK_DAY_SUBJECT = "School time"
 NO_GAMES_SUBJECT = "No games today"
+NO_YOUTUBE_SUBJECT = "No YouTube today"
+# Everything the YouTube switch covers, YouTube Music included.
+YOUTUBE_DOMAINS: tuple[str, ...] = (
+    "youtube.com",
+    "youtu.be",
+    "youtube-nocookie.com",
+    "youtubekids.com",
+)
 
 PRIVATE_MODES: tuple[str, ...] = ("lessons", "always", "off")
 
@@ -295,8 +303,15 @@ def load_domain_table(path: Path) -> dict[str, list[str]]:
     return table
 
 
+def _under(host: str, domains: Sequence[str]) -> bool:
+    return any(host == d or host.endswith(f".{d}") for d in domains)
+
+
 def build_blocklist(
-    cfg: WebBlockConfig, table: dict[str, list[str]], also_allow: Sequence[str] = ()
+    cfg: WebBlockConfig,
+    table: dict[str, list[str]],
+    also_allow: Sequence[str] = (),
+    also_block: Sequence[str] = (),
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """(blocked, allowed) Chrome URL patterns. A bare host pattern covers the
     host and all its subdomains, which is exactly how the domain table is
@@ -304,8 +319,13 @@ def build_blocklist(
 
     `also_allow` opens further hosts with their subdomains. Listed subdomains
     are dropped from the block set too: Chrome lets the more specific pattern
-    win, so an allowed parent alone would not open them."""
-    allowed = sorted(set(NEVER_BLOCK) | set(cfg.allow_domains) | set(also_allow))
+    win, so an allowed parent alone would not open them. `also_block` wins over
+    everything allowed: the parent blocked it by hand."""
+    allowed = sorted(
+        a
+        for a in set(NEVER_BLOCK) | set(cfg.allow_domains) | set(also_allow)
+        if not _under(a, also_block)
+    )
     exempt = set(allowed)
     blocked: set[str] = set()
     for cat in cfg.categories:
@@ -313,6 +333,7 @@ def build_blocklist(
     blocked.update(cfg.extra_domains)
     blocked -= exempt
     blocked = {d for d in blocked if not any(d.endswith(f".{a}") for a in also_allow)}
+    blocked.update(also_block)
     return tuple(sorted(blocked)), tuple(allowed)
 
 
@@ -335,8 +356,8 @@ def chrome_policy_document(
     URLBlocklist alone only stops *new* navigations. `upcoming` means the
     block is up ahead of the lesson (`lead_minutes`); the extension's page
     then says when the lesson starts instead of calling it in progress.
-    `reason` is "games" when nothing but the game sites are blocked, because
-    the parent switched games off for the day; that is no lesson block.
+    `reason` is set when there is no lesson block and only what the parent
+    switched off for the day is blocked: "games", "youtube" or "games youtube".
     """
     doc = dict(BASE_POLICY)
     if private_windows:
@@ -384,6 +405,15 @@ class WebBlockPlan:
     manual: Period | None = None
     # Games are off for the day: game sites are in `blocked`, lesson or not.
     no_games: bool = False
+    # YouTube switched by hand for the day: "block", "allow" or None.
+    youtube: str | None = None
+
+    @property
+    def by_hand(self) -> tuple[str, ...]:
+        """What the parent switched off for the day, lesson or not."""
+        return (("games",) if self.no_games else ()) + (
+            ("youtube",) if self.youtube == "block" else ()
+        )
 
 
 def lessons_today(schedule: Schedule, now: datetime) -> list[ScheduleBlock]:
@@ -476,6 +506,7 @@ def plan_web_block(
     routine: Period | None = None,
     no_games: bool = False,
     no_private: bool = False,
+    youtube: str | None = None,
 ) -> WebBlockPlan:
     if not cfg.enabled:
         return WebBlockPlan(block=None, document=None)
@@ -502,33 +533,41 @@ def plan_web_block(
         if (morning or forced) and schedule is not None and is_break_day(schedule, now)
         else ()
     )
+    by_hand = no_games or youtube == "block"
+    if by_hand and block is None:
+        cfg = replace(cfg, categories=(), extra_domains=())  # nothing but what is switched off
     if no_games:
-        # Without a lesson nothing but them.
-        cfg = replace(
-            cfg,
-            categories=tuple(dict.fromkeys((*(cfg.categories if block else ()), "games"))),
-            extra_domains=cfg.extra_domains if block else (),
-        )
-    blocked, allowed = build_blocklist(cfg, table, break_allow)
+        cfg = replace(cfg, categories=tuple(dict.fromkeys((*cfg.categories, "games"))))
+    blocked, allowed = build_blocklist(
+        cfg,
+        table,
+        (*break_allow, *(YOUTUBE_DOMAINS if youtube == "allow" else ())),
+        YOUTUBE_DOMAINS if youtube == "block" else (),
+    )
     private = cfg.block_private == "always" or (
         # `no_private`: games are off or about to be. The extension that closes
         # open tabs does not run in private windows.
-        cfg.block_private == "lessons" and (block is not None or no_games or no_private)
+        cfg.block_private == "lessons" and (block is not None or by_hand or no_private)
     )
     if block is None:
-        return WebBlockPlan(
+        plan = WebBlockPlan(
             block=None,
-            document=chrome_policy_document(
-                blocked if no_games else (),
-                allowed if no_games else (),
-                extension=extension,
-                private_windows=private,
-                reason="games" if no_games else "",
-            ),
+            document=None,
             blocked=blocked,
             extension=extension,
             manual=manual,
             no_games=no_games,
+            youtube=youtube,
+        )
+        return replace(
+            plan,
+            document=chrome_policy_document(
+                blocked if by_hand else (),
+                allowed if by_hand else (),
+                extension=extension,
+                private_windows=private,
+                reason=" ".join(plan.by_hand),
+            ),
         )
     return WebBlockPlan(
         block=block,
@@ -547,6 +586,7 @@ def plan_web_block(
         blocked=blocked,
         extension=extension,
         no_games=no_games,
+        youtube=youtube,
     )
 
 
@@ -596,10 +636,24 @@ def _until(period: Period) -> str:
 
 
 def describe(plan: WebBlockPlan) -> str:
+    text = _describe(plan)
+    if plan.document is not None and plan.youtube == "allow":
+        return f"{text}; YouTube allowed for today by hand"
+    if plan.block is not None and plan.youtube == "block":
+        return f"{text}; YouTube blocked for today by hand"
+    return text
+
+
+def _describe(plan: WebBlockPlan) -> str:
     if plan.document is None:
         return "web_block disabled — Chrome policy file removed if present"
-    if plan.block is None and plan.no_games:
-        return f"no games today, by hand — {len(plan.blocked)} game site(s) blocked in Chrome"
+    if plan.block is None and plan.by_hand:
+        what = {
+            ("games",): "no games today",
+            ("youtube",): "no YouTube today",
+        }.get(plan.by_hand, "no games and no YouTube today")
+        sites = "game site(s)" if plan.by_hand == ("games",) else "site(s)"
+        return f"{what}, by hand — {len(plan.blocked)} {sites} blocked in Chrome"
     if plan.block is None and plan.manual is not None:
         return (
             f"free time switched on by hand until {_until(plan.manual)} \u2014 "

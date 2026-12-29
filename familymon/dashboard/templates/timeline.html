@@ -154,6 +154,8 @@
     {% if routine.block.up %}School block is up{% if routine.block.subject %}: {{ routine.block.subject }}{% endif %}{% if routine.block.until %} (until {{ routine.block.until }}){% endif %}.
     {% else %}No school block right now.{% endif %}
     {% if routine.games_off_from %}<div><strong>No games today</strong>, from {{ routine.games_off_from }}, switched off by hand.{% if routine.games_failing %} <strong>Not in force: the game time could not be taken away.</strong> The laptop tries again every minute.{% endif %}</div>{% endif %}
+    {% if routine.youtube.by_hand == 'block' %}<div><strong>No YouTube today</strong>, blocked by hand.</div>
+    {% elif routine.youtube.by_hand == 'allow' %}<div><strong>YouTube is allowed today</strong>, also in school time, switched by hand.</div>{% endif %}
     {% if routine.limits %}
     <div>
       {% if routine.games_off_from %}{% elif routine.limits.games_limit_seconds is not none %}Games: {{ routine.limits.games_left_seconds|fmt_duration }} left of {{ routine.limits.games_limit_seconds|fmt_duration }}{% if routine.extra.games_minutes_given %}, plus {{ routine.extra.games_minutes_given }}m extra given{% endif %}.{% endif %}
@@ -188,6 +190,12 @@
     {% endif %}
   </form>
   {% endif %}
+  <form class="games" method="post" action="/youtube">
+    <span>YouTube today:</span>
+    <button name="youtube" value="block" {% if routine.youtube.by_hand == 'block' %}class="on" disabled{% endif %}>Block YouTube</button>
+    <button name="youtube" value="allow" {% if routine.youtube.by_hand == 'allow' %}class="on" disabled{% endif %}>Allow YouTube</button>
+    {% if routine.youtube.by_hand %}<button name="youtube" value="usual">YouTube as usual</button>{% endif %}
+  </form>
   <div class="extra">
     <span>Extra time today:</span>
     {% if routine.games_choices %}

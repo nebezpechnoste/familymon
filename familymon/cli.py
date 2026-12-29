@@ -1145,6 +1145,21 @@ def enforce_games_on() -> None:
     )
 
 
+@enforce_grp.command("youtube")
+@click.argument("to", type=click.Choice(["block", "allow", "usual"]))
+def enforce_youtube(to: str) -> None:
+    """YouTube in Chrome for the rest of today, in lessons and outside them.
+
+    `block` closes it, `allow` opens it even while a lesson blocks it, `usual`
+    goes back to the rules. Ends at midnight.
+    """
+    from familymon.ops import youtube_switch
+
+    r = _ops(youtube_switch, to)
+    done = {"block": "blocked today", "allow": "allowed today", "usual": "as usual again"}
+    click.echo(f"{r['user']}: YouTube is {done[to]}")
+
+
 def _hold_games_off() -> None:
     """The minute tick of "no games today" (ops.games_tick)."""
     from familymon.ops import games_tick
@@ -1214,6 +1229,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         BREAK_DAY_SUBJECT,
         CHROME_POLICY_DIR,
         NO_GAMES_SUBJECT,
+        NO_YOUTUBE_SUBJECT,
         POLICY_FILE_NAME,
         describe,
         describe_extension,
@@ -1265,6 +1281,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         routine=routines.under_break(now),
         no_games=off is not None and now >= off.start,
         no_private=off is not None,
+        youtube=routines.youtube(now),
     )
     path = CHROME_POLICY_DIR / POLICY_FILE_NAME
 
@@ -1296,11 +1313,11 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
     except PermissionError as e:
         raise click.ClickException(f"cannot write {path} — run as root ({e})") from None
 
-    if sweep and plan.block is None and plan.no_games:
+    if sweep and plan.block is None and plan.by_hand:
         # Only a Chrome that runs without the tab closer; nothing else is closed.
         cfg = dataclasses.replace(cfg, forbid_other_browsers=False, forbid_apps=())
     closed = (
-        _sweep_forbidden(user, cfg, kill=True) if sweep and (plan.block or plan.no_games) else []
+        _sweep_forbidden(user, cfg, kill=True) if sweep and (plan.block or plan.by_hand) else []
     )
 
     if not changed and not closed:
@@ -1324,13 +1341,15 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
                 "manual": plan.manual.routine if plan.manual else None,
                 "subject": plan.block.subject if plan.block else None,
                 "no_games": plan.no_games,
-                "domains": len(plan.blocked) if plan.block or plan.no_games else 0,
+                "youtube": plan.youtube,
+                "domains": len(plan.blocked) if plan.block or plan.by_hand else 0,
             },
         )
         click.echo(f"updated: {describe(plan)}")
     if closed:
         from familymon.notify import send_as
 
+        by_hand = NO_GAMES_SUBJECT if plan.no_games else NO_YOUTUBE_SUBJECT
         names = sorted({c.name for c in closed})
         _audit(
             sessions,
@@ -1338,7 +1357,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
             "lesson_close",
             {
                 "user": user,
-                "subject": plan.block.subject if plan.block else NO_GAMES_SUBJECT,
+                "subject": plan.block.subject if plan.block else by_hand,
                 "apps": names,
                 "pids": [c.pid for c in closed],
                 "forced": [c.pid for c in closed if c.forced],
@@ -1347,11 +1366,11 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         if plan.block is None:
             send_as(
                 user,
-                NO_GAMES_SUBJECT,
+                by_hand,
                 "Chrome without its extensions isn't available today. Open it the normal way.",
                 icon="dialog-warning",
             )
-            click.echo(f"closed, no games today: {', '.join(names)} ({len(closed)} process(es))")
+            click.echo(f"closed, {by_hand.lower()}: {', '.join(names)} ({len(closed)} process(es))")
             return
         b = plan.block
         hint = " Use Chrome for lessons."

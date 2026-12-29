@@ -68,6 +68,7 @@ from familymon.policy.routines import (
 from familymon.policy.webblock import (
     CHROME_POLICY_DIR,
     POLICY_FILE_NAME,
+    YOUTUBE_DOMAINS,
     load_domain_table,
     read_document,
 )
@@ -278,6 +279,16 @@ def create_app(
             raise HTTPException(status_code=400, detail="games must be off or on")
         return press(request, f"games-{form['games']}")
 
+    @app.post("/youtube")
+    def switch_youtube(
+        request: Request,
+        _authed: str = Depends(auth),
+        form: dict[str, str] = Depends(_button_form),
+    ) -> Response:
+        if form.get("youtube") not in ("block", "allow", "usual"):
+            raise HTTPException(status_code=400, detail="youtube must be block, allow or usual")
+        return press(request, f"youtube-{form['youtube']}")
+
     @app.get("/api/state")
     def api_state(request: Request, _authed: str = Depends(auth)) -> dict[str, Any]:
         now = datetime.now()
@@ -348,6 +359,9 @@ _NOTICES = {
     "given": "Given for today.",
     "games-off": "No games today. Games close in two to three minutes.",
     "games-on": "Games are allowed again.",
+    "youtube-block": "No YouTube today. It closes within a few seconds.",
+    "youtube-allow": "YouTube is allowed today. It opens within a few seconds.",
+    "youtube-usual": "The usual rules for YouTube apply again.",
     "pending": "The laptop is still working on it.",
 }
 
@@ -361,7 +375,7 @@ async def _button_form(request: Request) -> dict[str, str]:
         if len(body) > 1024:
             raise HTTPException(status_code=413, detail="form too large")
     fields = parse_qs(body.decode("ascii", "replace"))
-    return {k: fields[k][0][:20] for k in ("routine", "until", "games") if k in fields}
+    return {k: fields[k][0][:20] for k in ("routine", "until", "games", "youtube") if k in fields}
 
 
 def _period_text(p: Period) -> str:
@@ -391,7 +405,7 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
             "pending": manual.start > now,
             "then": _period_dict(under) if under and under.end > manual.end else None,
         }
-    off = store.games_off(now)
+    off, youtube = store.games_off(now), store.youtube(now)
     takes_requests = routine_requests_dir().is_dir()
     if not takes_requests and not why_not:
         why_not = (
@@ -401,7 +415,8 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
     return {
         "routine": routine,
         "block": {
-            "up": bool(doc.get("URLBlocklist")) and not _only_games(doc, block, off, now),
+            "up": bool(doc.get("URLBlocklist"))
+            and not _only_by_hand(doc, block, off, youtube, now),
             "subject": block.get("subject") or None,
             "until": block.get("until") or None,
         },
@@ -415,6 +430,11 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
             "off": off is not None,
             "from": off.start.isoformat(timespec="seconds") if off else None,
             "failing": _games_go_on(off, now),
+        },
+        "youtube": {
+            "by_hand": youtube,
+            "blocked": "youtube.com" in set(doc.get("URLBlocklist") or ())
+            and "youtube.com" not in set(doc.get("URLAllowlist") or ()),
         },
         "control": {
             "enabled": takes_requests and not why_not,
@@ -434,13 +454,17 @@ def _games_go_on(off: GamesOff | None, now: datetime) -> bool:
     return off.held is None or abs(now - off.held) > timedelta(minutes=3)
 
 
-def _only_games(doc: dict, block: dict, off: GamesOff | None, now: datetime) -> bool:
-    """Is it "no games today" that blocks sites, and no lesson?"""
-    if block or off is None or now < off.start:
-        return block.get("reason") == "games"
+def _only_by_hand(
+    doc: dict, block: dict, off: GamesOff | None, youtube: str | None, now: datetime
+) -> bool:
+    """Is it "no games" or "no YouTube today" that blocks sites, and no lesson?"""
+    if block:
+        return bool(block.get("reason"))
     # A build without the extension: nothing in the file says why.
-    games = load_domain_table(config_file("domains_starter.yaml")).get("games", [])
-    return set(doc.get("URLBlocklist") or ()) <= set(games)
+    known: set[str] = set(YOUTUBE_DOMAINS) if youtube == "block" else set()
+    if off is not None and now >= off.start:
+        known.update(load_domain_table(config_file("domains_starter.yaml")).get("games", []))
+    return set(doc.get("URLBlocklist") or ()) <= known
 
 
 def _period_dict(p: Period) -> dict[str, Any]:
@@ -478,6 +502,7 @@ def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) ->
         "extra": got["extra"],
         "games_off_from": off_from[11:16] if (off_from := got["games"]["from"]) else None,
         "games_failing": got["games"]["failing"],
+        "youtube": got["youtube"],
         "games_limited": bool(limits and limits.get("games_limited")),
         "games_choices": [
             m for m in (15, 30, 60) if got["extra"]["games_minutes_given"] + m <= EXTRA_GAMES_MAX

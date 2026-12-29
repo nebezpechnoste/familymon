@@ -80,6 +80,7 @@ Safety: run production commands with `sudo`. A non-root run silently reports on 
 | [`enforce grants`](#enforce-grants) | READ-ONLY | yes in practice | itself |
 | [`enforce games`](#enforce-games) | READ-ONLY, or WRITES-STATE with `--forget` | yes in practice | itself |
 | [`enforce games-off`, `enforce games-on`](#enforce-games-off-and-games-on) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none |
+| [`enforce youtube`](#enforce-youtube) | WRITES-STATE | effectively yes | none |
 | [`enforce revoke`](#enforce-revoke) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none |
 | [`enforce web-block`](#enforce-web-block) | TOUCHES-PROCESSES, WRITES-STATE | yes for a real run | `--dry-run` |
 | [`routine show`](#routine-show) | READ-ONLY | yes in practice | itself |
@@ -104,7 +105,7 @@ familymonctl [-v]
          | dashboard-cert
   mcp
   schedule  {import, refresh, show, notify-tick}
-  enforce   {show, plan, apply, chargeback, grant, grants, games, games-off, games-on, revoke, web-block}
+  enforce   {show, plan, apply, chargeback, grant, grants, games, games-off, games-on, revoke, web-block, youtube}
   routine   {show, start, stop, apply-requests (hidden)}
   policy    {get, validate, set}
   config    {list, get, set}
@@ -703,6 +704,16 @@ familymonctl enforce games-on
 - `games-on` adds the seconds that were put aside to timekpr's counter and lifts the site block at once.
 - While games are off, `enforce grant --playtime` is refused.
 - They write the events `games_off` and `games_on`.
+
+### enforce youtube
+
+YouTube in Chrome for the rest of today: what it does and what it leaves alone is in [YouTube today](../operate/today.md#youtube-today).
+
+```
+familymonctl enforce youtube {block|allow|usual}
+```
+
+It stores the choice in `routines.json`, tells the kid, writes the event `youtube` and starts the tick of [`enforce web-block`](#enforce-web-block) at once. `usual` ends it. Refused when `web_block` is off, or when it is so already.
 
 ### enforce web-block
 

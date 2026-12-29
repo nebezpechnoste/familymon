@@ -58,6 +58,10 @@ After a press the page says "Given for today." and reloads once. If it was refus
 
 The button is there only with a [game budget](../operate/configure-from-intent.md#game-time-budgets).
 
+## YouTube today
+
+**Block YouTube** closes YouTube in Chrome for the rest of the day, also outside school time. **Allow YouTube** opens it, also in school time, for example when a teacher shows a video. Both work within a few seconds, tell the kid and end at midnight, or when you press **YouTube as usual**. What they cover and what not: [YouTube today](../operate/today.md#youtube-today).
+
 ## Read the day
 
 "today" and the dates beside it move between days. The routine box is only on today's page. Reload the page to see what is new. From top to bottom:
@@ -94,6 +98,7 @@ The box on today's page shows it, with the other figures of the day:
 |---|---|
 | "Games: … left of …" | Game time left, and today's budget. "plus …m extra given" counts what the buttons added. Only with a game budget. |
 | "No games today, from …" | You switched games off. The game time left is not shown meanwhile. |
+| "No YouTube today", "YouTube is allowed today" | You switched it by hand. |
 | "Total time: … left." | Only if you set a limit on the total time per day. |
 | "Open until …" | When the laptop closes today. "(extra time)" means later than the rules say. `24:00` is midnight. |
 | "The laptop is closed now." | Outside the allowed hours. |

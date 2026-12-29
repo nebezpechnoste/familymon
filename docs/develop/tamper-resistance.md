@@ -150,7 +150,7 @@ Root (`policy/routines.py`) treats the directory as hostile input:
 - It accepts only the fields `action`, `routine`, `until` and `games`. The action is one of these:
   - `start` or `stop`, with one of `school`, `free`, `bedtime`, `break`, and a time;
   - `extra`, with exactly one of `games` (a whole number of minutes) or `until` (a closing time for today);
-  - `games-off` or `games-on`, with nothing else.
+  - `games-off`, `games-on`, `youtube-block`, `youtube-allow` or `youtube-usual`, with nothing else.
 - It removes every file it looked at, valid or not, renaming it out of the way first.
 - A request the dashboard has already taken back after waiting too long is not applied: whoever removes the file decides.
 
@@ -161,7 +161,7 @@ For `extra`, root also holds the limits itself (`familymon/ops.py`):
 
 `games-on` gives back only what `games-off` took on the same day.
 
-A compromised dashboard can therefore switch routines, which includes `free`, switch games off and on again, and give extra time within these limits. It can do nothing else to policy or hours.
+A compromised dashboard can therefore switch routines, which includes `free`, switch games off and on again, block or allow YouTube, and give extra time within these limits. It can do nothing else to policy or hours.
 
 ### What the password opens
 

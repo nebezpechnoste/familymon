@@ -24,7 +24,7 @@ hidden here too.
 import functools
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 import anyio
 from mcp.server.mcpserver import MCPServer
@@ -324,6 +324,15 @@ def build_server(*, transport: Any = None) -> MCPServer:
         again today, with the game time that was left. Only on the parent's
         word. Verify with routine_show (`games_off_from`)."""
         return await _call(ops.games_on if on else ops.games_off, source="mcp", **enforce_kw)
+
+    @server.tool(annotations=ENFORCE)
+    async def youtube_switch(to: Literal["block", "allow", "usual"]) -> dict[str, Any]:
+        """YouTube in Chrome for the rest of today, in lessons and outside
+        them: `block` closes it at once, `allow` opens it even while a lesson
+        blocks it (a teacher shows a video), `usual` goes back to the rules.
+        Ends at midnight. Other browsers are not touched. Only on the parent's
+        word. Verify with routine_show (`youtube`)."""
+        return await _call(ops.youtube_switch, to, source="mcp")
 
     @server.tool(annotations=ENFORCE)
     async def routine_start(

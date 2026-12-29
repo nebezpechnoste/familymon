@@ -321,3 +321,15 @@ What is remembered is the time used, not the time left: a changed limit does not
 **Rejected:** serving the APK from the children's laptops, which works only at home and needs a new route there. Installing without a press: the app would vanish while it is used. Signing in CI: the key would leave the maintainer's computer. Play or F-Droid: an account and a review for an app with two users.
 
 **Consequences:** `Update.kt`, the permissions `REQUEST_INSTALL_PACKAGES` and `UPDATE_PACKAGES_WITHOUT_USER_ACTION`. Whoever holds the signing key can replace the app on the phones, so the key matters more than before. The latest release of this repository must always be one of the app.
+
+## 2026-12-29 · YouTube blocked or allowed for today
+
+**Decided:** buttons on the dashboard and in the app (also `enforce youtube` and MCP `youtube_switch`) block YouTube for the rest of the day or allow it, whatever the lessons, the routines and the rules say. "YouTube as usual" ends it, as does midnight.
+
+**Why:** the parent asked for it. Teachers now and then show a YouTube video in a lesson or link one in the homework, but most of the time it distracts. So neither "always blocked in school time" nor "always open" is right, and the exception has to be one press away. It passes the test for a button: it ends by itself.
+
+**Against the rules' lists:** a block by hand wins over `allow_domains`, and "allow" opens YouTube although `extra_domains` or a category lists it, a single subdomain included. Both cover the same sites, YouTube Music too.
+
+**Rejected:** closing other browsers outside school time. The parent expects to use the button mostly in school time, when they are closed anyway. A general switch for any site: the parent named one site, and each such button would need its own list. A question before the press: nothing is lost by it, and one more press undoes it.
+
+**Consequences:** `POST /youtube`, the request actions `youtube-block`, `youtube-allow` and `youtube-usual`, `youtube` in `routines.json` and in `/api/state`. The extension's `reason` can be `games`, `youtube` or `games youtube`.

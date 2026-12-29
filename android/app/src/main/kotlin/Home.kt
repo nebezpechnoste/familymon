@@ -429,6 +429,11 @@ private fun Now(state: State) = Column(verticalArrangement = Arrangement.spacedB
         )
         if (state.games.failing) Text(stringResource(R.string.no_games_failing))
     }
+    when (state.youtube?.byHand) {
+        BLOCK -> R.string.youtube_blocked
+        ALLOW -> R.string.youtube_allowed
+        else -> null
+    }?.let { Text(stringResource(it), fontWeight = FontWeight.SemiBold) }
     state.schoolBreak?.let { Text(stringResource(R.string.school_break, it)) }
     Recording(state)
 }
@@ -616,6 +621,7 @@ private fun Buttons(
                 Text(stringResource(R.string.no_games))
             }
         }
+        state.youtube?.let { YouTubeButtons(it.byHand, can, onPress) }
         if (budget && state.games?.off != true) {
             Quiet(stringResource(R.string.extra_games))
             FlowRow(
@@ -653,6 +659,29 @@ private fun Buttons(
     }
 }
 
+/** Undone with one more press, so nothing is asked first. */
+@Composable
+private fun YouTubeButtons(byHand: String?, can: Boolean, onPress: (Press) -> Unit) = FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+) {
+    if (byHand != BLOCK) {
+        OutlinedButton({ onPress(Press.YouTubeToday(BLOCK)) }, enabled = can) {
+            Text(stringResource(R.string.youtube_block))
+        }
+    }
+    if (byHand != ALLOW) {
+        OutlinedButton({ onPress(Press.YouTubeToday(ALLOW)) }, enabled = can) {
+            Text(stringResource(R.string.youtube_allow))
+        }
+    }
+    if (byHand != null) {
+        OutlinedButton({ onPress(Press.YouTubeToday(USUAL)) }, enabled = can) {
+            Text(stringResource(R.string.youtube_usual))
+        }
+    }
+}
+
 @Composable
 private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
     val text = when (notice) {
@@ -660,6 +689,13 @@ private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
             is Press.Games -> stringResource(R.string.done_games, p.minutes)
             is Press.GamesToday ->
                 stringResource(if (p.on) R.string.done_games_on else R.string.done_games_off)
+            is Press.YouTubeToday -> stringResource(
+                when (p.to) {
+                    BLOCK -> R.string.done_youtube_block
+                    ALLOW -> R.string.done_youtube_allow
+                    else -> R.string.done_youtube_usual
+                }
+            )
             is Press.OpenUntil -> stringResource(
                 R.string.done_open,
                 if (p.until.hhmm() == "00:00") stringResource(R.string.midnight) else p.until.hhmm(),

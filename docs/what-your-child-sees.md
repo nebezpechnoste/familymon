@@ -15,6 +15,7 @@ These messages pop up on the child's screen, under the name "familymon":
 | You switch bedtime or a break on by hand | "The laptop locks at 20:03 … Save your work now." This is two to three minutes ahead. When you end it early, a message says so too. |
 | You give more game time with a button | "30 more minutes of games today." |
 | You switch games off for the day | "Your parent switched games off for the rest of the day. They close at 16:07. Save your game now." When you allow them again, a message says so too. |
+| You block or allow YouTube for the day | "Your parent blocked YouTube for the rest of the day.", or "allowed". When you go back to the usual rules, a message says so too. |
 | You keep the laptop open longer with a button | "The laptop is open until 22:00 today." |
 | Private evening time begins, if you set one | Until when no pictures are taken, and that game time still counts. |
 

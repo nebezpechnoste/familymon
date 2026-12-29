@@ -169,6 +169,32 @@ class ScreenTest {
     }
 
     @Test
+    fun `YouTube can be blocked, allowed and left to the rules`() {
+        var state by mutableStateOf(STATE)
+        val presses = mutableListOf<Press>()
+        screen.setContent {
+            FamilymonTheme { Home(listOf(card(state = state)), Network.ALLOWED, onPress = { _, p -> presses += p }) }
+        }
+        screen.onNodeWithText("Block YouTube").assertDoesNotExist() // an older laptop
+        state = STATE.copy(youtube = YouTube())
+        screen.waitForIdle()
+        screen.onNodeWithText("YouTube as usual").assertDoesNotExist()
+        screen.onNodeWithText("Block YouTube").performScrollTo().performClick()
+        state = STATE.copy(youtube = YouTube(byHand = "block", blocked = true))
+        screen.waitForIdle()
+        screen.onNodeWithText("No YouTube today, blocked by hand").assertExists()
+        screen.onNodeWithText("Block YouTube").assertDoesNotExist()
+        screen.onNodeWithText("Allow YouTube").performScrollTo().performClick()
+        state = STATE.copy(youtube = YouTube(byHand = "allow"))
+        screen.waitForIdle()
+        screen.onNodeWithText("YouTube allowed today, also in school time").assertExists()
+        screen.onNodeWithText("Allow YouTube").assertDoesNotExist()
+        screen.onNodeWithText("YouTube as usual").performScrollTo().performClick()
+        assertEquals(listOf("block", "allow", "usual").map { mapOf("youtube" to it) }, presses.map { it.fields })
+        assertEquals(setOf("youtube"), presses.map { it.path }.toSet())
+    }
+
+    @Test
     fun `an update is offered, and a failed one says so`() {
         var update by mutableStateOf(UpdateState("1", enabled = true))
         var pressed = ""

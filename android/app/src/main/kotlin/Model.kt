@@ -50,6 +50,8 @@ data class State(
     val extra: Extra = Extra(),
     /** Null when the laptop's familymon cannot switch games off yet. */
     val games: Games? = null,
+    /** Null when the laptop's familymon cannot switch YouTube yet. */
+    val youtube: YouTube? = null,
     val control: Control = Control(),
     val lastRequest: LastRequest? = null,
     val heartbeat: Heartbeat? = null,
@@ -96,6 +98,10 @@ data class Extra(
  */
 @Serializable
 data class Games(val off: Boolean = false, val from: String? = null, val failing: Boolean = false)
+
+/** `byHand`: [BLOCK] or [ALLOW] for the rest of the day, null when the rules decide. */
+@Serializable
+data class YouTube(val byHand: String? = null, val blocked: Boolean = false)
 
 @Serializable
 data class Control(
@@ -183,6 +189,12 @@ sealed interface Press {
         override val fields = mapOf("games" to if (on) "on" else "off")
     }
 
+    /** [BLOCK], [ALLOW] or [USUAL], for the rest of the day. */
+    data class YouTubeToday(val to: String) : Press {
+        override val path = "youtube"
+        override val fields = mapOf("youtube" to to)
+    }
+
     data class OpenUntil(val until: LocalTime) : Press {
         override val path = "extra"
         override val fields = mapOf("until" to until.hhmm())
@@ -195,6 +207,9 @@ const val BREAK = "break"
 const val BEDTIME = "bedtime"
 const val SCHEDULE = "schedule"
 const val END_BREAK = "end-break"
+const val BLOCK = "block"
+const val ALLOW = "allow"
+const val USUAL = "usual"
 
 // --- text and addresses ------------------------------------------------------
 

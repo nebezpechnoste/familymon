@@ -165,6 +165,10 @@ A grant adds time for today and expires by itself ([`enforce grant`](reference/c
 
 The parent can also [switch games off for the day](operate/today.md#no-games-today). The day's budget in timekpr stays as it is. Root notes how much game time was really used (`games_off` in `routines.json`), sets timekpr's counter to the limit, every minute again if some time appears, and sets it back to the time used when the parent allows games again. Charges for browser games meanwhile are only added to that note, because timekpr forgets what is above the limit. If the policy stops limiting games, it ends. Each change is written down before timekpr is asked for it and settled at the next look, so a slow answer or a shutdown neither loses time nor doubles it. The web-block tick meanwhile blocks the domain table's `games` sites, without a lesson, and private windows (unless `block_private` is `off`). Of the process sweep only a Chrome started with `--disable-extensions` is left. At midnight timekpr starts the counter afresh and the entry no longer counts.
 
+### 5.4 YouTube today
+
+The parent can [block or allow YouTube for the day](operate/today.md#youtube-today). `youtube` in `routines.json` holds the day and the choice. The web-block tick adds the YouTube sites to the blocked ones, with or without a lesson, or takes them out of a lesson's block. A block by hand wins over `allow_domains`. The process sweep outside a lesson is the one of "no games today".
+
 ## 6. What is enforced by whom
 
 | Concern | Enforced by | Mechanism | Runs as | Cadence |

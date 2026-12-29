@@ -159,6 +159,8 @@ The laptop refused, and the text gives the reason. "Not switched" is about a rou
 | "the buttons give 120 minutes of games a day at most, and …" | The daily maximum of the buttons. For more, ask your agent or [use a command](../operate/today.md#more-game-time-today). |
 | "games are off for today; allow them again first" | More game time while **No games today** is on. Press **Allow games again** first. |
 | "games are off for today already", "games are not switched off" | You pressed twice, or on a page that was open for a while. |
+| "YouTube is blocked today already", "YouTube is allowed today already", "YouTube is as usual today already" | You pressed twice, or on a page that was open for a while. |
+| "web_block is off in policy.yaml, so familymon does not touch YouTube" | Web blocking is not switched on: [Block chat, social media and games during lessons](../operate/configure-from-intent.md#block-chat-social-media-and-games-during-lessons). |
 | "the limit on games is not in force yet: the policy must be applied first" | Your rules have a game budget, but timekpr does not know it yet. Ask your agent to apply the rules. |
 | "games have no limit in the policy, so they cannot be switched off" | [Game budgets](../operate/configure-from-intent.md#game-time-budgets) are off. |
 | "timekpr does not answer, nothing switched: …", "the game time did not come back, games stay off (…)" | The time control on the laptop did not answer. Try again, then ask your agent. |

@@ -44,7 +44,8 @@ export function normaliseConfig(raw) {
     until: typeof raw?.until === "string" ? raw.until : "",
     // Set while the block is up ahead of the lesson (policy lead_minutes).
     starts: typeof raw?.starts === "string" ? raw.starts : "",
-    // "games": no lesson, the parent switched games off for today.
+    // No lesson, only what the parent switched off for today: "games",
+    // "youtube" or "games youtube".
     reason: typeof raw?.reason === "string" ? raw.reason : "",
   };
 }

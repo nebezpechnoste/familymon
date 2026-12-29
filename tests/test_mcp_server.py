@@ -38,6 +38,7 @@ SENSITIVE = {"policy_set", "config_set"}
 ENFORCING = {
     "enforce_apply",
     "games_switch",
+    "youtube_switch",
     "grant",
     "grant_revoke",
     "routine_start",

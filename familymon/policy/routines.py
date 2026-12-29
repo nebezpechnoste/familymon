@@ -259,6 +259,13 @@ class RoutineStore:
             return None
         return off if off.start.date() == now.date() else None
 
+    def youtube(self, now: datetime) -> str | None:
+        """YouTube switched by hand for the day of `now`: "block", "allow" or None."""
+        got = self._raw().get("youtube")
+        if not isinstance(got, dict) or got.get("day") != now.date().isoformat():
+            return None
+        return got.get("to") if got.get("to") in ("block", "allow") else None
+
     def save(
         self,
         periods: Sequence[Period],
@@ -267,9 +274,10 @@ class RoutineStore:
         break_pending: bool | None = None,
         extra_games: tuple[date, int] | None = None,
         games_off: GamesOff | Literal[False] | None = None,
+        youtube: tuple[date, str] | Literal[False] | None = None,
     ) -> None:
         """Write the periods; what is not given stays as it is in the file.
-        `games_off=False` ends it."""
+        `games_off=False` and `youtube=False` end it."""
         from familymon.storage.perms import secure
 
         payload: dict[str, Any] = {"periods": [p.to_dict() for p in periods]}
@@ -286,6 +294,10 @@ class RoutineStore:
             payload["games_off"] = games_off.to_dict()
         elif games_off is None and isinstance(off := self._raw().get("games_off"), dict):
             payload["games_off"] = off
+        if youtube:
+            payload["youtube"] = {"day": youtube[0].isoformat(), "to": youtube[1]}
+        elif youtube is None and isinstance(kept_yt := self._raw().get("youtube"), dict):
+            payload["youtube"] = kept_yt
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Temp file + rename: timers and the dashboard read this concurrently.
         tmp = self.path.with_name(f".{self.path.name}.tmp")
@@ -359,10 +371,20 @@ def load_effective_schedule(schedule_path: Path, store: RoutineStore) -> Effecti
 # ---------------------------------------------------------------------------
 
 
+# Actions that say everything by themselves.
+SWITCHES = (
+    "games-off",
+    "games-on",
+    "youtube-block",
+    "youtube-allow",
+    "youtube-usual",
+)
+
+
 @dataclass(frozen=True)
 class Request:
     id: str
-    action: str  # "start", "stop", "extra", "games-off" or "games-on"
+    action: str  # "start", "stop", "extra" or one of SWITCHES
     routine: str | None = None
     until: str | None = None  # "HH:MM"
     games: int | None = None  # minutes, with "extra"
@@ -398,7 +420,7 @@ def _read_request(path: Path, now: float) -> Request:
     if not isinstance(raw, dict) or set(raw) - {"action", "routine", "until", "games"}:
         raise ValueError("not a routine request")
     action, routine, until = raw.get("action"), raw.get("routine"), raw.get("until")
-    if action not in ("start", "stop", "extra", "games-off", "games-on"):
+    if action not in ("start", "stop", "extra", *SWITCHES):
         raise ValueError("unknown action")
     if action == "start" and routine not in ROUTINES:
         raise ValueError("unknown routine")
@@ -411,7 +433,7 @@ def _read_request(path: Path, now: float) -> Request:
         if (games is None) == (not until):
             raise ValueError("give either minutes of games or a closing time")
         return Request(path.stem, action, None, until or None, games)
-    if action in ("games-off", "games-on"):
+    if action in SWITCHES:
         return Request(path.stem, action)
     if action == "stop":
         # Only the break's own button says what it means to stop.

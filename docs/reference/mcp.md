@@ -71,7 +71,7 @@ Recommended: let the client run the read-only tools without asking, and keep a p
 | `status`, `health`, `events`, `timeline`, `personal_time`, `schedule_show`, `policy_get`, `policy_validate`, `config_get`, `enforce_show`, `enforce_plan`, `grants_list`, `routine_show`, `games_list` | allow | Change no policy or enforcement state. They are not free of side effects: `health` opens the DB the way capture does (it can create, migrate or recover it, see [files-and-units.md](files-and-units.md)), and `enforce_plan` records newly seen Steam games in `known_games.json` and prunes expired grants from `grants.json`. |
 | `schedule_import`, `schedule_refresh`, `games_forget` | allow, optionally | Replace `schedule.yaml` or the remembered-games list; non-destructive, and the previous one is kept as `.prev`. |
 | `policy_set`, `config_set` | prompt | Replace a file; the previous one is kept as `.prev`. Nothing reaches timekpr, but `policy.yaml` can delete screenshots (`retention`) or re-target monitoring (`user`), and `messaging_apps.yaml` is the privacy contract. Marked destructive. |
-| `enforce_apply`, `grant`, `grant_revoke`, `games_switch`, `routine_start`, `routine_stop` | prompt, always | Change what is enforced right now. |
+| `enforce_apply`, `grant`, `grant_revoke`, `games_switch`, `youtube_switch`, `routine_start`, `routine_stop` | prompt, always | Change what is enforced right now. |
 
 In Claude Code the tools are named `mcp__familymon__<tool>`, so the allow list in `~/.claude/settings.json` looks like `"permissions": {"allow": ["mcp__familymon__status", "mcp__familymon__health", ...]}` with the fourteen read-only names.
 
@@ -102,7 +102,7 @@ Class and annotations (the hints the server declares; every tool has `open_world
 | `enforce_show` | read-only | `user?` (default: the policy user) | `user`, `active_sessions`, `lockout`, `allowed_weekdays`, `allowed_hours`, `daily_limits`, `playtime` (`enabled`, `daily_limits`, `activities`), read live over D-Bus | `enforce show --json [USER]` |
 | `enforce_plan` | read-only | none | `user`, `changes` (`setting`, `live`, `desired`), `count`, `up_to_date`, `safe_now`, `reasons` | `enforce plan --json` |
 | `grants_list` | read-only | none | `grants` (`user`, `day`, `start`, `end`, `note`), `count` | `enforce grants --json` |
-| `routine_show` | read-only | none | `now`, `manual` (`routine`, `label`, `start`, `end`, `until`, `source`, `note`, or null), `continues` (what goes on after a break, or null), `school_block`, `web_block`, `today` (periods), `games_off_from` (or null) | `routine show --json` |
+| `routine_show` | read-only | none | `now`, `manual` (`routine`, `label`, `start`, `end`, `until`, `source`, `note`, or null), `continues` (what goes on after a break, or null), `school_block`, `web_block`, `today` (periods), `games_off_from` (or null), `youtube` (`block`, `allow` or `usual`) | `routine show --json` |
 | `games_list` | read-only | none | `games` (`dir`, `installed`), `count` | `enforce games --json` |
 | `policy_set` | write, sensitive | `text` (the whole document) | `path`, `changed_keys`, `previous_saved_to`, `summary`, `takes_effect` (per changed top-level key) | `policy set -` |
 | `config_set` | write, sensitive | `name`, `text` | `name`, `path`, `previous_saved_to`, `takes_effect` | `config set NAME -` |
@@ -113,6 +113,7 @@ Class and annotations (the hints the server declares; every tool has `open_world
 | `grant` | enforcing | `user`, `until?` (`HH:MM`), `from_time?` (`HH:MM`, default now), `playtime?` (`30m`, `1h`), `total_time?` (`1h`, on top of `daily_limits`), `note?`; give at least one of `until`, `playtime`, `total_time` | `user`, `hours` (`day`, `start`, `end`, `timekpr_changes`) when `until` was given, `playtime_seconds` when `playtime` was given, `total_time_seconds` when `total_time` was given. `hours` also carries `deferred`, the settings of a pending policy change that were not applied (see below) | `enforce grant [--until] [--from] [--playtime] [--total-time] [--note] USER` |
 | `grant_revoke` | enforcing | `user` | `user`, `revoked` (count), `applied`, `deferred`; `reasons` when deferred | `enforce revoke USER` |
 | `games_switch` | enforcing | `on` (false: no games for the rest of today; true: allow them again) | `user`, `off`; `start` when switched off, `seconds_back` when allowed again | `enforce games-off`, `enforce games-on` |
+| `youtube_switch` | enforcing | `to` (`block`, `allow` or `usual`), for the rest of today, in Chrome | `user`, `youtube` | `enforce youtube` |
 | `routine_start` | enforcing | `routine` (`school`, `free`, `bedtime`, `break`), `until?` (`HH:MM`, default end of the day, a break 30 minutes), `note?` | `user`, the period keys (`routine`, `label`, `start`, `end`, `until`, `source`, `note`), `replaced` (period or null), `continues` (what goes on after a break, or null), `hours` (`timekpr_changes`, `deferred`) | `routine start` |
 | `routine_stop` | enforcing | none | `user`, `stopped` (period or null), `continues`, `hours` | `routine stop` |
 
