@@ -60,7 +60,7 @@ The button is there only with a [game budget](../operate/configure-from-intent.m
 
 ## YouTube today
 
-One red button does the opposite of what holds now. **Block YouTube** closes YouTube in Chrome for the rest of the day, also outside school time. While it is blocked, by you or by school time, the button is **Allow YouTube**: it opens it, also in school time, for example when a teacher shows a video, which then does not count as a distraction. Both work within a few seconds, tell the kid and end at midnight. What they cover and what not: [YouTube today](../operate/today.md#youtube-today).
+One red button does the opposite of what holds now. **Block YouTube** closes YouTube in Chrome for the rest of the day, also outside school time. While it is blocked, by you or by school time, the button is **Allow YouTube**: it opens it, also in school time, for example when a teacher shows a video, which then does not count as a distraction. Both work within a few seconds, tell the kid and end at midnight. A second press takes the first one back where the usual rules allow it: if you allow YouTube in a lesson that blocks it and then block it again, the lesson's own block holds, and YouTube opens after the lesson. To keep it closed then, press **Block YouTube** after the lesson. What they cover and what not: [YouTube today](../operate/today.md#youtube-today).
 
 ## Read the day
 

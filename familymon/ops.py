@@ -1428,8 +1428,9 @@ def youtube_switch(
     "block" it, "allow" it, or go back to "usual". In Chrome only.
 
     `toggle` is the one button: when the rules alone already give `to` now, it
-    only takes the other press back. Otherwise a press by mistake and one to
-    undo it would leave YouTube open in every lesson of the day."""
+    only takes the other press back, and without one it is refused: it came
+    from a page older than the last press. Otherwise a press by mistake and one
+    or two to undo it would leave YouTube open in every lesson of the day."""
     from familymon.policy.webblock import blocks_youtube, parse_web_block
 
     if to not in ("block", "allow", "usual"):
@@ -1445,9 +1446,12 @@ def youtube_switch(
     with _routines_locked():
         now = fixed or datetime.now()  # after waiting
         held = store.youtube(now)
-        if toggle and held and to not in (held, "usual"):
+        if toggle and to not in (held, "usual"):
             plan = _web_block_plan(now, store)
             if plan and blocks_youtube(plan.document or {}) == (to == "block"):
+                if held is None:
+                    state = "blocked" if to == "block" else "open"
+                    raise OpsError(f"YouTube is {state} already, by the usual rules")
                 to = "usual"
         if (held or "usual") == to:
             already = {"block": "blocked", "allow": "allowed"}.get(to, "as usual")

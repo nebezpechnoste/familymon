@@ -145,10 +145,14 @@ RULES = "user: kid\nweb_block: {enabled: true, extra_domains: [www.youtube.com]}
 )
 def test_the_second_press_only_takes_back_the_first(state, first, second, lesson, left):  # noqa: F811
     (state / "policy.yaml").write_text(RULES)
+    # The first press may come from before the lesson, or from inside it.
+    ops.youtube_switch(first, now=_mon(15, 30))
     _store(state).save([SCHOOL] if lesson else [])
-    ops.youtube_switch(first, now=_mon(15, 30), toggle=True)
     assert _store(state).youtube(_mon(16)) == first
     ops.youtube_switch(second, now=_mon(16), toggle=True)
+    assert _store(state).youtube(_mon(16)) == left
+    with pytest.raises(ops.OpsError, match="already"):  # pressed twice
+        ops.youtube_switch(second, now=_mon(16), toggle=True)
     assert _store(state).youtube(_mon(16)) == left
     ops.youtube_switch("block" if left == "allow" else "allow", now=_mon(17))  # the command
     assert _store(state).youtube(_mon(17)) is not None
@@ -260,8 +264,9 @@ def test_through_the_api(web, state):  # noqa: F811
     assert again["outcome"] == "refused" and "already" in again["error"]
     assert _press(web, "allow").json()["outcome"] == "ok"
     assert shown()["by_hand"] is None  # the rules leave it open by themselves
-    assert _press(web, "allow").json()["outcome"] == "ok"
-    assert shown()["by_hand"] == "allow"
+    again = _press(web, "allow").json()  # the page had not caught up yet
+    assert again["outcome"] == "refused" and "open already" in again["error"]
+    assert _press(web, "block").json()["outcome"] == "ok"
     assert _press(web, "usual").json()["outcome"] == "ok"
     assert shown()["by_hand"] is None
     assert _press(web, "off").status_code == 400
@@ -280,7 +285,7 @@ def test_through_the_page(web, state):  # noqa: F811
     web.post("/youtube", data={"youtube": "allow"}, auth=AUTH, headers=ORIGIN)
     page = web.get("/", auth=AUTH).text
     assert "YouTube today" not in page and ">Block YouTube</button>" in page
-    web.post("/youtube", data={"youtube": "allow"}, auth=AUTH, headers=ORIGIN)
+    ops.youtube_switch("allow")
     page = web.get("/", auth=AUTH).text
     assert "<strong>YouTube is allowed today</strong>" in page
     assert ">Block YouTube</button>" in page
