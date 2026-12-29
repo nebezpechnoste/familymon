@@ -162,7 +162,7 @@ All run as root except the dashboard. "Preview first" is the command that shows 
 | `familymon-chargeback.timer` | `OnActiveSec=3min`, `OnUnitActiveSec=5min`, `Persistent=true` | triggers `familymon-chargeback.service` | `familymonctl enforce chargeback --dry-run` |
 | `familymon-chargeback.service` | oneshot, `After=timekpr.service`, `ConditionPathExists` policy | `familymonctl enforce chargeback` | |
 | `familymon-webblock.timer` | `OnCalendar=*-*-* *:*:00` (every minute), `AccuracySec=5s`, `Persistent=false` | triggers `familymon-webblock.service` | `familymonctl enforce web-block --dry-run` (scans processes, kills nothing) |
-| `familymon-webblock.service` | oneshot, `TimeoutStartSec=120`, `ConditionPathExists` policy | `familymonctl enforce web-block`; also looks after a manual break and writes `limits.json` | |
+| `familymon-webblock.service` | oneshot, `TimeoutStartSec=120`, `StartLimitIntervalSec=0`, `ConditionPathExists` policy | `familymonctl enforce web-block`; also looks after a manual break and writes `limits.json` | |
 | `familymon-routine.path` | `PathExistsGlob=/var/lib/familymon/requests/*.json`, `WantedBy=multi-user.target` | triggers `familymon-routine.service` | |
 | `familymon-routine.service` | oneshot, `TimeoutStartSec=120`, `StartLimitIntervalSec=0` | `familymonctl routine apply-requests` | |
 | `familymon-awake.service` | transient (`systemd-run`), only while a manual break is on; no file on disk | `systemd-inhibit --what=sleep:handle-lid-switch --mode=block ... sleep <seconds>` | |

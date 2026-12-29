@@ -172,6 +172,27 @@ def test_the_answer_waits_for_a_tick_that_knows_of_the_press(monkeypatch, busy):
     assert calls == [["start", "--no-block"]]
 
 
+def test_a_tick_that_hangs_or_is_refused_does_not_hold_the_answer(monkeypatch, caplog):
+    import subprocess
+
+    given = []
+
+    def hangs(argv, *, timeout, **_):  # never the real systemctl
+        given.append(timeout)
+        if argv[1] == "start":
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return subprocess.CompletedProcess(argv, 0, stdout="activating")
+
+    monkeypatch.setattr(ops, "_production", lambda: True)
+    monkeypatch.setattr(ops.subprocess, "run", hangs)
+    ops._kick_web_block(wait=True)
+    assert len(given) == 2 and max(given) <= 3 and "the timer will do it" in caplog.text
+    refused = subprocess.CompletedProcess([], 1, stdout="", stderr="start-limit-hit")
+    monkeypatch.setattr(ops.subprocess, "run", lambda *_, **__: refused)
+    ops._kick_web_block(wait=True)
+    assert "start-limit-hit" in caplog.text
+
+
 def test_yesterdays_switch_does_not_stand_in_the_way(state):  # noqa: F811
     ops.youtube_switch("block", now=_mon(15))
     ops.youtube_switch("block", now=_mon(15) + timedelta(days=1))

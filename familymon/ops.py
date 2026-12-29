@@ -1690,18 +1690,24 @@ def _tell_child(user: str, summary: str, body: str) -> None:
 def _kick_web_block(*, wait: bool = False) -> None:
     """Run the web-block tick now instead of at the next minute. `wait` until
     Chrome's policy follows what was just stored, because the buttons' next
-    labels come from it: normally a fraction of a second."""
+    labels come from it: normally a fraction of a second. Not long, though: a
+    tick can hang on the child's session, and the dashboard waits for us."""
+    import time as clock
+
     if not _production():
         return
+    deadline = clock.monotonic() + (3 if wait else 10)
 
     def systemctl(*argv: str) -> str:
         done = subprocess.run(
             ["systemctl", *argv, "familymon-webblock.service"],
             check=False,
-            timeout=5 if wait else 10,
+            timeout=max(deadline - clock.monotonic(), 0.1),
             capture_output=True,
             text=True,
         )
+        if argv[0] == "start" and done.returncode:
+            log.warning("web-block tick failed or was refused: %s", (done.stderr or "").strip())
         return (done.stdout or "").strip()
 
     try:

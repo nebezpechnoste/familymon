@@ -5,6 +5,9 @@
 [Unit]
 Description=familymon lesson-time web block (Chrome managed policy)
 ConditionPathExists=/var/lib/familymon/policy.yaml
+# Each press of a button starts a tick; the default limit (5 in 10 s) would
+# refuse the next one, the timer's included.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
