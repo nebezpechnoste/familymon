@@ -1440,7 +1440,7 @@ def youtube_switch(
             raise OpsError(f"YouTube is {already} today already")
         store.save(store.periods(), youtube=(now, to))
     _audit("youtube", {"user": user, "to": to, "source": source})
-    _kick_web_block(wait=True)  # else the page offers the same press again for a moment
+    _kick_web_block(wait=True)
     (tell or _tell_child)(
         user,
         *{
@@ -1689,21 +1689,28 @@ def _tell_child(user: str, summary: str, body: str) -> None:
 
 def _kick_web_block(*, wait: bool = False) -> None:
     """Run the web-block tick now instead of at the next minute. `wait` until
-    it is through: it normally takes a fraction of a second."""
+    Chrome's policy follows what was just stored, because the buttons' next
+    labels come from it: normally a fraction of a second."""
     if not _production():
         return
-    try:
-        subprocess.run(
-            [
-                "systemctl",
-                "start",
-                *(() if wait else ("--no-block",)),
-                "familymon-webblock.service",
-            ],
+
+    def systemctl(*argv: str) -> str:
+        done = subprocess.run(
+            ["systemctl", *argv, "familymon-webblock.service"],
             check=False,
             timeout=5 if wait else 10,
             capture_output=True,
+            text=True,
         )
+        return (done.stdout or "").strip()
+
+    try:
+        if not wait:
+            systemctl("start", "--no-block")
+            return
+        if systemctl("is-active") == "activating":
+            systemctl("start")  # joins the running tick, which may have read the old state
+        systemctl("start")
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("web-block tick not started, the timer will do it: %s", e)
 
@@ -1904,7 +1911,7 @@ def routine_start(
     previous, done = _switch_routine(user, build, now, transport)
     period = done["period"]
     _audit("routine_start", {"user": user, **_period_dict(period)})
-    _kick_web_block()
+    _kick_web_block(wait=True)
     (tell or _tell_child)(user, *_routine_notice(period, now))
     under = _continues(period, now)
     # A break replaces nothing but an earlier break.
@@ -1959,7 +1966,7 @@ def routine_stop(
     if previous is None:
         return {"user": user, "stopped": None, "continues": None, "hours": done["hours"]}
     _audit("routine_stop", {"user": user, "source": source, "routine": previous.routine})
-    _kick_web_block()
+    _kick_web_block(wait=True)
     under = RoutineStore(routines_path()).current(now)
     then = f"{under.label} goes on." if under else "Your normal schedule applies again."
     (tell or _tell_child)(user, f"{previous.label} is over", then)

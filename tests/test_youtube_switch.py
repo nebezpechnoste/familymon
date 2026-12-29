@@ -152,6 +152,26 @@ def test_blocked_as_chrome_sees_it(blocked, allowed, is_blocked):
     assert blocks_youtube({"URLBlocklist": blocked, "URLAllowlist": allowed}) == is_blocked
 
 
+@pytest.mark.parametrize("busy", [False, True])
+def test_the_answer_waits_for_a_tick_that_knows_of_the_press(monkeypatch, busy):
+    import subprocess
+
+    calls = []
+
+    def run(argv, **_):  # never the real systemctl
+        calls.append(argv[1:-1])
+        now = "activating" if busy else "inactive"
+        return subprocess.CompletedProcess(argv, 0, stdout=f"{now}\n")
+
+    monkeypatch.setattr(ops, "_production", lambda: True)
+    monkeypatch.setattr(ops.subprocess, "run", run)
+    ops._kick_web_block(wait=True)
+    assert calls == [["is-active"], ["start"], *([["start"]] if busy else [])]
+    calls.clear()
+    ops._kick_web_block()
+    assert calls == [["start", "--no-block"]]
+
+
 def test_yesterdays_switch_does_not_stand_in_the_way(state):  # noqa: F811
     ops.youtube_switch("block", now=_mon(15))
     ops.youtube_switch("block", now=_mon(15) + timedelta(days=1))

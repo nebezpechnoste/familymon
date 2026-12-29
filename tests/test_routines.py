@@ -642,7 +642,7 @@ def test_the_laptop_stays_awake_for_the_break_only(state: Path, monkeypatch):
     fake = Timekpr(_live(ops.desired_settings(_mon(17))))
     ops.routine_start("break", transport=fake, now=_mon(17, 10))  # a dev run touches no unit
     monkeypatch.setattr(ops, "_production", lambda: True)
-    monkeypatch.setattr(ops, "_kick_web_block", lambda: None)
+    monkeypatch.setattr(ops, "_kick_web_block", lambda **_: None)
     monkeypatch.setattr(ops.subprocess, "run", run)
     quiet = {"transport": fake, "tell": lambda *_: None}
     ops.routine_tick(transport=fake, now=_mon(17, 12))  # e.g. after a reboot
