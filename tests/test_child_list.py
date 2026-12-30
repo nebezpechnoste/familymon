@@ -122,7 +122,35 @@ def test_a_claim_that_root_has_taken_is_not_called_lost(state, page, claims):  #
     r = _done(page, a)
     worker.join()
     assert r.status_code == 202
-    assert "Sent." in r.text and "did not get through" not in r.text
+    assert (
+        "Sent, but not on the list yet." in r.text
+        and "<button" in r.text
+        and "did not get through" not in r.text
+    )
+
+
+def test_two_clicks_get_the_same_answer(page, claims):  # noqa: F811
+    """The first one takes the file back; to the second that is not "root has it"."""
+    import asyncio
+
+    import httpx
+
+    _write(claims.parent, [_t()])
+
+    async def twice():
+        transport = httpx.ASGITransport(app=page.app)
+        async with httpx.AsyncClient(transport=transport, base_url=HERE) as c:
+
+            async def click(after):
+                await asyncio.sleep(after)
+                form = {"task": "a1", "day": TODAY}
+                return (await c.post("/done", data=form, headers={"Origin": HERE})).status_code
+
+            first = await asyncio.gather(click(0), click(0.1))
+            return first, await click(0)
+
+    assert asyncio.run(twice()) == ([503, 503], 503)
+    assert list(claims.iterdir()) == []
 
 
 def test_a_directory_that_cannot_be_written(state, page, claims):  # noqa: F811

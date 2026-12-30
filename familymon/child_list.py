@@ -147,6 +147,26 @@ def create_app(
     where = directory or child_list_dir()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
+    asking: dict[str, asyncio.Task[str]] = {}
+
+    async def ask(task: str, today: date) -> str:
+        """Leave the claim and wait for root: "listed", "taken" or "lost"."""
+        try:
+            left = write_claim(where / "claims", task, today)
+        except OSError:
+            return "lost"
+        # Without the wait the button would still be there, as if it had not worked.
+        for _ in range(max(1, round(wait_seconds / poll_seconds))):
+            await asyncio.sleep(poll_seconds)
+            if not _open(read_today(where, today), task):
+                return "listed"
+        try:
+            # Taken back, so that it does not count after the child was told it failed.
+            left.unlink()
+        except FileNotFoundError:
+            return "taken"
+        return "lost"
+
     @app.middleware("http")
     async def only_from_here(request: Request, call_next) -> Response:
         # A page of somebody else's can point its own name at this address
@@ -176,24 +196,25 @@ def create_app(
         task = form.get("task", "")
         if not _open(got, task):
             return RedirectResponse("/", 303)  # said already, approved, or taken off the list
-        try:
-            left = write_claim(where / "claims", task, today)
-        except OSError:
-            return _page(got, "That did not get through. Try again, or tell a parent.", 503)
-        # Without the wait the button would still be there, as if it had not worked.
-        for _ in range(max(1, round(wait_seconds / poll_seconds))):
-            await asyncio.sleep(poll_seconds)
-            if not _open(read_today(where, today), task):
-                return RedirectResponse("/", 303)
-        try:
-            # Taken back, so that it does not count after the child was told it failed.
-            left.unlink()
-        except FileNotFoundError:  # root has it, and is slow
-            got = read_today(where, today)
-            return _page(got, "Sent. It can take a minute until it shows here.", 202, "sent")
-        return _page(
-            read_today(where, today), "That did not get through. Try again, or tell a parent.", 503
-        )
+        # A second click, or a second tab, waits for the answer to the first: both
+        # would write and take back the same file.
+        if task not in asking:
+            asking[task] = asyncio.create_task(ask(task, today))
+            asking[task].add_done_callback(lambda _: asking.pop(task, None))
+        answer = await asyncio.shield(asking[task])
+        if answer == "listed":
+            return RedirectResponse("/", 303)
+        got = read_today(where, today)
+        if answer == "taken":
+            # Root has the file, but has not said that it is on the list.
+            return _page(
+                got,
+                "Sent, but not on the list yet. If the button is still here in a minute, "
+                "press it again or tell a parent.",
+                202,
+                "sent",
+            )
+        return _page(got, "That did not get through. Try again, or tell a parent.", 503)
 
     return app
 

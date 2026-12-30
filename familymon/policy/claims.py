@@ -9,6 +9,7 @@ today, or it is refused.
 import hashlib
 import json
 import logging
+import os
 import secrets
 from datetime import date
 from pathlib import Path
@@ -58,15 +59,21 @@ def _read(path: Path, now: float) -> tuple[str, date]:
 def take_claims(directory: Path, now: float) -> list[tuple[str, date]]:
     """Consume every waiting claim. Each file goes, whatever it holds, or the
     path unit would start root again for ever."""
-    out = []
-    for n, path in enumerate(sorted(directory.glob("*.json"))):
-        got = None
-        if n < MAX_FILES:
-            try:
-                got = _read(path, now)
-            except (OSError, ValueError, RecursionError) as e:
-                logger.warning("refused claim %s: %s", path.name[:40], e)
-        # Gone already: the page took it back and told the child so.
-        if discard(path) and got is not None:
-            out.append(got)
+    out: list[tuple[str, date]] = []
+    n = 0
+    # One by one, never the whole directory in memory: a run that is stopped half
+    # way has then still cleared a part, however many files there are.
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if not entry.name.endswith(".json"):
+                continue
+            path, n, got = directory / entry.name, n + 1, None
+            if n <= MAX_FILES:
+                try:
+                    got = _read(path, now)
+                except (OSError, ValueError, RecursionError) as e:
+                    logger.warning("refused claim %s: %s", path.name[:40], e)
+            # Gone already: the page took it back and told the child so.
+            if discard(path) and got is not None:
+                out.append(got)
     return out

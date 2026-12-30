@@ -149,6 +149,26 @@ def test_many_files_are_cleared_but_not_all_read(claims):
     assert list(claims.iterdir()) == []
 
 
+def test_a_run_that_is_stopped_has_cleared_a_part(claims, monkeypatch):
+    """Under its memory limit root must get through any number of files."""
+    from familymon.policy import claims as module
+
+    for n in range(30):
+        _put(claims, {"task": f"t{n}", "day": TODAY.isoformat()}, f"{n:04}.json")
+    real, gone = module.discard, []
+
+    def stopped(path):
+        if len(gone) == 10:
+            raise MemoryError
+        gone.append(path)
+        return real(path)
+
+    monkeypatch.setattr(module, "discard", stopped)
+    with pytest.raises(MemoryError):
+        take_claims(claims, time.time())
+    assert len(list(claims.glob("*.json"))) == 20
+
+
 def test_only_a_task_of_today(state, claims):  # noqa: F811
     (a,) = _add("Dishwasher")
     write_claim(claims, a, TODAY - timedelta(days=1))
