@@ -1,26 +1,33 @@
-"""The child's to-do list, and whether it still keeps games or YouTube closed.
+"""The child's to-do list. Until a parent has approved all of it, the day stays in
+school time.
 
 Parents keep a list of tasks: repeating ones ("unload the dishwasher", on some
-weekdays) and one-off ones ("buy bananas"). While a task of the day is not
-approved, what `todo.closes` in policy.yaml names stays closed. The gate is
-worked out anew from the list at every look, never stored: a missed tick, a late
-sync or a restart corrects itself.
+weekdays) and one-off ones ("buy bananas"). Whether the list holds the day is
+worked out anew at every look, never stored: a missed tick, a late sync or a
+restart corrects itself. "Free time" and the YouTube button are the parent's way
+past it; they know nothing of this file, so they work when it is damaged.
 
 The child can only *claim* a task: "done, please look". A claim opens nothing,
-only a parent's approval does. Every mark belongs to a day, so a claim that
-arrives late cannot open another one.
+only a parent's approval does. Everything said belongs to a day, so what arrives
+late cannot open another one.
 
-  repeating   due on its weekdays, with a mark of its own for each day. One
-              that was not done is not carried over.
+  repeating   due on its weekdays, each day by itself. One that was not done is
+              not carried over.
   one-off     due from its day on, every day until a parent approves it.
 
-Nothing here reads the clock or knows timekpr and Chrome: the callers do.
+What was said is kept as a log and never changed: who, when and about which day.
+Each entry has an id made by the sender, so that a phone or a server may send it
+twice. Nothing here reads the clock or knows Chrome: the callers do.
 """
 
+import contextlib
+import fcntl
 import json
+import os
 import secrets
+import tempfile
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -29,21 +36,23 @@ from typing import Any, Final, Literal
 from familymon.policy.enforcement import PolicyError
 from familymon.storage.perms import secure
 
-GAMES = "games"
-YOUTUBE = "youtube"
-CLOSABLE = (GAMES, YOUTUBE)
+CLAIM: Final = "claim"
+APPROVE: Final = "approve"
+SEND_BACK: Final = "send_back"
+Said = Literal["claim", "approve", "send_back"]
 
+OPEN: Final = "open"
 CLAIMED: Final = "claimed"
 APPROVED: Final = "approved"
-OPEN: Final = "open"
 State = Literal["open", "claimed", "approved"]
 
 STORE_NAME = "todo.json"
+VERSION = 1
 KEEP_DAYS = 400
 TITLE_MAX = 120
 TASKS_MAX = 100
-# Marks that turn text around can make a title read as something else.
-_BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+_ZWJ = "\u200d"  # joins emoji
+_BLANK = frozenset("\u115f\u1160\u3164\uffa0\u2800")  # letters and signs that show nothing
 
 
 class TodoError(ValueError):
@@ -51,67 +60,40 @@ class TodoError(ValueError):
     is for the parent."""
 
 
-def parse_todo(policy: dict[str, Any]) -> frozenset[str]:
-    """The `todo` section of policy.yaml: what an unfinished list closes.
-    Absent or `off` (YAML's false) means nothing."""
+def parse_todo(policy: dict[str, Any]) -> bool:
+    """The `todo` section of policy.yaml: does the list hold the day?"""
     node = policy.get("todo")
     if node is None or node is False:
-        return frozenset()
-    if not isinstance(node, dict) or set(node) != {"closes"}:
-        raise PolicyError("todo must be a mapping such as {closes: [games, youtube]}, or off")
-    closes = node["closes"]
-    if not isinstance(closes, list) or not all(c in CLOSABLE for c in closes):
-        raise PolicyError(f"todo.closes must be a list of: {', '.join(CLOSABLE)}")
-    return frozenset(closes)
+        return False
+    if not isinstance(node, dict) or set(node) != {"enabled"} or type(node["enabled"]) is not bool:
+        raise PolicyError("todo must be {enabled: true} or {enabled: false}")
+    return node["enabled"]
 
 
 def clean_title(text: str) -> str:
-    """One line of plain text. Titles end up in notifications and on pages, and
-    one day come from the school."""
-    line = " ".join(text.split())
-    kept = "".join(c for c in line if c not in _BIDI and unicodedata.category(c) not in "Cc Cs")
-    kept = kept.strip()
-    if not kept:
+    """One line of plain text that can be seen. Titles end up in notifications
+    and on pages, which must still escape them, and one day come from the school."""
+    # Cf: invisible marks, some of which turn the text around or hide some in it.
+    kept = (c for c in text if c == _ZWJ or c.isspace() or unicodedata.category(c)[0] != "C")
+    line = " ".join("".join(kept).split())
+    if not any(unicodedata.category(c)[0] in "LNPS" and c not in _BLANK for c in line):
         raise TodoError("a task needs a title")
-    if len(kept) > TITLE_MAX:
+    if len(line) > TITLE_MAX:
         raise TodoError(f"the title is too long: {TITLE_MAX} characters at most")
-    return kept
+    return line
 
 
-@dataclass(frozen=True)
-class Task:
-    id: str
-    title: str
-    start: date  # the first day it counts
-    weekdays: tuple[int, ...] = ()  # 0 is Monday; empty: a one-off task
-    ended: date | None = None  # taken off the list: the first day it no longer counts
+def _only(d: dict[str, Any], needed: str, maybe: str = "") -> None:
+    """Refuse a misspelt or newer field, which the next save would drop."""
+    keys = set(d)
+    if not set(needed.split()) <= keys <= {*needed.split(), *maybe.split()}:
+        raise ValueError(f"unexpected or missing fields: {sorted(keys)}")
 
-    @property
-    def repeats(self) -> bool:
-        return bool(self.weekdays)
 
-    def on_list(self, day: date) -> bool:
-        """Leaves aside that an approved one-off is over: that is in the marks."""
-        if day < self.start or (self.ended is not None and day >= self.ended):
-            return False
-        return not self.repeats or day.weekday() in self.weekdays
-
-    def to_dict(self) -> dict[str, Any]:
-        d: dict[str, Any] = {"id": self.id, "title": self.title, "start": self.start.isoformat()}
-        if self.weekdays:
-            d["weekdays"] = list(self.weekdays)
-        if self.ended is not None:
-            d["ended"] = self.ended.isoformat()
-        return d
-
-    @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> Task:
-        tid, days = d["id"], d.get("weekdays", [])
-        if not isinstance(tid, str) or not tid:
-            raise ValueError(f"bad task id {tid!r}")
-        ended = date.fromisoformat(d["ended"]) if "ended" in d else None
-        title = clean_title(d["title"])
-        return cls(tid, title, date.fromisoformat(d["start"]), _weekdays(days), ended)
+def _text(value: object) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"not a text: {value!r}")
+    return value
 
 
 def _weekdays(days: Iterable[int]) -> tuple[int, ...]:
@@ -122,24 +104,80 @@ def _weekdays(days: Iterable[int]) -> tuple[int, ...]:
 
 
 @dataclass(frozen=True)
-class Mark:
-    """What was said about a task for one day. A one-off task has one at most."""
+class Task:
+    id: str
+    title: str
+    start: date  # the first day it is on the list
+    # The first day it can hold. Later than `start` when it was added to a day
+    # that had opened: that one is not closed again.
+    holds_from: date
+    weekdays: tuple[int, ...] = ()  # 0 is Monday; empty: a one-off task
+    ended: date | None = None  # taken off the list: the first day it no longer counts
 
-    task: str
-    day: date
-    state: State
-    at: datetime  # naive local time, like everything else in the state dir
+    @property
+    def repeats(self) -> bool:
+        return bool(self.weekdays)
 
-    def to_dict(self) -> dict[str, str]:
-        at = self.at.isoformat(timespec="seconds")
-        return {"task": self.task, "day": self.day.isoformat(), "state": self.state, "at": at}
+    def on_list(self, day: date) -> bool:
+        """Leaves aside that an approved one-off is over: that is in the log."""
+        if day < self.start or (self.ended is not None and day >= self.ended):
+            return False
+        return not self.repeats or day.weekday() in self.weekdays
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
+            "id": self.id,
+            "title": self.title,
+            "start": self.start.isoformat(),
+            "holds_from": self.holds_from.isoformat(),
+            "weekdays": list(self.weekdays),
+        }
+        if self.ended is not None:
+            d["ended"] = self.ended.isoformat()
+        return d
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> Mark:
-        state, at = d["state"], datetime.fromisoformat(d["at"])
-        if state not in (CLAIMED, APPROVED) or not isinstance(d["task"], str) or at.tzinfo:
-            raise ValueError(f"bad mark {d!r}")
-        return cls(d["task"], date.fromisoformat(d["day"]), state, at)
+    def from_dict(cls, d: dict[str, Any]) -> Task:
+        _only(d, "id title start holds_from weekdays", "ended")
+        return cls(
+            _text(d["id"]),
+            _text(d["title"]),
+            date.fromisoformat(d["start"]),
+            date.fromisoformat(d["holds_from"]),
+            _weekdays(d["weekdays"]),
+            date.fromisoformat(d["ended"]) if "ended" in d else None,
+        )
+
+
+@dataclass(frozen=True)
+class Entry:
+    """Something said about a task for one day."""
+
+    id: str
+    said: Said
+    task: str
+    day: date
+    at: datetime  # with its offset: phones may be in another time zone
+    by: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "id": self.id,
+            "said": self.said,
+            "task": self.task,
+            "day": self.day.isoformat(),
+            "at": self.at.isoformat(timespec="seconds"),
+            "by": self.by,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Entry:
+        _only(d, "id said task day at by")
+        said, at = d["said"], datetime.fromisoformat(d["at"])
+        if said not in (CLAIM, APPROVE, SEND_BACK) or at.tzinfo is None:
+            raise ValueError(f"bad entry {d!r}")
+        day = date.fromisoformat(d["day"])
+        return cls(_text(d["id"]), said, _text(d["task"]), day, at, _text(d["by"]))
 
 
 @dataclass(frozen=True)
@@ -148,22 +186,16 @@ class Due:
 
     task: Task
     state: State
-
-
-@dataclass(frozen=True)
-class Gate:
-    closes: frozenset[str]
-    waiting: tuple[Due, ...]  # not approved yet, claimed ones included
+    holds: bool
 
 
 @dataclass(frozen=True)
 class TodoList:
-    """Never changed in place: each change returns the new list."""
+    """Never changed in place: each change returns the new list, and the same
+    one when there was nothing to change."""
 
     tasks: tuple[Task, ...] = ()
-    marks: tuple[Mark, ...] = ()
-    # The parent opened this day in spite of the list.
-    opened: date | None = None
+    log: tuple[Entry, ...] = ()
 
     def task(self, task_id: str) -> Task:
         for t in self.tasks:
@@ -171,119 +203,152 @@ class TodoList:
                 return t
         raise TodoError(f"there is no task {task_id!r}")
 
-    def _mark(self, task: Task, day: date) -> Mark | None:
-        for m in self.marks:
-            # A claim for a one-off holds until a parent looks at it.
-            if m.task == task.id and (m.day == day if task.repeats else m.day <= day):
-                return m
-        return None
+    def _standing(self) -> dict[tuple[str, date | None], tuple[State, date]]:
+        """How each task stands after all that was said, and for which day:
+        repeating tasks by day, one-off ones under None."""
+        repeats = {t.id: t.repeats for t in self.tasks}
+        out: dict[tuple[str, date | None], tuple[State, date]] = {}
+        for e in self.log:
+            key = (e.task, e.day if repeats.get(e.task) else None)
+            if e.said == SEND_BACK:
+                out.pop(key, None)
+            elif e.said == APPROVE:
+                if out.get(key, (OPEN, e.day))[0] != APPROVED:
+                    out[key] = (APPROVED, e.day)
+            else:
+                out.setdefault(key, (CLAIMED, e.day))
+        return out
 
     def due(self, day: date) -> tuple[Due, ...]:
         """The list of `day`, in the parents' order."""
+        standing = self._standing()
         out = []
         for t in self.tasks:
             if not t.on_list(day):
                 continue
-            m = self._mark(t, day)
-            if m is not None and m.state == APPROVED and m.day < day:
+            state, since = standing.get((t.id, day if t.repeats else None), (OPEN, day))
+            if state == APPROVED and since < day:
                 continue  # a one-off, over since an earlier day
-            out.append(Due(t, m.state if m is not None else OPEN))
+            if since > day:
+                state = OPEN  # it was not yet, on that day
+            out.append(Due(t, state, state != APPROVED and t.holds_from <= day))
         return tuple(out)
 
-    def gate(self, closes: frozenset[str], day: date) -> Gate:
-        """What stays closed on `day`. An empty list closes nothing."""
-        waiting = tuple(d for d in self.due(day) if d.state != APPROVED)
-        shut = bool(waiting) and self.opened != day
-        return Gate(closes if shut else frozenset(), waiting)
+    def holds(self, day: date) -> bool:
+        """Does `day` stay in school time? An empty list holds nothing."""
+        return any(d.holds for d in self.due(day))
 
     # -- by a parent ---------------------------------------------------------
 
-    def add(self, title: str, start: date, weekdays: Iterable[int] = ()) -> TodoList:
-        done = {m.task for m in self.marks if m.state == APPROVED}
-        active = [t for t in self.tasks if t.ended is None and (t.repeats or t.id not in done)]
-        if len(active) >= TASKS_MAX:
+    def add(
+        self,
+        title: str,
+        start: date,
+        weekdays: Iterable[int] = (),
+        *,
+        holds_from: date | None = None,
+        task_id: str | None = None,
+    ) -> TodoList:
+        """`task_id` comes from a sender that may send the same task again."""
+        if task_id is not None and any(t.id == task_id for t in self.tasks):
+            return self
+        over = {
+            task for (task, day), (s, _) in self._standing().items() if not day and s == APPROVED
+        }
+        if sum(1 for t in self.tasks if t.ended is None and t.id not in over) >= TASKS_MAX:
             raise TodoError(f"the list is full: {TASKS_MAX} tasks at most")
-        task = Task(secrets.token_hex(6), clean_title(title), start, _weekdays(weekdays))
+        task = Task(
+            task_id or secrets.token_hex(8),
+            clean_title(title),
+            start,
+            max(start, holds_from or start),
+            _weekdays(weekdays),
+        )
         return replace(self, tasks=(*self.tasks, task))
 
     def remove(self, task_id: str, day: date) -> TodoList:
         """Off the list from `day` on; earlier days keep it."""
         gone = self.task(task_id)
         if gone.ended is not None and gone.ended <= day:
-            raise TodoError(f"{gone.title!r} is off the list already")
+            return self
         ended = replace(gone, ended=day)
         return replace(self, tasks=tuple(ended if t is gone else t for t in self.tasks))
 
-    def approve(self, task_id: str, day: date, now: datetime) -> TodoList:
-        """Done, says a parent; the child need not have claimed it."""
-        return self._put(task_id, day, APPROVED, now)
-
-    def send_back(self, task_id: str, day: date) -> TodoList:
-        """Not done after all: takes back a claim, or an approval."""
+    def say(
+        self,
+        said: Said,
+        task_id: str,
+        day: date,
+        *,
+        now: datetime,
+        by: str,
+        entry_id: str | None = None,
+    ) -> TodoList:
+        """Write down a claim, an approval ("done", whether or not it was
+        claimed) or a "not done after all", which takes back either. Who may say
+        what is for the caller to check: a child only claims."""
+        if entry_id is not None and any(e.id == entry_id for e in self.log):
+            return self  # sent twice
         task = self.task(task_id)
-        found = self._mark(task, day)
-        if found is None:
-            raise TodoError(f"nobody said that {task.title!r} is done")
-        return replace(self, marks=tuple(m for m in self.marks if m is not found))
-
-    def open_anyway(self, day: date) -> TodoList:
-        return replace(self, opened=day)
-
-    def close_again(self) -> TodoList:
-        return replace(self, opened=None)
-
-    # -- by the child --------------------------------------------------------
-
-    def claim(self, task_id: str, day: date, now: datetime) -> TodoList:
-        """ "Done, please look." Said twice, or after the approval, it changes
-        nothing: a phone may send it again."""
-        task = self.task(task_id)
-        said = any(m.task == task_id and (m.day == day or not task.repeats) for m in self.marks)
-        return self if said else self._put(task_id, day, CLAIMED, now)
+        now = now.replace(microsecond=0).astimezone()
+        if day > now.date():
+            raise TodoError("that day has not come yet")
+        state, _ = self._standing().get((task_id, day if task.repeats else None), (OPEN, day))
+        same = state == {CLAIM: CLAIMED, APPROVE: APPROVED, SEND_BACK: OPEN}[said]
+        if entry_id is None and (same or (said == CLAIM and state == APPROVED)):
+            # It stands like that already. With an id it is written down all the
+            # same: sent again after a "not done", it would count as new.
+            return self
+        if said != SEND_BACK and not task.on_list(day):
+            raise TodoError(f"{task.title!r} is not on the list of {day:%d.%m.%Y}")
+        entry = Entry(entry_id or secrets.token_hex(8), said, task_id, day, now, by)
+        return replace(self, log=(*self.log, entry))
 
     # ------------------------------------------------------------------------
 
-    def _put(self, task_id: str, day: date, state: State, now: datetime) -> TodoList:
-        task = self.task(task_id)
-        if day > now.date():
-            raise TodoError("that day has not come yet")
-        if all(d.task.id != task_id for d in self.due(day)):
-            raise TodoError(f"{task.title!r} is not on the list of {day:%d.%m.%Y}")
-        kept = (m for m in self.marks if m.task != task_id or (task.repeats and m.day != day))
-        mark = Mark(task_id, day, state, now.replace(microsecond=0))
-        return replace(self, marks=(*kept, mark))
-
     def pruned(self, today: date) -> TodoList:
-        """Without what is older than KEEP_DAYS. A one-off task goes together
-        with its approval: without the mark it would be due again."""
-        oldest = today - timedelta(days=KEEP_DAYS)
-        over = {t.id for t in self.tasks if t.ended is not None and t.ended < oldest}
+        """Without what is older than KEEP_DAYS. A one-off goes together with its
+        approval, without which it would be due again. Counted from the newest
+        entry when `today` is far past it: a wrong clock must not delete."""
+        if not self.log:
+            return self
+        newest = max(e.day for e in self.log)
+        oldest = min(today, newest + timedelta(days=1)) - timedelta(days=KEEP_DAYS)
         once = {t.id for t in self.tasks if not t.repeats}
+        over = {t.id for t in self.tasks if t.ended is not None and t.ended < oldest}
         over |= {
-            m.task for m in self.marks if m.task in once and m.state == APPROVED and m.day < oldest
+            task
+            for (task, _), (state, since) in self._standing().items()
+            if task in once and state == APPROVED and since < oldest
         }
-        tasks = tuple(t for t in self.tasks if t.id not in over)
-        marks = tuple(
-            m for m in self.marks if m.task not in over and (m.task in once or m.day >= oldest)
+        return replace(
+            self,
+            tasks=tuple(t for t in self.tasks if t.id not in over),
+            log=tuple(
+                e for e in self.log if e.task not in over and (e.task in once or e.day >= oldest)
+            ),
         )
-        return replace(self, tasks=tasks, marks=marks)
 
     def to_dict(self) -> dict[str, Any]:
-        d: dict[str, Any] = {
+        return {
+            "version": VERSION,
             "tasks": [t.to_dict() for t in self.tasks],
-            "marks": [m.to_dict() for m in self.marks],
+            "log": [e.to_dict() for e in self.log],
         }
-        if self.opened is not None:
-            d["opened"] = self.opened.isoformat()
-        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> TodoList:
+        _only(d, "version tasks log")
+        if d["version"] != VERSION:
+            raise ValueError(f"version {d['version']!r}, this familymon knows {VERSION}")
+        if not isinstance(d["tasks"], list) or not isinstance(d["log"], list):
+            raise ValueError("tasks and log must be lists")
         tasks = tuple(Task.from_dict(t) for t in d["tasks"])
-        if len({t.id for t in tasks}) != len(tasks):
-            raise ValueError("two tasks have the same id")
-        opened = date.fromisoformat(d["opened"]) if "opened" in d else None
-        return cls(tasks, tuple(Mark.from_dict(m) for m in d["marks"]), opened)
+        log = tuple(Entry.from_dict(e) for e in d["log"])
+        for what in (tasks, log):
+            if len({x.id for x in what}) != len(what):
+                raise ValueError("an id is there twice")
+        return cls(tasks, log)
 
 
 class TodoStore:
@@ -294,18 +359,45 @@ class TodoStore:
 
     def load(self) -> TodoList:
         """No file is an empty list. A damaged one is an error and not an empty
-        list, which would open everything without a word."""
+        list, which would open the day without a word."""
         try:
             return TodoList.from_dict(json.loads(self.path.read_text()))
         except FileNotFoundError:
             return TodoList()
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as e:
             raise TodoError(f"{self.path} cannot be read: {e!r}") from None
 
-    def save(self, todo: TodoList, today: date) -> None:
+    @contextlib.contextmanager
+    def _locked(self) -> Iterator[None]:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        # Temp file + rename: timers and the dashboard read this concurrently.
-        tmp = self.path.with_name(f".{self.path.name}.tmp")
-        tmp.write_text(json.dumps(todo.pruned(today).to_dict(), indent=1, ensure_ascii=False))
-        secure(tmp, shared=True)
-        tmp.replace(self.path)
+        fd = os.open(self.path.with_name(f".{self.path.name}.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def change(self, how: Callable[[TodoList], TodoList], today: date) -> TodoList:
+        """The one way to write: load, change and save with nobody in between.
+        A damaged file is left as it is."""
+        with self._locked():
+            before = self.load()
+            after = how(before)
+            if after is not before:
+                after = after.pruned(today)
+                self._save(after)
+            return after
+
+    def _save(self, todo: TodoList) -> None:
+        # Temp file + rename: timers and the dashboard read this without the lock.
+        fd, name = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
+        tmp = Path(name)
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(todo.to_dict(), f, indent=1, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            secure(tmp, shared=True)
+            tmp.replace(self.path)
+        finally:
+            tmp.unlink(missing_ok=True)
