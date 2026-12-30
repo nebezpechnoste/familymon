@@ -107,6 +107,24 @@ def test_an_answer_that_does_not_come_takes_the_claim_back(state, page, claims):
     assert list(claims.iterdir()) == []
 
 
+def test_a_claim_that_root_has_taken_is_not_called_lost(state, page, claims):  # noqa: F811
+    from familymon.policy.claims import take_claims
+
+    (a,) = _add("Dishwasher")
+    ops.publish_child_list()
+
+    def slow_root():
+        while not take_claims(claims, time.time()):
+            time.sleep(0.01)
+
+    worker = threading.Thread(target=slow_root)
+    worker.start()
+    r = _done(page, a)
+    worker.join()
+    assert r.status_code == 202
+    assert "Sent." in r.text and "did not get through" not in r.text
+
+
 def test_a_directory_that_cannot_be_written(state, page, claims):  # noqa: F811
     (a,) = _add("Dishwasher")
     ops.publish_child_list()
@@ -170,6 +188,34 @@ def test_it_can_do_nothing_else(page):
     assert big.status_code == 413
     many = page.post("/done", content=b"a=1&" * 100, headers={"Origin": HERE})
     assert many.status_code == 413
+
+
+def test_a_request_that_breaks_off_is_no_crash(page):
+    import asyncio
+
+    sent, headers = [], [(b"host", HERE[7:].encode()), (b"origin", HERE.encode())]
+    parts = [
+        {"type": "http.request", "body": b"task", "more_body": True},
+        {"type": "http.disconnect"},
+    ]
+
+    async def receive():
+        return parts.pop(0) if parts else {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/done",
+        "raw_path": b"/done",
+        "query_string": b"",
+        "headers": headers,
+        "http_version": "1.1",
+        "scheme": "http",
+    }
+    asyncio.run(page.app(scope, receive, send))
 
 
 def test_a_title_is_text_and_never_the_page_title(page, claims):  # noqa: F811

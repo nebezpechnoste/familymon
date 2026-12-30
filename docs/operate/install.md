@@ -328,10 +328,11 @@ If the package is already gone, delete `/etc/opt/chrome/policies/managed/familym
 What stays:
 
 - `/var/lib/familymon`: recordings, screenshots, rules and timetable. Delete it only if you want the data gone; that cannot be undone.
+- `/var/lib/familymon-list`: a copy of the last to-do list, for the child's page. Delete it any time after the removal.
 - `/etc/familymon`, with the dashboard's password and certificate if you had set it up, and `/etc/systemd/system/familymon-dashboard.service.d`.
 - `/etc/sudoers.d/familymon-mcp`, the rule for your AI agent's access. `sudo apt purge familymon` removes it, together with the three shipped files in `/etc/familymon`.
 - With the apt repository: `/srv/familymon-apt` and `/etc/apt/sources.list.d/familymon.sources.list`.
-- The accounts and groups `familymon` and `familymon-admin`, and the package `timekpr-next`.
+- The accounts and groups `familymon`, `familymon-list` and `familymon-admin`, and the package `timekpr-next`.
 - The app on the parents' phones, where the laptop shows as not reachable: [remove it](../../android/README.md#remove-it).
 
 **Undo:** install the package again. With `/var/lib/familymon` still there, it goes on with the old data and the rules you saved last. To go back to an older version only, see [Update familymon](#update-familymon).

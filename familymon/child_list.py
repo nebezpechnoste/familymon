@@ -19,6 +19,7 @@ from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from starlette.requests import ClientDisconnect
 
 from familymon.config import CHILD_LIST_PORT, child_list_dir
 from familymon.policy.claims import write_claim
@@ -55,6 +56,7 @@ li {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: spac
 .note, .muted {{ color: light-dark(#4b5563, #d1d5db); font-size: 15px; }}
 .note {{ display: block; }}
 .approved {{ color: light-dark(#166534, #86efac); font-weight: 600; }}
+.sent {{ background: light-dark(#dbeafe, #1e3a8a); border-radius: 12px; padding: 12px 18px; }}
 .sorry {{ background: light-dark(#fee2e2, #7f1d1d); border-radius: 12px; padding: 12px 18px; }}
 form {{ margin: 0; }}
 button {{ font: inherit; font-weight: 600; color: #fff; background: #1d4ed8; border: 0;
@@ -97,8 +99,8 @@ def _task(t: dict[str, Any], day: str) -> str:
     return f'<li><span class="what">{escape(t["title"])}{note}</span>{right}</li>'
 
 
-def render(got: dict[str, Any] | None, sorry: str = "") -> str:
-    parts = [f'<p class="sorry" role="alert">{escape(sorry)}</p>'] if sorry else []
+def render(got: dict[str, Any] | None, say: str = "", kind: str = "sorry") -> str:
+    parts = [f'<p class="{kind}" role="alert">{escape(say)}</p>'] if say else []
     if got is None:
         parts.append("<p>Today's list is not ready yet. This page looks again in a minute.</p>")
     elif got["error"]:
@@ -115,20 +117,22 @@ def render(got: dict[str, Any] | None, sorry: str = "") -> str:
     return PAGE.format(body="\n".join(parts))
 
 
-def _page(got: dict[str, Any] | None, sorry: str = "", status: int = 200) -> HTMLResponse:
-    return HTMLResponse(render(got, sorry), status_code=status)
+def _page(
+    got: dict[str, Any] | None, say: str = "", status: int = 200, kind: str = "sorry"
+) -> HTMLResponse:
+    return HTMLResponse(render(got, say, kind), status_code=status)
 
 
 async def _fields(request: Request) -> dict[str, str] | None:
-    """The form, or None when it is more than ours can be."""
+    """The form, or None when it is more than ours can be, or broken off."""
     body = b""
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > MAX_BODY:
-            return None
     try:
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_BODY:
+                return None
         form = parse_qs(body.decode("ascii", "replace"), max_num_fields=8)
-    except ValueError:
+    except ValueError, ClientDisconnect:
         return None
     return {name: values[0] for name, values in form.items()}
 
@@ -181,10 +185,15 @@ def create_app(
             await asyncio.sleep(poll_seconds)
             if not _open(read_today(where, today), task):
                 return RedirectResponse("/", 303)
-        # Taken back, so that it does not count after the child was told it failed.
-        left.unlink(missing_ok=True)
-        got = read_today(where, today)
-        return _page(got, "That did not get through. Try again, or tell a parent.", 503)
+        try:
+            # Taken back, so that it does not count after the child was told it failed.
+            left.unlink()
+        except FileNotFoundError:  # root has it, and is slow
+            got = read_today(where, today)
+            return _page(got, "Sent. It can take a minute until it shows here.", 202, "sent")
+        return _page(
+            read_today(where, today), "That did not get through. Try again, or tell a parent.", 503
+        )
 
     return app
 

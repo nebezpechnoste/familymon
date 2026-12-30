@@ -9,4 +9,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 TimeoutStartSec=120
+# However many files somebody puts there.
+MemoryMax=300M
+MemorySwapMax=0
 ExecStart=/usr/bin/familymonctl todo apply-claims

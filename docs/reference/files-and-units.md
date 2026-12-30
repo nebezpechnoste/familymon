@@ -120,7 +120,7 @@ The dpkg conffiles are `/etc/familymon/messaging_apps.yaml`, `/etc/familymon/gam
 | `/etc/familymon/dashboard.env` | env file with `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS` (and optionally bind, port and TLS); root:root 0600, read by systemd as root. The dashboard unit is skipped if it is missing |
 | `/etc/familymon/dashboard-tls.crt`, `dashboard-tls.key` | the dashboard's self-signed certificate (0644) and key (root:`familymon` 0640), made by `dashboard-cert` when `FAMILYMON_DASH_TLS=on`. Not in the package; survive upgrades. A renewal keeps the key |
 | `/run/familymon/kwin/winlist-<random>.js` (temp) | the supervisor's per-tick KWin enumeration script, deleted after the tick (dev `capture-run` uses `familymon_winlist_*.js` in `/tmp`) |
-| `/var/lib/familymon-list/today.json` | today's to-do list for the child's page: `day`, `error`, `holds`, and per task `id`, `title`, `state`, `counts`. Written by root after every change of the list and every minute, only when it differs; root:`familymon-list` 0640 |
+| `/var/lib/familymon-list/today.json` | today's to-do list for the child's page: `day`, `error`, `holds`, and per task `id`, `title`, `state`, `counts`. Written by root after every change of the list and every minute, only when it differs, under `/var/lib/familymon/.child-list.lock`; root:`familymon-list` 0640 |
 | `/var/lib/familymon-list/claims/<hash of the task>.json` | "done" from that page: `task` and `day`, nothing else. Consumed at once by `familymon-claims.service`; older than 60 seconds is refused |
 | `familymon_shot_*.png` (temp) | per-tick spectacle output, in the capture unit's private `/tmp`, deleted after reading |
 | `${XDG_STATE_HOME:-~/.local/state}/familymon-deps-up.log` | dev-machine nightly dependency-upgrade log, trimmed to last 1000 lines |
@@ -172,7 +172,7 @@ All run as root except the dashboard. "Preview first" is the command that shows 
 | `familymon-list.socket` | `ListenStream=127.0.0.1:8770`, `WantedBy=sockets.target` | starts `familymon-list.service` when somebody opens the page | |
 | `familymon-list.service` | `User=familymon-list`, `PrivateNetwork=yes`, `ProtectSystem=strict`, `ReadWritePaths=/var/lib/familymon-list/claims`, no access to `/var/lib/familymon` and `/etc/familymon`, `Restart=on-failure` | `familymonctl child-list` | |
 | `familymon-claims.path` | `PathExistsGlob=/var/lib/familymon-list/claims/*.json`, `WantedBy=multi-user.target` | triggers `familymon-claims.service` | |
-| `familymon-claims.service` | oneshot, `TimeoutStartSec=120`, `StartLimitIntervalSec=0` | `familymonctl todo apply-claims` | |
+| `familymon-claims.service` | oneshot, `MemoryMax=300M`, `TimeoutStartSec=120`, `StartLimitIntervalSec=0` | `familymonctl todo apply-claims` | |
 | `familymon-awake.service` | transient (`systemd-run`), only while a manual break is on; no file on disk | `systemd-inhibit --what=sleep:handle-lid-switch --mode=block ... sleep <seconds>` | |
 | `familymon-retention.timer` | `OnCalendar=*-*-* 03:00:00`, `RandomizedDelaySec=1h`, `Persistent=true` | triggers `familymon-retention.service` | `familymonctl retention --dry-run` |
 | `familymon-retention.service` | oneshot, `ConditionPathExists` policy, `Nice=15`, `IOSchedulingClass=idle` | `familymonctl retention` | |

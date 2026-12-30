@@ -19,7 +19,6 @@ import json
 import logging
 import os
 import subprocess
-import threading
 from dataclasses import asdict, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -2334,38 +2333,51 @@ def _todo_change(how, now: datetime):
 
 def publish_child_list(now: datetime | None = None) -> None:
     """Today's list for the child's own page (familymon/child_list.py), which may
-    see nothing else. Best effort: neither a change of the list nor the lesson
-    rules fail by it."""
+    see nothing else. Neither a change of the list, saved by now, nor the lesson
+    rules fail by it, whatever goes wrong."""
+    if not child_list_dir().is_dir():
+        return  # the page is not installed here
+    try:
+        _write_child_list(child_list_dir() / "today.json", now or datetime.now())
+    except Exception as e:
+        log.warning("the child's list was not written: %s: %s", type(e).__name__, e)
+
+
+def _write_child_list(path: Path, now: datetime) -> None:
+    import fcntl
+
     from familymon.policy.todo import TodoError, TodoStore
 
-    directory, now = child_list_dir(), now or datetime.now()
-    if not directory.is_dir():
-        return  # the page is not installed here
+    try:
+        holds = routine_show(now)["todo_holds"]
+    except Exception as e:  # any of the files it reads; the tasks matter more
+        log.warning("the child's list does not say what holds the day: %s: %s", type(e).__name__, e)
+        holds = False
     got: dict[str, Any] = {"day": now.date().isoformat(), "error": False, "tasks": []}
-    try:
-        got["tasks"] = [
-            {"id": d.task.id, "title": d.task.title, "state": d.state, "counts": d.holds}
-            for d in TodoStore(todo_path()).load().due(now.date())
-        ]
-    except TodoError, OSError:
-        got["error"] = True
-    try:
-        got["holds"] = routine_show(now)["todo_holds"]
-    except OpsError, OSError, ValueError, yaml.YAMLError:
-        got["holds"] = False
-    path, text = directory / "today.json", json.dumps(got, ensure_ascii=False)
-    tmp = directory / f".today.{os.getpid()}.{threading.get_ident()}.tmp"
-    try:
+    # Read and written in one go: the minute tick must not put an older list over
+    # the one that a claim has just changed.
+    # Root only: whoever can open a lock file can also hold it.
+    fd = os.open(state_dir() / ".child-list.lock", os.O_CREAT | os.O_RDWR | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            got["tasks"] = [
+                {"id": d.task.id, "title": d.task.title, "state": d.state, "counts": d.holds}
+                for d in TodoStore(todo_path()).load().due(now.date())
+            ]
+        except TodoError, OSError:
+            got["error"] = True
+        got["holds"] = holds and any(t["counts"] for t in got["tasks"])
+        text = json.dumps(got, ensure_ascii=False)
         if path.is_file() and path.read_text() == text:
             return
+        tmp = path.with_name(".today.tmp")
         try:
             tmp.write_text(text)
             perms.secure(tmp, shared=True, group=perms.LIST_GROUP)
             tmp.replace(path)
         finally:
             tmp.unlink(missing_ok=True)
-    except (OSError, ValueError) as e:
-        log.warning("the child's list was not written: %s", e)
 
 
 def _task_dict(t) -> dict[str, Any]:
@@ -2557,6 +2569,8 @@ def apply_claims(now: datetime | None = None) -> int:
             changed += todo_claim(task, day, now=now)
         except OpsError as e:
             log.warning("claim refused: %s", e)
+        except Exception as e:  # the file is gone; the other claims still count
+            log.warning("claim not carried out: %s: %s", type(e).__name__, e)
     return changed
 
 

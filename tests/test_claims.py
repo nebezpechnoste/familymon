@@ -209,6 +209,68 @@ def test_trouble_with_the_copy_stops_nothing(state, claims, monkeypatch):  # noq
     assert ops.todo_add("Dishwasher")["title"] == "Dishwasher"
 
 
+@pytest.mark.parametrize("error", [KeyError("day"), TypeError("x"), ops.OpsError("x")])
+def test_a_saved_approval_never_fails_by_the_copy(state, claims, monkeypatch, error):  # noqa: F811
+    told = _told(monkeypatch)
+    a, b = _add("Dishwasher", "Bananas")
+
+    def broken(*_):
+        raise error
+
+    monkeypatch.setattr(ops, "routine_show", broken)
+    assert ops.todo_approve(a)["unfinished"]
+    assert told
+    assert [t["state"] for t in _today()["tasks"]] == ["approved", "open"]
+    monkeypatch.setattr(ops, "_write_child_list", broken)
+    write_claim(claims, a, TODAY)
+    write_claim(claims, b, TODAY)
+    assert ops.apply_claims() == 1
+    assert _states() == ["approved", "claimed"]
+
+
+def test_trouble_with_one_claim_does_not_lose_the_others(state, claims, monkeypatch):  # noqa: F811
+    a, b = _add("Dishwasher", "Bananas")
+    real = ops.todo_claim
+
+    def one_fails(task, *args, **kw):
+        if task == a:
+            raise RuntimeError("database is locked")
+        return real(task, *args, **kw)
+
+    monkeypatch.setattr(ops, "todo_claim", one_fails)
+    write_claim(claims, a, TODAY)
+    write_claim(claims, b, TODAY)
+    assert ops.apply_claims() == 1
+    assert _states() == ["open", "claimed"]
+
+
+def test_an_older_list_never_replaces_a_newer_one(state, claims, monkeypatch):  # noqa: F811
+    (a,) = _add("Dishwasher")
+    real, seen = ops.routine_show, []
+
+    def slow(now=None):
+        got = real(now)
+        if not seen:
+            # While the minute tick works out what holds the day, a claim arrives.
+            seen.append(1)
+            assert ops.todo_claim(a, TODAY)
+        return got
+
+    monkeypatch.setattr(ops, "routine_show", slow)
+    ops.publish_child_list()
+    assert _today()["tasks"][0]["state"] == "claimed"
+
+
+def test_nothing_holds_a_day_whose_tasks_are_all_approved(state, claims, monkeypatch):  # noqa: F811
+    _told(monkeypatch)
+    (a,) = _add("Dishwasher")
+    monkeypatch.setattr(ops, "routine_show", lambda *_: {"todo_holds": True})
+    ops.publish_child_list()
+    assert _today()["holds"]
+    ops.todo_approve(a)
+    assert not _today()["holds"]
+
+
 def test_without_the_page_nothing_is_written(state):  # noqa: F811
     ops.todo_add("Dishwasher")
     assert not child_list_dir().exists()
