@@ -168,6 +168,7 @@ class ModelTest {
         runCurrent()
         assertTrue(model.card().pressing)
         assertFalse(model.card(SISTER.id).pressing)
+        assertEquals(Press.Games(30), model.card().press)
         answer.complete(Reply.Ok(Outcome("ok")))
         runCurrent()
         assertEquals(listOf<Press>(Press.Games(30)), kid.presses)
@@ -330,6 +331,38 @@ class ModelTest {
         runCurrent()
         assertEquals(Trouble.TOO_NEW, model.card().trouble)
         assertNull(model.card().state)
+    }
+
+    @Test
+    fun `a to-do list that is missing, broken or from the future`() {
+        fun todo(text: String) = json.decodeFromString<State>(text).todo
+        assertNull(todo("{}"))
+        assertNull(todo("""{"todo": null}"""))
+        assertEquals(
+            Todo(holds = true, error = "why"),
+            todo("""{"todo": {"holds": true, "error": "why", "tasks": []}}"""),
+        )
+        assertEquals(
+            listOf(
+                Task("a", "Tidy up", "postponed"),
+                Task("b", "Buy bananas", counts = false, every = listOf("monday")),
+            ),
+            todo(
+                """{"todo": {"holds": false, "error": null, "new": 1, "tasks": [
+                {"id": "a", "title": "Tidy up", "state": "postponed", "counts": true, "every": null},
+                {"id": "b", "title": "Buy bananas", "state": null, "counts": false, "every": ["monday"]}]}}"""
+            )?.tasks,
+        )
+    }
+
+    @Test
+    fun `a task that comes back counts from tomorrow only if it is on that list`() {
+        val monday = "2027-01-11"
+        assertTrue(Task().staysAfter(monday)) // a task that comes once stays until it is approved
+        assertTrue(Task(every = listOf("monday", "tuesday")).staysAfter(monday))
+        assertFalse(Task(every = listOf("monday")).staysAfter(monday))
+        assertTrue(Task(every = listOf("monday")).staysAfter("2027-01-10"))
+        assertFalse(Task(every = listOf("monday")).staysAfter("no date"))
     }
 
     @Test

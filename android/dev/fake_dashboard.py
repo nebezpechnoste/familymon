@@ -63,6 +63,17 @@ class Laptop:
             "extra": {"games_minutes_given": 0, "games_minutes_max": 120, "open_until": None},
             "games": {"off": False, "from": None},
             "youtube": {"by_hand": None, "blocked": False, "failing": False},
+            "todo": {
+                "holds": False,
+                "error": None,
+                "tasks": [
+                    {"id": "3f9c2a1b5d7e8064", "title": "Empty the dishwasher", "state": "claimed",
+                     "counts": True, "every": ["monday", "tuesday"]},
+                    {"id": "5b1e7c9d2f4a6038", "title": "Tidy up", "state": "open", "counts": True, "every": None},
+                    {"id": "7d3a9e1c4b6f8052", "title": "Buy " + "very " * 30 + "ripe bananas", "state": "open",
+                     "counts": False, "every": None},
+                ],
+            },
             "control": {"enabled": True, "why_not": None, "break_minutes": 30},
             "last_request": None,
             "heartbeat": {"status": "ok" if busy else "idle", "session": "active", "age_seconds": 12.0},
@@ -97,8 +108,15 @@ class Laptop:
                 r["pending"] = r["start"] > stamp(now)
             if self.state["limits"] is not None:
                 self.state["limits"]["at"] = stamp(now)
+            block, todo = self.state["block"], self.state["todo"]
+            if todo:
+                waits = any(t["counts"] for t in todo["tasks"])
+                todo["holds"] = waits and not block["up"] and not (r and r["active"] == "free")
+                if todo["holds"]:
+                    block = {"up": True, "subject": "To-do list", "until": None}
             return {
                 **self.state,
+                "block": block,
                 "now": now.astimezone().isoformat(timespec="seconds"),
                 "date": f"{now:%Y-%m-%d}",
             }
@@ -106,7 +124,7 @@ class Laptop:
     def press(self, path: str, form: dict[str, str]) -> dict:
         now = datetime.now()
         rid = uuid.uuid4().hex
-        action = f"youtube-{form['youtube']}" if path == "/youtube" else "extra" if path == "/extra" else f"games-{form['games']}" if path == "/games" else "stop" if form["routine"] in ("schedule", "end-break") else "start"
+        action = f"todo-{form['todo']}" if path == "/todo" else f"youtube-{form['youtube']}" if path == "/youtube" else "extra" if path == "/extra" else f"games-{form['games']}" if path == "/games" else "stop" if form["routine"] in ("schedule", "end-break") else "start"
         outcome = self.special.pop("fake_outcome", "ok")
         error = None
         if outcome == "refused":
@@ -120,6 +138,13 @@ class Laptop:
             elif outcome == "ok" and path == "/games":
                 off = form["games"] == "off"
                 self.state["games"] = {"off": off, "from": stamp(now + timedelta(minutes=2)) if off else None}
+            elif outcome == "ok" and path == "/todo" and form["day"] != f"{now:%Y-%m-%d}":
+                outcome, error = "refused", "that list was of another day"
+            elif outcome == "ok" and path == "/todo":
+                approve = form["todo"] == "approve"
+                for task in self.state["todo"]["tasks"]:
+                    if task["id"] == form["task"]:
+                        task.update(state="approved" if approve else "open", counts=not approve)
             elif outcome == "ok" and path == "/youtube":
                 to = form["youtube"]
                 self.state["youtube"] = {"by_hand": None if to == "usual" else to, "blocked": to == "block", "failing": False}

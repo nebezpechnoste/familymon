@@ -189,7 +189,7 @@
     {% for t in routine.todo.tasks %}
     <li class="{{ t.state }}">
       <span class="what">{{ t.title }}
-        <small>{% if t.state == 'approved' %}✓ approved{% elif t.state == 'claimed' %}says it is done{% else %}not done yet{% endif %}{% if t.state != 'approved' and not t.counts %}, counts from tomorrow{% endif %}</small></span>
+        <small>{% if t.state == 'approved' %}✓ approved{% elif t.state == 'claimed' %}says it is done{% else %}not done yet{% endif %}{% if t.state != 'approved' and not t.counts %}, does not count today{% endif %}</small></span>
       {% if routine.enabled %}
       <form method="post" action="/todo">
         <input type="hidden" name="task" value="{{ t.id }}">

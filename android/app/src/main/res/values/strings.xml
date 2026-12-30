@@ -46,6 +46,7 @@
     <string name="block_up_subject">School block is up: %1$s</string>
     <string name="block_up_until">School block is up until %1$s</string>
     <string name="block_up_subject_until">School block is up: %1$s, until %2$s</string>
+    <string name="block_todo">School time until the to-do list is approved</string>
     <string name="block_down">No school block right now</string>
     <string name="school_break">School break: %1$s</string>
     <string name="as_of">as of %1$s</string>
@@ -80,6 +81,18 @@
         <item quantity="one">⚠ %1$d distraction during a lesson</item>
         <item quantity="other">⚠ %1$d distractions during lessons</item>
     </plurals>
+
+    <!-- the to-do list; %1$s is the task -->
+    <string name="todo">To-do list</string>
+    <string name="todo_open">not done yet</string>
+    <string name="todo_claimed">says it is done</string>
+    <string name="todo_approved">✓ approved</string>
+    <string name="todo_tomorrow">counts from tomorrow</string>
+    <string name="todo_not_today">does not count today</string>
+    <string name="approve">Approve</string>
+    <string name="approve_spoken">Approve: %1$s</string>
+    <string name="send_back">Send back</string>
+    <string name="send_back_spoken">Send back: %1$s</string>
 
     <!-- trouble with a laptop -->
     <string name="no_answer_since">Not reachable since %1$s</string>
@@ -165,6 +178,8 @@
     <string name="done_youtube_allow">YouTube opens within a few seconds.</string>
     <string name="done_youtube_usual">The usual rules for YouTube apply again.</string>
     <string name="done_games_on">Games are allowed again.</string>
+    <string name="done_approve">Approved: %1$s</string>
+    <string name="done_send_back">Sent back: %1$s</string>
     <string name="done_open">The laptop stays open until %1$s today.</string>
     <string name="refused">Not done: %1$s</string>
     <string name="refused_no_reason">Not done. The laptop gave no reason.</string>

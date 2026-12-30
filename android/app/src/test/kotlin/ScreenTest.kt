@@ -14,8 +14,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import java.time.LocalDate
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
@@ -25,9 +27,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h4000dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // measures text with real fonts
 class ScreenTest {
     @get:Rule
     val screen = createComposeRule()
@@ -266,6 +270,150 @@ class ScreenTest {
             presses.map { it.fields },
         )
         assertEquals(setOf("youtube"), presses.map { it.path }.toSet())
+    }
+
+    private val dishes = Task("a", "Empty the dishwasher", CLAIMED)
+    private val bananas = Task("b", "Buy bananas", counts = false)
+    private val room = Task("c", "Tidy up", APPROVED, counts = false)
+    private val todo = Todo(holds = true, tasks = listOf(dishes, bananas, room))
+    private val held = STATE.copy(todo = todo, block = Block(true, "To-do list"))
+
+    @Test
+    fun `the to-do list has the right buttons for each task`() {
+        show(card(state = held), card(SISTER))
+        screen.onNodeWithText("School time until the to-do list is approved").assertIsDisplayed()
+        screen.onNodeWithText("School block is up", substring = true).assertDoesNotExist()
+        screen.onAllNodesWithText("To-do list").assertCountEquals(1) // the other laptop has none
+        screen.onNode(hasText("Empty the dishwasher") and hasText("says it is done")).assertIsDisplayed()
+        screen.onNode(hasText("Buy bananas") and hasText("not done yet") and hasText("counts from tomorrow"))
+            .assertIsDisplayed()
+        screen.onNode(hasText("Tidy up") and hasText("✓ approved")).assertIsDisplayed()
+        screen.onAllNodesWithText("counts from tomorrow").assertCountEquals(1)
+        screen.onAllNodesWithText("Approve").assertCountEquals(2)
+        screen.onAllNodesWithText("Send back").assertCountEquals(2)
+        screen.onNodeWithContentDescription("Approve: Empty the dishwasher").performClick()
+        screen.onNodeWithContentDescription("Send back: Empty the dishwasher").performClick()
+        screen.onNodeWithContentDescription("Approve: Buy bananas").performClick()
+        screen.onNodeWithContentDescription("Send back: Tidy up").performClick()
+        assertEquals(
+            listOf("approve" to "a", "send-back" to "a", "approve" to "b", "send-back" to "c")
+                .map { (what, id) -> KID.id to mapOf("todo" to what, "task" to id, "day" to "2027-01-11") },
+            presses.map { it.first to it.second.fields },
+        )
+        assertEquals(setOf("todo"), presses.map { it.second.path }.toSet())
+    }
+
+    @Test
+    fun `the to-do list without buttons, broken or empty`() {
+        var card by mutableStateOf(card(state = held.copy(control = Control(false, "Use another device."))))
+        screen.setContent { FamilymonTheme { Home(listOf(card), Network.ALLOWED) } }
+        fun assertNoButtons() {
+            screen.onNodeWithText("Approve").assertDoesNotExist()
+            screen.onNodeWithText("Send back").assertDoesNotExist()
+        }
+        screen.onNodeWithText("Empty the dishwasher").assertIsDisplayed()
+        assertNoButtons()
+        card = card(state = held).copy(trouble = Trouble.NO_ANSWER, troubleSince = at)
+        screen.waitForIdle()
+        screen.onNodeWithText("Empty the dishwasher").assertIsDisplayed()
+        assertNoButtons()
+        card = card(state = held).copy(pressing = true)
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Approve: Empty the dishwasher").assertIsNotEnabled()
+        screen.onNodeWithContentDescription("Send back: Tidy up").assertIsNotEnabled()
+        // A state this app does not know: a parent can still approve it.
+        card = card(state = STATE.copy(todo = Todo(tasks = listOf(dishes.copy(state = "postponed")))))
+        screen.waitForIdle()
+        screen.onNodeWithText("not done yet").assertIsDisplayed()
+        screen.onNodeWithText("No school block right now").assertIsDisplayed()
+        screen.onNodeWithText("Approve").assertIsEnabled()
+        screen.onNodeWithText("Send back").assertDoesNotExist()
+        card = card(state = STATE.copy(todo = Todo(holds = true, error = "The list cannot be read.")))
+        screen.waitForIdle()
+        screen.onNodeWithText("The list cannot be read.").assertIsDisplayed()
+        card = card(state = STATE.copy(todo = Todo()))
+        screen.waitForIdle()
+        screen.onNodeWithText("To-do list").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a task that is not on tomorrow's list does not count from tomorrow`() {
+        show(card(state = held.copy(todo = Todo(tasks = listOf(bananas.copy(every = listOf("monday")))))))
+        screen.onNodeWithText("does not count today").assertIsDisplayed()
+        screen.onNodeWithText("counts from tomorrow").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a finger on a button never presses that of another task or day`() {
+        val shirts = Task("d", "Fold the shirts", CLAIMED)
+        val before = held.copy(todo = Todo(tasks = listOf(dishes, shirts)))
+        var state by mutableStateOf(before)
+        screen.setContent {
+            FamilymonTheme {
+                Home(listOf(card(state = state)), Network.ALLOWED, onPress = { id, p -> presses += id to p })
+            }
+        }
+        for (after in listOf(held.copy(todo = Todo(tasks = listOf(shirts))), before.copy(date = "2027-01-12"))) {
+            state = before
+            screen.waitForIdle()
+            val button = screen.onNodeWithContentDescription("Approve: Empty the dishwasher")
+            val finger = button.fetchSemanticsNode().boundsInRoot.center
+            screen.onRoot().performTouchInput { down(finger) }
+            state = after
+            screen.waitForIdle()
+            screen.onRoot().performTouchInput { up() }
+            screen.waitForIdle()
+            assertTrue("$presses", presses.isEmpty())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun `what a press in a long list comes to is on the screen`() {
+        val tasks = List(12) { dishes.copy(id = "$it", title = "Task $it") }
+        val press = Press.Approve(tasks[0], "2027-01-11", on = true)
+        var card by mutableStateOf(card(state = held.copy(todo = Todo(tasks = tasks))))
+        screen.setContent { FamilymonTheme { Home(listOf(card), Network.ALLOWED) } }
+        card = card.copy(pressing = true, press = press)
+        screen.onNodeWithText("Sending to the laptop…").assertIsDisplayed()
+        card = card.copy(pressing = false, notice = Notice.Refused("that list was of another day"))
+        screen.onNodeWithText("Not done: that list was of another day").assertIsDisplayed()
+        // Without the list there is no place under it.
+        card = card.copy(state = STATE)
+        screen.onNodeWithText("Not done: that list was of another day").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the notice names the task, as plain text`() {
+        val odd = dishes.copy(title = "Empty\u202E the\n dishwasher ")
+        var card by mutableStateOf(card().copy(notice = Notice.Done(Press.Approve(odd, "2027-01-11", on = true))))
+        screen.setContent { FamilymonTheme { Home(listOf(card), Network.ALLOWED) } }
+        screen.onNodeWithText("✓ Approved: Empty the dishwasher").assertIsDisplayed()
+        card = card.copy(notice = Notice.Done(Press.Approve(odd, "2027-01-11", on = false)))
+        screen.waitForIdle()
+        screen.onNodeWithText("✓ Sent back: Empty the dishwasher").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h4000dp", fontScale = 1.5f)
+    fun `a long task leaves room for its buttons on a small phone with large text`() {
+        val long = dishes.copy(title = "Empty the dishwasher and " + "then ".repeat(30) + "rest")
+        show(card(state = held.copy(todo = Todo(tasks = listOf(long, dishes)))))
+        val edge = screen.onNodeWithText("To-do list").fetchSemanticsNode().boundsInRoot.left
+        val width = screen.onRoot().fetchSemanticsNode().boundsInRoot.width
+        val short = screen.onNodeWithText(dishes.title).fetchSemanticsNode().boundsInRoot
+        for (task in listOf(long, dishes)) {
+            val title = screen.onNodeWithText(task.title).fetchSemanticsNode().boundsInRoot
+            assertTrue(title.right <= width - edge)
+            if (task == long) assertTrue("one line: $title", title.height > 2 * short.height)
+            for (what in listOf("Approve", "Send back")) {
+                val button = screen.onNodeWithContentDescription("$what: ${task.title}")
+                button.assertIsDisplayed()
+                val at = button.fetchSemanticsNode().boundsInRoot
+                assertTrue("$what at $at", at.left >= edge && at.right <= width - edge)
+                assertTrue("$what at $at, title $title", at.top >= title.bottom || at.left >= title.right)
+            }
+        }
     }
 
     private fun assertRowsAreFull() {

@@ -105,13 +105,13 @@ def test_through_the_page(web):  # noqa: F811
     assert "Dishwasher" not in old
 
 
-def test_a_task_that_counts_from_tomorrow_says_so(web):  # noqa: F811
+def test_a_task_that_does_not_count_yet_says_so(web):  # noqa: F811
     today = date.today()
     TodoStore(todo_path()).change(
         lambda t: t.add("Late", today, holds_from=today + timedelta(days=1)), today
     )
     assert _shown(web) == {"Late": ("open", False)}
-    assert "counts from tomorrow" in web.get("/", auth=AUTH).text
+    assert "does not count today" in web.get("/", auth=AUTH).text
 
 
 def test_a_damaged_list_leaves_the_page_working(web):  # noqa: F811

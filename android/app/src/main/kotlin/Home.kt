@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,10 +37,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -61,7 +67,7 @@ import androidx.compose.ui.unit.dp
 
 private val GAME_MINUTES = listOf(15, 30, 60)
 
-/** Lets the four routines stand in one row on most phones. */
+/** Lets the four routines, and the two buttons of a task, stand in one row on most phones. */
 private val TIGHT = PaddingValues(11.dp, 8.dp)
 
 /** Prime Video's blue, darker: white text on the bright one is hard to read. */
@@ -333,14 +339,19 @@ private fun LaptopCard(
         if (card.state == null) {
             if (card.trouble == null && network) Quiet(stringResource(R.string.reading))
         } else {
-            Column(Modifier.alpha(if (fresh) 1f else 0.55f), Arrangement.spacedBy(10.dp)) {
+            val known = Modifier.alpha(if (fresh) 1f else 0.55f)
+            Column(known, Arrangement.spacedBy(10.dp)) {
                 Now(card.state)
+                TodoList(card, card.state, fresh, onPress)
+            }
+            if (card.byList && (card.pressing || card.notice != null)) TodoAnswer(card, onNoticeSeen)
+            Column(known, Arrangement.spacedBy(10.dp)) {
                 Figures(card.state)
                 Today(card.state)
             }
             if (card.trouble == null) Buttons(card, card.state, fresh, onAsk, onPress)
         }
-        card.notice?.let { NoticeBox(it, onNoticeSeen) }
+        if (!card.byList) card.notice?.let { NoticeBox(it, onNoticeSeen) }
         FillRow {
             TextButton(onTimeline, enabled = network && card.trouble != Trouble.WRONG_PASSWORD) {
                 Text(stringResource(R.string.timeline))
@@ -423,6 +434,7 @@ private fun Now(state: State) = Column(verticalArrangement = Arrangement.spacedB
     val until = state.block.until?.takeIf { it.isNotBlank() }
     Text(
         when {
+            state.todo?.holds == true -> stringResource(R.string.block_todo)
             !state.block.up -> stringResource(R.string.block_down)
             subject != null && until != null ->
                 stringResource(R.string.block_up_subject_until, subject, until)
@@ -518,6 +530,105 @@ private fun Figures(state: State) {
                     else it
                 },
             )
+        }
+    }
+}
+
+// --- the to-do list ----------------------------------------------------------
+
+@Composable
+private fun TodoList(card: Card, state: State, fresh: Boolean, onPress: (Press) -> Unit) {
+    val todo = state.todo ?: return
+    if (todo.error != null) return Warning(todo.error, title = stringResource(R.string.todo))
+    if (todo.tasks.isEmpty()) return
+    val buttons = card.trouble == null && state.control.enabled
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Quiet(stringResource(R.string.todo))
+        for (task in todo.tasks) {
+            // So that a finger already on a button never presses that of the task that takes its place.
+            key(state.date, task.id) {
+                TaskRow(task, state.date, buttons, fresh && !card.pressing) {
+                    onPress(Press.Approve(task, state.date, it))
+                }
+            }
+        }
+    }
+}
+
+/** The last press was in the to-do list, and the list is still there. */
+private val Card.byList get() = press is Press.Approve && !state?.todo?.tasks.isNullOrEmpty()
+
+/** What a press in the to-do list comes to, right under it: the end of the card is far away. */
+@Composable
+private fun TodoAnswer(card: Card, onSeen: () -> Unit) {
+    val place = remember { BringIntoViewRequester() }
+    var waiting by remember { mutableStateOf(false) }
+    LaunchedEffect(card.pressing) {
+        // Not for an old notice that the parent scrolls past.
+        val show = card.pressing || waiting
+        waiting = card.pressing
+        if (show) {
+            withFrameNanos {} // until it has its new size
+            place.bringIntoView()
+        }
+    }
+    Column(Modifier.bringIntoViewRequester(place), Arrangement.spacedBy(4.dp)) {
+        if (card.pressing) Pressing()
+        card.notice?.let { NoticeBox(it, onSeen) }
+    }
+}
+
+/** One task. Send back undoes Approve, so nothing is asked. */
+@Composable
+private fun TaskRow(
+    task: Task,
+    day: String,
+    buttons: Boolean,
+    can: Boolean,
+    onApprove: (Boolean) -> Unit,
+) = FlowRow(
+    Modifier.fillMaxWidth(),
+    Arrangement.SpaceBetween,
+    itemVerticalAlignment = Alignment.CenterVertically,
+) {
+    val title = childText(task.title)
+    val claimed = task.state == CLAIMED
+    val approved = task.state == APPROVED
+    Column(Modifier.padding(end = 12.dp).semantics(mergeDescendants = true) {}) {
+        Text(title, fontWeight = if (claimed) FontWeight.SemiBold else null)
+        when {
+            claimed -> Text(
+                stringResource(R.string.todo_claimed),
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+            approved -> Quiet(stringResource(R.string.todo_approved))
+            else -> Quiet(stringResource(R.string.todo_open))
+        }
+        if (!approved && !task.counts) {
+            Quiet(stringResource(if (task.staysAfter(day)) R.string.todo_tomorrow else R.string.todo_not_today))
+        }
+    }
+    if (buttons) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val approve = stringResource(R.string.approve_spoken, title)
+        val sendBack = stringResource(R.string.send_back_spoken, title)
+        val approveHow = Modifier.semantics { contentDescription = approve }
+        val sendBackHow = Modifier.semantics { contentDescription = sendBack }
+        if (claimed) {
+            Button({ onApprove(true) }, approveHow, can, contentPadding = TIGHT) {
+                Text(stringResource(R.string.approve))
+            }
+            OutlinedButton({ onApprove(false) }, sendBackHow, can, contentPadding = TIGHT) {
+                Text(stringResource(R.string.send_back))
+            }
+        } else if (approved) {
+            TextButton({ onApprove(false) }, sendBackHow, can, contentPadding = TIGHT) {
+                Text(stringResource(R.string.send_back))
+            }
+        } else {
+            OutlinedButton({ onApprove(true) }, approveHow, can, contentPadding = TIGHT) {
+                Text(stringResource(R.string.approve))
+            }
         }
     }
 }
@@ -665,14 +776,17 @@ private fun Buttons(
                 Text(stringResource(R.string.open_later))
             }
         }
-        if (card.pressing) {
-            Quiet(
-                stringResource(R.string.pressing),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
+        if (card.pressing && !card.byList) Pressing()
     }
+}
+
+@Composable
+private fun Pressing() {
+    Quiet(
+        stringResource(R.string.pressing),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    LinearProgressIndicator(Modifier.fillMaxWidth())
 }
 
 /**
@@ -748,6 +862,10 @@ private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
                     ALLOW -> R.string.done_youtube_allow
                     else -> R.string.done_youtube_usual
                 }
+            )
+            is Press.Approve -> stringResource(
+                if (p.on) R.string.done_approve else R.string.done_send_back,
+                childText(p.task.title),
             )
             is Press.OpenUntil -> stringResource(
                 R.string.done_open,

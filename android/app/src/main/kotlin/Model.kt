@@ -52,6 +52,8 @@ data class State(
     val games: Games? = null,
     /** Null when the laptop's familymon cannot switch YouTube yet. */
     val youtube: YouTube? = null,
+    /** Null when the laptop's familymon keeps no to-do list yet. */
+    val todo: Todo? = null,
     val control: Control = Control(),
     val lastRequest: LastRequest? = null,
     val heartbeat: Heartbeat? = null,
@@ -120,6 +122,38 @@ data class YouTube(
     /** What the one button does: the opposite of what holds, and then the end of that. */
     val next: String
         get() = if (byHand != null) USUAL else if (blocked) ALLOW else BLOCK
+}
+
+const val CLAIMED = "claimed"
+const val APPROVED = "approved"
+
+/**
+ * `holds`: the unfinished list is what keeps the laptop in school time right now. It follows a
+ * press by a few seconds. `error`: why the list cannot be read; there are no tasks then.
+ */
+@Serializable
+data class Todo(
+    val holds: Boolean = false,
+    val error: String? = null,
+    val tasks: List<Task> = emptyList(),
+)
+
+/**
+ * `state`: [CLAIMED], when the child says it is done, or [APPROVED]; anything else is open.
+ * `counts`: today waits for it. An approved one does not count, nor one added too late for today.
+ * `every`: the days it comes back on, in English; null for a task that comes once.
+ */
+@Serializable
+data class Task(
+    val id: String = "",
+    val title: String = "",
+    val state: String = "open",
+    val counts: Boolean = true,
+    val every: List<String>? = null,
+) {
+    /** Is it on the list of the day after `day` too, if nobody approves it? */
+    fun staysAfter(day: String): Boolean =
+        every == null || parseDate(day)?.plusDays(1)?.dayOfWeek?.name?.lowercase(Locale.ROOT) in every
 }
 
 @Serializable
@@ -214,6 +248,19 @@ sealed interface Press {
     data class YouTubeToday(val to: String) : Press {
         override val path = "youtube"
         override val fields = mapOf("youtube" to to)
+    }
+
+    /**
+     * Approves a task, or sends it back. `day` is the date of the list the parent was looking at:
+     * the laptop refuses a press for another one.
+     */
+    data class Approve(val task: Task, val day: String, val on: Boolean) : Press {
+        override val path = "todo"
+        override val fields = mapOf(
+            "todo" to if (on) "approve" else "send-back",
+            "task" to task.id,
+            "day" to day,
+        )
     }
 
     data class OpenUntil(val until: LocalTime) : Press {

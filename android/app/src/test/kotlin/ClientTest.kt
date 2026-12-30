@@ -60,6 +60,8 @@ class ClientTest {
         assertNull(state.block.subject)
         assertEquals(30, state.extra.gamesMinutesGiven)
         assertEquals(YouTube(byHand = "allow"), state.youtube)
+        val dishes = Task("3f9c", "Empty the dishwasher", CLAIMED, every = listOf("monday", "tuesday"))
+        assertEquals(Todo(tasks = listOf(dishes)), state.todo)
         assertEquals(LastRequest("9f1c", ok = true), state.lastRequest)
         assertEquals(0, state.captureProblems["capture_tamper"])
         assertEquals("Maths", state.conflicts.single().subject)
@@ -134,6 +136,11 @@ class ClientTest {
         answer()
         client().press(Press.Games(30))
         assertEquals("games=30", server.takeRequest().body?.utf8())
+        answer()
+        client().press(Press.Approve(Task("3f9c", "Tidy up"), "2027-01-11", on = true))
+        val approved = server.takeRequest()
+        assertEquals("/todo", approved.target)
+        assertEquals("todo=approve&task=3f9c&day=2027-01-11", approved.body?.utf8())
     }
 
     @Test
@@ -183,6 +190,8 @@ class ClientTest {
     "time_left_seconds": null, "open_now": true, "open_until": "21:00"},
   "extra": {"games_minutes_given": 30, "games_minutes_max": 120, "open_until": null},
   "youtube": {"by_hand": "allow", "blocked": false},
+  "todo": {"holds": false, "error": null, "tasks": [{"id": "3f9c", "title": "Empty the dishwasher",
+    "state": "claimed", "counts": true, "every": ["monday", "tuesday"]}]},
   "control": {"enabled": true, "why_not": null, "break_minutes": 30},
   "last_request": {"id": "9f1c", "action": "extra", "ok": true, "error": null, "at": "2027-01-11T16:20:04"},
   "heartbeat": {"status": "ok", "session": "active", "age_seconds": 12.0,

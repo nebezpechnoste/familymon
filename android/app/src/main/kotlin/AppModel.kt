@@ -57,6 +57,8 @@ data class Card(
     val trouble: Trouble? = null,
     val troubleSince: LocalDateTime? = null,
     val pressing: Boolean = false,
+    /** The last one sent from here: `pressing` and `notice` are about it. */
+    val press: Press? = null,
     val notice: Notice? = null,
 ) {
     val fresh get() = state != null && trouble == null
@@ -227,7 +229,7 @@ class AppModel(
     fun press(id: String, press: Press) {
         val card = card(id) ?: return
         if (card.pressing) return
-        change(id) { it.copy(pressing = true, notice = null) }
+        change(id) { it.copy(pressing = true, press = press, notice = null) }
         viewModelScope.launch {
             val reply = dashboard(card.laptop)?.press(press) ?: Reply.NoAnswer(sent = false)
             val notice = when (reply) {
