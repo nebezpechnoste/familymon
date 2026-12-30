@@ -11,6 +11,10 @@ Several sessions work on this repository at the same time. So do not edit files 
 - **The main checkout** stays on `main` and falls behind until the nightly upgrade (`scripts/uv-upgrade.sh`) brings it along. Uncommitted files there can stop that, so do not leave any.
 - **When the work is pushed,** offer to remove the worktree. Do not remove one that belongs to another session.
 
+## Commit private changes right away
+
+After you change anything in `private/` or a setting on a laptop, run `private/commit.sh` in the same session, without asking. It commits and pushes everything in `private/`, except what looks like a secret, and first copies the current settings from the laptops, so do not edit those copies by hand. It also runs every night from cron. If it reports a problem, tell the user. These changes are data and notes, so they need no code review; a change to a script in there does.
+
 ## Code review before every push
 
 Before you push a code change you made in this repository, run the `/code-review` skill on everything that is about to be pushed. This is not optional, however small the change is.
