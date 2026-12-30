@@ -53,6 +53,7 @@
   .routine button { font: inherit; padding: 0.45rem 0.9rem; border-radius: 6px;
                     border: 1px solid #ccc; background: #f4f4f4; cursor: pointer; }
   .routine button.on { background: #1a3d7a; border-color: #1a3d7a; color: #fff; }
+  .routine button.no-games { background: #0073d1; border-color: #0073d1; color: #fff; }
   .routine button.youtube { background: #c00; border-color: #c00; color: #fff; }
   .routine label { color: var(--muted); font-size: 0.85rem; }
   .routine input { font: inherit; padding: 0.35rem; }
@@ -192,7 +193,7 @@
       {% if routine.games_off_from %}
       <button name="games" value="on">Allow games again</button>
       {% else %}
-      <button name="games" value="off"
+      <button name="games" value="off" class="no-games"
               onclick="return confirm('No more games today? Running games close in two to three minutes.')">No games today</button>
       {% endif %}
     </form>

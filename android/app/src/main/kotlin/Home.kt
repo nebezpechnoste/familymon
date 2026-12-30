@@ -64,6 +64,9 @@ private val GAME_MINUTES = listOf(15, 30, 60)
 /** Lets the four routines stand in one row on most phones. */
 private val TIGHT = PaddingValues(11.dp, 8.dp)
 
+/** Prime Video's blue, darker: white text on the bright one is hard to read. */
+private val NO_GAMES_BLUE = Color(0xFF0073D1)
+
 /** YouTube's darker red: white text on the bright one is hard to read. */
 private val YOUTUBE_RED = Color(0xFFCC0000)
 
@@ -627,7 +630,11 @@ private fun Buttons(
                     Text(stringResource(R.string.games_again))
                 }
             } else if (limited && state.games != null) {
-                OutlinedButton({ onAsk(NO_GAMES) }, enabled = can) {
+                Button(
+                    { onAsk(NO_GAMES) },
+                    enabled = can,
+                    colors = ButtonDefaults.buttonColors(NO_GAMES_BLUE, Color.White),
+                ) {
                     Text(stringResource(R.string.no_games))
                 }
             }
