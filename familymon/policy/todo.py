@@ -311,7 +311,7 @@ class TodoList:
             # It stands like that already. With an id it is written down all the
             # same: sent again after a "not done", it would count as new.
             return self
-        if said != SEND_BACK and not task.on_list(day):
+        if not task.on_list(day):
             raise TodoError(f"{task.title!r} is not on the list of {day:%d.%m.%Y}")
         entry = Entry(entry_id or secrets.token_hex(8), said, task_id, day, now, by)
         return replace(self, log=(*self.log, entry))

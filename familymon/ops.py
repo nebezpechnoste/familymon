@@ -2428,19 +2428,12 @@ def _todo_say(
 ) -> dict[str, Any]:
     from html import escape
 
-    from familymon.policy.todo import TodoError
-
     now = now or datetime.now()
     when = now.date() if day is None else _day(day)
 
-    def how(todo):
-        task = todo.task(task_id)
-        if said == "send_back" and task.id not in {d.task.id for d in todo.due(when)}:
-            # Pressed on a page from before it was removed.
-            raise TodoError(f"{task.title!r} is not on the list of {when:%d.%m.%Y}")
-        return todo.say(said, task_id, when, now=now, by=by, entry_id=entry_id)
-
-    todo = _todo_change(how, now)
+    todo = _todo_change(
+        lambda t: t.say(said, task_id, when, now=now, by=by, entry_id=entry_id), now
+    )
     task = todo.task(task_id)
     _audit(f"todo_{said}", {"id": task.id, "title": task.title, "day": when.isoformat(), "by": by})
     # A page that waits takes its next labels from Chrome's policy.

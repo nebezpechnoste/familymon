@@ -221,6 +221,22 @@ def test_a_task_that_was_removed_cannot_be_sent_back(state, monkeypatch):  # noq
     assert told == []
 
 
+def test_an_approval_of_yesterday_can_be_taken_back(state, monkeypatch):  # noqa: F811
+    told = _told(monkeypatch)
+    now = datetime.now()
+    before = now - timedelta(days=1)
+
+    def how(t):
+        t = t.add("Bananas", before.date())
+        return t.say("approve", t.tasks[0].id, before.date(), now=before, by="parent")
+
+    a = TodoStore(todo_path()).change(how, before.date()).tasks[0].id
+    assert ops.todo_show()["tasks"] == []
+    assert ops.todo_send_back(a)["unfinished"]
+    assert [t["state"] for t in ops.todo_show()["tasks"]] == ["open"]
+    assert told == [("Not done yet", "Please have another look: Bananas")]
+
+
 def test_the_same_press_twice_counts_once(state):  # noqa: F811
     (a,) = _add("Dishwasher")
     for _ in range(2):
