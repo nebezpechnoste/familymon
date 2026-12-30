@@ -43,6 +43,11 @@ def routine_requests_dir() -> Path:
     return state_dir() / "requests"
 
 
+def todo_path() -> Path:
+    """The child's to-do list and what was said about it (policy/todo.py)."""
+    return state_dir() / "todo.json"
+
+
 def limits_path() -> Path:
     """Today's limits as timekpr has them, for the dashboard (policy/today.py)."""
     return state_dir() / "limits.json"

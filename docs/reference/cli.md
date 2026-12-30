@@ -804,6 +804,59 @@ familymonctl routine stop
 
 ---
 
+## todo
+
+The child's to-do list. A parent puts tasks on it and approves them when they are done. **This version only keeps the list: an unfinished list closes nothing.** There are no MCP tools and no dashboard buttons for it yet.
+
+### todo show
+
+```
+familymonctl todo show [--day YYYY-MM-DD] [--json]
+```
+
+- Prints the tasks of a day (default today) with their id and state: `open`, `claimed` (the child says it is done) or `approved`. Tasks for other days follow.
+- `--json` keys: `day`, `tasks` (`id`, `title`, `every` (day names, or null for a one-off task), `start`, `holds_from`, `state`, `counts`), `other_tasks`, `unfinished` (a task that counts on that day is not approved), `enabled` (`todo.enabled` in the policy), `enforced` (always false in this version).
+
+### todo add
+
+```
+familymonctl todo add TITLE [--every DAYS] [--start YYYY-MM-DD]
+```
+
+| Option | Type | Default | Meaning |
+|---|---|---|---|
+| `--every` | `daily`, `weekdays`, `weekends`, or days such as `mon,thu` | once | The days on which the task comes back. A one-off task stays on the list until it is approved. |
+| `--start` | date | today | First day, today or later. |
+
+A task for today counts today when it is school time at that moment or the list is still unfinished. Otherwise the day has opened already: the task is shown at once and counts from the next day (`holds_from`).
+
+### todo approve and todo send-back
+
+```
+familymonctl todo approve TASK_ID [--day YYYY-MM-DD]
+familymonctl todo send-back TASK_ID [--day YYYY-MM-DD]
+```
+
+`approve` says, as a parent, that the task is done on that day (default today). `send-back` takes back the child's "done" or an approval.
+
+### todo remove
+
+```
+familymonctl todo remove TASK_ID
+```
+
+Takes the task off the list from today on. Earlier days keep it.
+
+All of them: a list that cannot be read is reported and left as it is, never replaced by an empty one. Each change writes an event (`todo_add`, `todo_approve`, `todo_send_back`, `todo_remove`).
+
+```bash
+sudo familymonctl todo add "Empty the dishwasher" --every daily
+sudo familymonctl todo show
+sudo familymonctl todo approve 3f9c2a1b5d7e8064
+```
+
+---
+
 ## policy
 
 Read, validate and replace `policy.yaml` in place, without copying files around. Keys are in [config.md](config.md) section 3. These commands only read or write the file; nothing here talks to timekpr.

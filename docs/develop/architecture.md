@@ -42,6 +42,7 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `storage/recovery.py` | Damaged-DB recovery (`ensure_intact`): copies readable rows into a fresh DB, runs no stored SQL. |
 | `storage/untrusted.py` | `read_untrusted`: the only way root reads files that the kid or the dashboard's account can put there. |
 | `policy/schedule.py` | `Schedule`, `ScheduleBlock`, `SchoolBreak`, extras file. |
+| `policy/todo.py` | The to-do list: `Task`, `Entry`, `TodoList` (tasks plus an append-only log of what was said) and `TodoStore` (`todo.json`, one change at a time). Not read by the web-block tick yet. |
 | `policy/routines.py` | Manual routines: `Period`, `RoutineStore` (`routines.json`), `EffectiveSchedule` (the timetable minus free-time periods), the day's count of extra game minutes, and validation of the dashboard's request files. |
 | `policy/today.py` | Today's hours, limits and time left as timekpr has them: the `limits.json` document that root writes and the dashboard reads. |
 | `policy/importers.py` | Kings InterHigh timetable JSON importer (`--format kingsinterhigh`). |

@@ -91,6 +91,7 @@ Not conffiles:
 | `policy.yaml`: `web_block.*` | Next `familymon-webblock.timer` tick (every minute). No `enforce apply`. |
 | `policy.yaml`: `retention.screenshots_days` | Next run of `familymon-retention.timer` (daily; catches up after boot). Preview: `sudo familymonctl retention --dry-run`. No `enforce apply`. |
 | `policy.yaml`: `personal_time` | Live: the capture supervisor and the notify tick re-read it every minute, with the active grants. Preview: `sudo familymonctl personal-time`. No `enforce apply`. |
+| `policy.yaml`: `todo` | Checked and shown by `todo show`. Nothing acts on it in this version. |
 | `schedule.yaml` | Live. Every consumer re-reads it each run (notify-tick every minute, web-block every minute, `classify` every 5 minutes, dashboard per request). The capture loop does not read it. |
 | `schedule_extras.yaml` | Not live. Run `sudo familymonctl schedule refresh` (or `schedule import`). |
 | `messaging_apps.yaml` | Next tick: every capture probe is a new process and loads the list when it starts. |
@@ -113,7 +114,7 @@ Loading:
 - Must be a YAML mapping. An empty file or non-mapping raises `PolicyError("policy file is not a mapping: ...")`.
 - A missing file gives `no policy at ...` from `enforce apply|plan`, `chargeback` and `web-block`.
 - Unknown top-level keys are silently ignored. `policy validate` does not flag them either; `policy set` reports a changed unknown key as `unknown key`.
-- `familymonctl policy validate` runs every parser that reads the file (enforcement, `games.charge_browser_games_when`, `personal_time`, `web_block`, `retention`) and reports one error per failing section.
+- `familymonctl policy validate` runs every parser that reads the file (enforcement, `games.charge_browser_games_when`, `personal_time`, `web_block`, `todo`, `retention`) and reports one error per failing section.
 
 ### 3.1 Top-level keys
 
@@ -127,6 +128,7 @@ Loading:
 | `web_block` | mapping | Optional. Absent means disabled. See 3.6. | Lesson-time web blocking. | `enforce web-block` |
 | `retention` | mapping | Optional. `screenshots_days`: whole number, absent = 90, `0` = keep forever. See 3.9. | Screenshot retention. | `retention` |
 | `personal_time` | per-day map of `{from, until}` | Optional. Absent or `off` = none. See 3.10. | Evening window with no screenshots and no titles on the dashboard; game time still counts. | capture supervisor, dashboard, `schedule notify-tick` |
+| `todo` | mapping | Optional. `enabled`: `true` or `false`, absent = `false`. No other keys. | None yet: reserved for holding the day in school time until the [to-do list](cli.md#todo) is approved. | nothing in this version |
 
 Parent decides: `lockout`, hours, limits, which categories to block. Safety: `terminate`, `kill` and `shutdown` end the session abruptly.
 

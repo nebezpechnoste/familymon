@@ -38,6 +38,7 @@ from familymon.config import (
     schedule_path,
     screenshots_dir,
     state_dir,
+    todo_path,
 )
 from familymon.policy.enforcement import (
     _DAY_NAMES,
@@ -417,6 +418,7 @@ def validate_policy(text: str) -> dict[str, Any]:
     is the resolved meaning of the sections that parsed, in the words the
     parent uses (per-day windows, "unlimited", ...)."""
     from familymon.policy.personal_time import parse_personal_time
+    from familymon.policy.todo import parse_todo
     from familymon.policy.webblock import parse_web_block
     from familymon.storage.retention import screenshot_days
 
@@ -494,6 +496,10 @@ def validate_policy(text: str) -> dict[str, Any]:
     except PolicyError as e:
         errors.append(f"web_block: {e}")
     try:
+        summary["todo"] = {"enabled": parse_todo(policy)}
+    except PolicyError as e:
+        errors.append(str(e))
+    try:
         summary["retention_screenshot_days"] = screenshot_days(policy)
     except ValueError as e:
         errors.append(f"retention: {e}")
@@ -521,6 +527,7 @@ _POLICY_EFFECTS = {
     "web_block": "live at the next web-block tick (every minute)",
     "retention": "next retention run (daily); preview with retention --dry-run",
     "personal_time": "live within a minute (capture and notify re-read it every tick)",
+    "todo": "checked and shown only: this version does not hold the day in school time yet",
 }
 
 
@@ -2265,6 +2272,144 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
         "games_off_from": off.start.isoformat(timespec="seconds") if off else None,
         "youtube": youtube or "usual",
     }
+
+
+# ---------------------------------------------------------------------------
+# To-do list
+#
+# Kept, approved and shown. Nothing closes because of it yet: the web-block tick
+# does not look at it.
+# ---------------------------------------------------------------------------
+
+
+def _every(text: str) -> tuple[int, ...]:
+    """ "daily", "weekdays", "weekends" or days such as "mon,thu"."""
+    groups = {"daily": range(7), "weekdays": range(5), "weekends": range(5, 7)}
+    word = text.strip().lower()
+    if word in groups:
+        return tuple(groups[word])
+    out = []
+    for part in word.split(","):
+        found = [i for i, day in enumerate(DAY_NAMES) if part.strip() in (day, day[:3])]
+        if not found:
+            raise OpsError(f"{text!r}: give daily, weekdays, weekends or days such as mon,thu")
+        out += found
+    return tuple(out)
+
+
+def _todo_change(how, now: datetime):
+    from familymon.policy.todo import TodoError, TodoStore
+
+    try:
+        return TodoStore(todo_path()).change(how, now.date())
+    except TodoError as e:
+        raise OpsError(str(e)) from None
+
+
+def _task_dict(t) -> dict[str, Any]:
+    return {
+        "id": t.id,
+        "title": t.title,
+        "every": [DAY_NAMES[i] for i in t.weekdays] or None,
+        "start": t.start.isoformat(),
+        "holds_from": t.holds_from.isoformat(),
+    }
+
+
+def todo_show(day: str | date | None = None) -> dict[str, Any]:
+    """The list of `day` (default today) and how each task stands. `unfinished`:
+    a parent has yet to approve something that counts on that day."""
+    from familymon.policy.todo import TodoError, TodoStore, parse_todo
+
+    when = _day(day)
+    try:
+        todo = TodoStore(todo_path()).load()
+        enabled = parse_todo(load_policy(policy_path())) if policy_path().exists() else False
+    except (TodoError, PolicyError) as e:
+        raise OpsError(str(e)) from None
+    due = todo.due(when)
+    listed = {d.task.id for d in due}
+    return {
+        "day": when.isoformat(),
+        "tasks": [{**_task_dict(d.task), "state": d.state, "counts": d.holds} for d in due],
+        "other_tasks": [
+            _task_dict(t)
+            for t in todo.tasks
+            if t.id not in listed and (t.start > when or (t.repeats and t.ended is None))
+        ],
+        "unfinished": any(d.holds for d in due),
+        "enabled": enabled,
+        "enforced": False,
+    }
+
+
+def todo_add(
+    title: str,
+    *,
+    every: str | None = None,
+    start: str | date | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Put a task on the list: one-off, or repeating with `every`. On a day that
+    has opened already it is shown at once and counts from the next day."""
+    now = now or datetime.now()
+    today = now.date()
+    first = today if start is None else _day(start)
+    if first < today:
+        raise OpsError(f"{first} is over; start today or later")
+    days = _every(every) if every is not None else ()
+    school_time = first == today and routine_show(now)["school_block"]
+    added = []
+
+    def how(todo):
+        opened = first == today and not school_time and not todo.holds(today)
+        new = todo.add(title, first, days, holds_from=today + timedelta(days=1) if opened else None)
+        added.append(new.tasks[-1])
+        return new
+
+    _todo_change(how, now)
+    task = _task_dict(added[0])
+    _audit("todo_add", task)
+    return task
+
+
+def todo_remove(task_id: str, *, now: datetime | None = None) -> dict[str, Any]:
+    """Take a task off the list from today on; earlier days keep it."""
+    now = now or datetime.now()
+    task = _todo_change(lambda t: t.remove(task_id, now.date()), now).task(task_id)
+    _audit("todo_remove", {"id": task.id, "title": task.title})
+    return _task_dict(task)
+
+
+def _todo_say(said, task_id: str, day, by: str, now: datetime | None) -> dict[str, Any]:
+    now = now or datetime.now()
+    when = now.date() if day is None else _day(day)
+    todo = _todo_change(lambda t: t.say(said, task_id, when, now=now, by=by), now)
+    task = todo.task(task_id)
+    _audit(f"todo_{said}", {"id": task.id, "title": task.title, "day": when.isoformat(), "by": by})
+    return {**_task_dict(task), "day": when.isoformat(), "unfinished": todo.holds(when)}
+
+
+def todo_approve(
+    task_id: str,
+    *,
+    day: str | date | None = None,
+    by: str = "parent",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """A parent says that the task is done, for `day` (default today)."""
+    return _todo_say("approve", task_id, day, by, now)
+
+
+def todo_send_back(
+    task_id: str,
+    *,
+    day: str | date | None = None,
+    by: str = "parent",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Not done after all: takes back the child's "done" or an approval."""
+    return _todo_say("send_back", task_id, day, by, now)
 
 
 def routine_requests(*, transport=None, now: datetime | None = None) -> list[dict[str, Any]]:

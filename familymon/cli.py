@@ -1825,6 +1825,88 @@ def mcp_cmd() -> None:
 # ---- extension ----------------------------------------------------------------
 
 
+@main.group("todo")
+def todo_grp() -> None:
+    """The child's to-do list: tasks, and a parent's approval that they are done.
+
+    Nothing closes because of the list yet."""
+
+
+@todo_grp.command("show")
+@click.option("--day", default=None, help="YYYY-MM-DD (default: today).")
+@_JSON_FLAG
+def todo_show_cmd(day: str | None, as_json: bool) -> None:
+    """The list of a day and how each task stands."""
+    from familymon.ops import to_json, todo_show
+
+    r = _ops(todo_show, day)
+    if as_json:
+        click.echo(to_json(r))
+        return
+    click.echo(f"{r['day']}: {'unfinished' if r['unfinished'] else 'nothing left to do'}")
+    for t in r["tasks"]:
+        later = (
+            "" if t["counts"] or t["state"] == "approved" else f"  (counts from {t['holds_from']})"
+        )
+        click.echo(f"  {t['state']:<9} {_todo_text(t)}{later}")
+    if r["other_tasks"]:
+        click.echo("on other days:")
+    for t in r["other_tasks"]:
+        click.echo(f"  {_todo_text(t)}, from {t['start']}")
+    click.echo("the list closes nothing yet: this version only keeps it")
+
+
+def _todo_text(t: dict) -> str:
+    every = f"every {', '.join(d[:3] for d in t['every'])}" if t["every"] else "once"
+    return f"{t['id']}  {t['title']}, {every}"
+
+
+@todo_grp.command("add")
+@click.argument("title")
+@click.option("--every", default=None, help="daily, weekdays, weekends or mon,thu (default: once).")
+@click.option("--start", default=None, help="First day, YYYY-MM-DD (default: today).")
+def todo_add_cmd(title: str, every: str | None, start: str | None) -> None:
+    """Put TITLE on the list."""
+    from familymon.ops import todo_add
+
+    t = _ops(todo_add, title, every=every, start=start)
+    click.echo(f"added {_todo_text(t)}, counts from {t['holds_from']}")
+
+
+@todo_grp.command("remove")
+@click.argument("task_id")
+def todo_remove_cmd(task_id: str) -> None:
+    """Take a task off the list from today on."""
+    from familymon.ops import todo_remove
+
+    click.echo(f"removed {_todo_text(_ops(todo_remove, task_id))}")
+
+
+@todo_grp.command("approve")
+@click.argument("task_id")
+@click.option("--day", default=None, help="YYYY-MM-DD (default: today).")
+def todo_approve_cmd(task_id: str, day: str | None) -> None:
+    """Say, as a parent, that a task is done."""
+    from familymon.ops import todo_approve
+
+    _todo_said("approved", _ops(todo_approve, task_id, day=day))
+
+
+@todo_grp.command("send-back")
+@click.argument("task_id")
+@click.option("--day", default=None, help="YYYY-MM-DD (default: today).")
+def todo_send_back_cmd(task_id: str, day: str | None) -> None:
+    """Not done after all: take back the child's "done" or an approval."""
+    from familymon.ops import todo_send_back
+
+    _todo_said("sent back", _ops(todo_send_back, task_id, day=day))
+
+
+def _todo_said(what: str, r: dict) -> None:
+    left = "the list is unfinished" if r["unfinished"] else "nothing left to do"
+    click.echo(f"{what}: {r['title']} on {r['day']}; {left}")
+
+
 @main.group("extension")
 def extension_grp() -> None:
     """The lesson-block Chrome extension (closes already-open blocked tabs).
