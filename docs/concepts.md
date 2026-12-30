@@ -169,6 +169,10 @@ The parent can also [switch games off for the day](operate/today.md#no-games-tod
 
 The parent can [block or allow YouTube for the day](operate/today.md#youtube-today). `youtube` in `routines.json` holds the day and the choice. The web-block tick adds the YouTube sites to the blocked ones, with or without a lesson, or takes them out of a lesson's block. A block by hand wins over `allow_domains`. The times of "allow" are kept in `youtube_allowed`: YouTube seen in them is no conflict and brings no live warning. The process sweep outside a lesson is the one of "no games today".
 
+### 5.5 The to-do list
+
+With `todo.enabled` in the policy, a day stays in school time until a parent has approved every task on the [to-do list](reference/cli.md#todo) of that day, on weekends and in school breaks too. The child cannot approve anything. A task added after the day has opened counts from the next day. Free time switched on by hand is the way past the list for a day.
+
 ## 6. What is enforced by whom
 
 | Concern | Enforced by | Mechanism | Runs as | Cadence |

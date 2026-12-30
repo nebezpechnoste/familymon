@@ -1227,10 +1227,12 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         policy_path,
         routines_path,
         schedule_path,
+        todo_path,
     )
     from familymon.policy.crx import load_extension_ref
     from familymon.policy.enforcement import PolicyError, load_policy
     from familymon.policy.routines import RoutineStore, load_effective_schedule
+    from familymon.policy.todo import list_holds
     from familymon.policy.webblock import (
         BREAK_DAY_SUBJECT,
         CHROME_POLICY_DIR,
@@ -1278,6 +1280,9 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
     now = datetime.now()
     extension = load_extension_ref() if cfg.enabled else None
     off = routines.games_off(now)
+    todo, todo_error = list_holds(policy, todo_path(), now.date())
+    if todo_error:
+        click.echo(f"warning: the to-do list holds the day, it cannot be used: {todo_error}")
     plan = plan_web_block(
         cfg,
         schedule,
@@ -1288,6 +1293,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         no_games=off is not None and now >= off.start,
         no_private=off is not None,
         youtube=routines.youtube(now),
+        todo=todo,
     )
     path = CHROME_POLICY_DIR / POLICY_FILE_NAME
 
@@ -1348,6 +1354,8 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
                 "subject": plan.block.subject if plan.block else None,
                 "no_games": plan.no_games,
                 "youtube": plan.youtube,
+                "todo": plan.todo,
+                **({"todo_error": todo_error} if todo_error else {}),
                 "domains": len(plan.blocked) if plan.block or plan.by_hand else 0,
             },
         )
@@ -1379,6 +1387,16 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
             click.echo(f"closed, {by_hand.lower()}: {', '.join(names)} ({len(closed)} process(es))")
             return
         b = plan.block
+        if plan.todo:
+            send_as(
+                user,
+                "Your to-do list isn't approved yet",
+                f"{', '.join(n.capitalize() for n in names)} isn't available until a parent "
+                "has approved everything on it.",
+                icon="dialog-warning",
+            )
+            click.echo(f"closed, to-do list: {', '.join(names)} ({len(closed)} process(es))")
+            return
         hint = " Use Chrome for lessons."
         if plan.upcoming:
             phase = f"lesson starts at {b.start:%H:%M}"
@@ -1829,7 +1847,8 @@ def mcp_cmd() -> None:
 def todo_grp() -> None:
     """The child's to-do list: tasks, and a parent's approval that they are done.
 
-    Nothing closes because of the list yet."""
+    With `todo.enabled` in the policy the day stays in school time until every
+    task of the day is approved. Free time switched on by hand lifts that."""
 
 
 @todo_grp.command("show")
@@ -1853,7 +1872,10 @@ def todo_show_cmd(day: str | None, as_json: bool) -> None:
         click.echo("on other days:")
     for t in r["other_tasks"]:
         click.echo(f"  {_todo_text(t)}, from {t['start']}")
-    click.echo("the list closes nothing yet: this version only keeps it")
+    if not r["enforced"]:
+        click.echo("the list closes nothing: it needs todo.enabled and web_block.enabled")
+    elif r["unfinished"]:
+        click.echo("school time until everything is approved, unless free time is switched on")
 
 
 def _todo_text(t: dict) -> str:

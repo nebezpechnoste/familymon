@@ -91,7 +91,7 @@ Not conffiles:
 | `policy.yaml`: `web_block.*` | Next `familymon-webblock.timer` tick (every minute). No `enforce apply`. |
 | `policy.yaml`: `retention.screenshots_days` | Next run of `familymon-retention.timer` (daily; catches up after boot). Preview: `sudo familymonctl retention --dry-run`. No `enforce apply`. |
 | `policy.yaml`: `personal_time` | Live: the capture supervisor and the notify tick re-read it every minute, with the active grants. Preview: `sudo familymonctl personal-time`. No `enforce apply`. |
-| `policy.yaml`: `todo` | Checked and shown by `todo show`. Nothing acts on it in this version. |
+| `policy.yaml`: `todo` | Next `familymon-webblock.timer` tick (every minute). No `enforce apply`. |
 | `schedule.yaml` | Live. Every consumer re-reads it each run (notify-tick every minute, web-block every minute, `classify` every 5 minutes, dashboard per request). The capture loop does not read it. |
 | `schedule_extras.yaml` | Not live. Run `sudo familymonctl schedule refresh` (or `schedule import`). |
 | `messaging_apps.yaml` | Next tick: every capture probe is a new process and loads the list when it starts. |
@@ -103,7 +103,7 @@ Not conffiles:
 
 Policy files are re-read by every command on every run. No process caches `policy.yaml`.
 
-`familymonctl policy set` (and the `policy_set` MCP tool) applies nothing to timekpr. Hours, limits, lockout and game budgets need `enforce plan` then `enforce apply`. `user`, `personal_time`, `web_block` and `retention` are read by their own timers and act within minutes (`retention` irreversibly: it deletes screenshots). The result says, for each changed top-level key, what makes it take effect (`takes_effect`); `unknown key` means familymon ignores it, usually a typo. `familymonctl config set` (and `config_set`) reports the same kind of `takes effect` text for the file it wrote.
+`familymonctl policy set` (and the `policy_set` MCP tool) applies nothing to timekpr. Hours, limits, lockout and game budgets need `enforce plan` then `enforce apply`. `user`, `personal_time`, `web_block`, `todo` and `retention` are read by their own timers and act within minutes (`retention` irreversibly: it deletes screenshots). The result says, for each changed top-level key, what makes it take effect (`takes_effect`); `unknown key` means familymon ignores it, usually a typo. `familymonctl config set` (and `config_set`) reports the same kind of `takes effect` text for the file it wrote.
 
 ## 3. `policy.yaml`
 
@@ -128,7 +128,7 @@ Loading:
 | `web_block` | mapping | Optional. Absent means disabled. See 3.6. | Lesson-time web blocking. | `enforce web-block` |
 | `retention` | mapping | Optional. `screenshots_days`: whole number, absent = 90, `0` = keep forever. See 3.9. | Screenshot retention. | `retention` |
 | `personal_time` | per-day map of `{from, until}` | Optional. Absent or `off` = none. See 3.10. | Evening window with no screenshots and no titles on the dashboard; game time still counts. | capture supervisor, dashboard, `schedule notify-tick` |
-| `todo` | mapping | Optional. `enabled`: `true` or `false`, absent = `false`. No other keys. | None yet: reserved for holding the day in school time until the [to-do list](cli.md#todo) is approved. | nothing in this version |
+| `todo` | mapping | Optional. `enabled`: `true` or `false`, absent = `false`. No other keys. `true` needs `web_block.enabled: true`. | The day stays in school time until the [to-do list](cli.md#todo) is approved. | `enforce web-block` |
 
 Parent decides: `lockout`, hours, limits, which categories to block. Safety: `terminate`, `kill` and `shutdown` end the session abruptly.
 

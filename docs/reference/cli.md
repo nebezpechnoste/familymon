@@ -759,7 +759,7 @@ familymonctl routine show [--json]
 ```
 
 - Prints what is on by hand (or that the schedule applies), the web-block decision for this moment, and today's manual routines with their source (`cli`, `mcp`, `dashboard`).
-- `--json` keys: `now`, `manual` (`routine`, `label`, `start`, `end`, `until`, `source`, `note`, or null; `until` is null for the rest of the day), `continues` (the routine under a break that still holds after it, or null), `school_block` (bool), `web_block` (the same sentence as the `web-block` dry run, null without `policy.yaml`), `today` (list of periods).
+- `--json` keys: `now`, `manual` (`routine`, `label`, `start`, `end`, `until`, `source`, `note`, or null; `until` is null for the rest of the day), `continues` (the routine under a break that still holds after it, or null), `school_block` (bool), `web_block` (the same sentence as the `web-block` dry run, null without `policy.yaml`), `today` (list of periods), `todo_holds` (the [to-do list](#todo) alone keeps school time on), `todo_error` (why the list cannot be used, or null).
 - `school_block` is computed from the policy, schedule and clock. It does not say that Chrome already has the file; for that see `enforce web-block --dry-run`.
 
 ### routine start
@@ -806,7 +806,15 @@ familymonctl routine stop
 
 ## todo
 
-The child's to-do list. A parent puts tasks on it and approves them when they are done. **This version only keeps the list: an unfinished list closes nothing.** There are no MCP tools and no dashboard buttons for it yet.
+The child's to-do list. A parent puts tasks on it and approves them when they are done. There are no MCP tools and no dashboard buttons for it yet.
+
+With `todo: {enabled: true}` in the policy (it needs `web_block.enabled`), the day **stays in school time** until every task of the day is approved, on weekends and in school breaks too:
+
+- The same sites are blocked as in a lesson, and other browsers and `forbid_apps` are closed. YouTube stays as it is without a lesson; [`enforce youtube`](#enforce-youtube) works as always. Game time and the laptop's hours do not change.
+- A lesson, the morning rule and school time by hand go first, and say so on the blocked page. The list holds what is left of the day.
+- `routine start free` lifts it, until that ends. It works also when the list is damaged.
+- A list that cannot be read holds the day, and never stops the lesson rules. `enforce web-block` prints a warning, `routine show --json` has it in `todo_error`.
+- The last approval opens the day at once.
 
 ### todo show
 
@@ -815,7 +823,7 @@ familymonctl todo show [--day YYYY-MM-DD] [--json]
 ```
 
 - Prints the tasks of a day (default today) with their id and state: `open`, `claimed` (the child says it is done) or `approved`. Tasks for other days follow.
-- `--json` keys: `day`, `tasks` (`id`, `title`, `every` (day names, or null for a one-off task), `start`, `holds_from`, `state`, `counts`), `other_tasks`, `unfinished` (a task that counts on that day is not approved), `enabled` (`todo.enabled` in the policy), `enforced` (always false in this version).
+- `--json` keys: `day`, `tasks` (`id`, `title`, `every` (day names, or null for a one-off task), `start`, `holds_from`, `state`, `counts`), `other_tasks`, `unfinished` (a task that counts on that day is not approved), `enabled` (`todo.enabled` in the policy), `enforced` (`enabled`, and `web_block` is on).
 
 ### todo add
 

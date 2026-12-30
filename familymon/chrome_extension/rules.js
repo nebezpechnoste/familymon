@@ -49,5 +49,7 @@ export function normaliseConfig(raw) {
     reason: typeof raw?.reason === "string" ? raw.reason : "",
     // The parent blocked YouTube for today, lesson or not.
     no_youtube: raw?.no_youtube === true,
+    // No lesson: the to-do list is not approved yet.
+    todo: raw?.todo === true,
   };
 }

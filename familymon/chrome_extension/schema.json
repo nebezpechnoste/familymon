@@ -8,6 +8,7 @@
     "until": { "type": "string" },
     "starts": { "type": "string" },
     "reason": { "type": "string" },
-    "no_youtube": { "type": "boolean" }
+    "no_youtube": { "type": "boolean" },
+    "todo": { "type": "boolean" }
   }
 }

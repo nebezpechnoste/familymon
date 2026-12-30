@@ -70,6 +70,18 @@ def parse_todo(policy: dict[str, Any]) -> bool:
     return node["enabled"]
 
 
+def list_holds(policy: dict[str, Any], path: Path, day: date) -> tuple[bool, str | None]:
+    """Does the list hold `day`, and what is wrong with it, if anything.
+
+    Never raises: the lesson rules must go on whatever happened to the list.
+    One that cannot be read holds, or damaging it would open the day; free time
+    switched on by hand is the way out."""
+    try:
+        return parse_todo(policy) and TodoStore(path).load().holds(day), None
+    except Exception as e:  # broad on purpose, see docstring
+        return True, str(e) or type(e).__name__
+
+
 def clean_title(text: str) -> str:
     """One line of plain text that can be seen. Titles end up in notifications
     and on pages, which must still escape them, and one day come from the school."""

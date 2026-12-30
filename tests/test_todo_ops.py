@@ -1,19 +1,24 @@
-"""The to-do commands. They keep the list; nothing closes because of it yet."""
+"""The to-do commands, and the day staying in school time until the list is approved."""
 
 import json
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from click.testing import CliRunner
 from sqlalchemy import select
 
-from familymon import ops
+from familymon import cli, notify, ops
 from familymon.cli import main
-from familymon.config import db_path, todo_path
+from familymon.config import db_path, routines_path, todo_path
+from familymon.policy import webblock
+from familymon.policy.routines import RoutineStore, new_period
+from familymon.policy.schedule import Schedule, ScheduleBlock
+from familymon.policy.webblock import WebBlockConfig, describe, plan_web_block
 from familymon.storage.models import Event
 from familymon.storage.session import make_engine, make_session_factory
 from tests.test_routines import EXAMPLE, _mon, state  # noqa: F401
+from tests.test_webblock import EXT, SCHED, TABLE
 
 pytestmark = pytest.mark.usefixtures("state")
 
@@ -138,14 +143,145 @@ def test_the_policy_section_is_checked():
     with pytest.raises(ops.OpsError, match="todo must be"):
         ops.policy_write(EXAMPLE + "\ntodo: {enabled: maybe}\n")
     r = ops.policy_write(EXAMPLE + "\ntodo: {enabled: true}\n")
-    assert "does not hold" in r["takes_effect"]["todo"]
+    assert "every minute" in r["takes_effect"]["todo"]
+    # Without the lesson block there is nothing that the list could hold.
+    alone = ops.validate_policy("web_block: {enabled: false}\ntodo: {enabled: true}\n")
+    assert any("needs web_block.enabled" in e for e in alone["errors"])
 
 
-def test_an_unfinished_list_closes_nothing_yet():
-    before = ops.routine_show(_mon(15))
+# ---- the hold --------------------------------------------------------------------
+
+CFG = WebBlockConfig(enabled=True)
+
+
+def _ours(plan):
+    return plan.document["3rdparty"]["extensions"][EXT.id]
+
+
+def _enable():
     ops.policy_write(EXAMPLE + "\ntodo: {enabled: true}\n")
-    ops.todo_add("Bananas", start=TODAY, now=_mon(9))
-    assert ops.routine_show(_mon(15)) == before
+
+
+@pytest.mark.parametrize("now", [_mon(15), _mon(15) + timedelta(days=5)])  # Monday, Saturday
+@pytest.mark.parametrize("schedule", [SCHED, None])
+def test_an_unfinished_list_is_school_time(now, schedule):
+    plan = plan_web_block(CFG, schedule, now, TABLE, extension=EXT, todo=True)
+    by_hand = plan_web_block(
+        CFG, None, now, TABLE, extension=EXT, routine=new_period("school", until=None, now=now)
+    )
+    assert plan.block is not None
+    assert plan.todo
+    assert plan.blocked == by_hand.blocked
+    assert plan.document["URLBlocklist"] == by_hand.document["URLBlocklist"]
+    assert "youtube.com" not in plan.blocked  # the parent's choice for now
+    assert "until the to-do list is approved" in describe(plan)
+    ours = _ours(plan)
+    assert (ours["todo"], ours["until"], ours["active"]) == (True, "", True)
+    assert "todo" not in _ours(by_hand)
+
+
+def test_a_lesson_goes_first_and_the_list_after_it():
+    lesson = plan_web_block(CFG, SCHED, _mon(9, 30), TABLE, extension=EXT, todo=True)
+    assert lesson == plan_web_block(CFG, SCHED, _mon(9, 30), TABLE, extension=EXT)
+    assert plan_web_block(CFG, SCHED, _mon(12), TABLE, todo=True).todo
+    assert plan_web_block(CFG, SCHED, _mon(12), TABLE).block is None
+
+
+def test_free_time_by_hand_lifts_the_list():
+    free = new_period("free", until=None, now=_mon(15))
+    plan = plan_web_block(CFG, SCHED, _mon(15), TABLE, routine=free, todo=True)
+    assert plan.block is None
+    assert not plan.todo
+
+
+def test_the_buttons_for_youtube_and_games_still_count():
+    plan = plan_web_block(CFG, None, _mon(15), TABLE, extension=EXT, todo=True, youtube="block")
+    assert "youtube.com" in plan.blocked
+    assert _ours(plan)["no_youtube"]
+    games = plan_web_block(CFG, None, _mon(15), TABLE, todo=True, no_games=True)
+    assert games.todo
+    assert games.no_games
+
+
+def test_with_the_lesson_block_off_the_list_does_nothing():
+    off = plan_web_block(WebBlockConfig(enabled=False), None, _mon(15), TABLE, todo=True)
+    assert off.document is None
+
+
+def test_the_day_opens_with_the_last_approval():
+    _enable()
+    a = ops.todo_add("Dishwasher", every="daily", now=_mon(9))
+    ops.todo_add("Later", start=TODAY + timedelta(days=2), now=_mon(9))
+    # The day was open when it was added, so it holds from the next day on.
+    assert not ops.routine_show(_mon(15))["todo_holds"]
+    tue = _mon(15) + timedelta(days=1)
+    r = ops.routine_show(tue)
+    assert r["todo_holds"]
+    assert r["school_block"]
+    assert ops.todo_show(tue.date())["enforced"]
+    ops.todo_approve(a["id"], now=tue)
+    assert not ops.routine_show(tue)["school_block"]
+    ops.todo_send_back(a["id"], now=tue)
+    assert ops.routine_show(tue)["school_block"]
+
+
+def test_the_list_holds_only_when_the_policy_says_so(school_time):
+    ops.todo_add("Dishwasher", now=_mon(9))
+    school_time.clear()
+    assert not ops.todo_show(TODAY)["enforced"]
+    from familymon.policy.todo import list_holds
+
+    assert list_holds({}, todo_path(), TODAY) == (False, None)
+    assert list_holds({"todo": {"enabled": True}}, todo_path(), TODAY) == (True, None)
+
+
+def test_a_damaged_list_holds_and_says_so_but_free_time_opens():
+    _enable()
+    todo_path().write_text("{")
+    r = ops.routine_show(_mon(15))
+    assert r["todo_holds"]
+    assert "cannot be read" in r["todo_error"]
+    RoutineStore(routines_path()).save([new_period("free", until=None, now=_mon(15))])
+    assert not ops.routine_show(_mon(15))["school_block"]
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_the_tick(monkeypatch, damaged):
+    """The real command, with the file, the sweep and the notice faked."""
+    _enable()
+    make_engine(db_path())
+    if damaged:
+        todo_path().write_text("{")
+    else:
+        ops.todo_add("Dishwasher", start=datetime.now().date(), now=datetime.now())
+        d = json.loads(todo_path().read_text())
+        d["tasks"][0]["holds_from"] = d["tasks"][0]["start"]
+        todo_path().write_text(json.dumps(d))
+    written, told = [], []
+    monkeypatch.setattr(webblock, "reconcile", lambda _p, doc: written.append(doc) or True)
+    closed = [webblock.Closed(1, "/usr/lib/firefox/firefox", "browser")]
+    monkeypatch.setattr(cli, "_sweep_forbidden", lambda *_, **__: closed)
+    for tail in ("_look_after_break", "_hold_games_off", "_publish_limits"):
+        monkeypatch.setattr(cli, tail, lambda: None)
+    monkeypatch.setattr(notify, "send_as", lambda *a, **_: told.append(a[1]))
+    r = CliRunner().invoke(main, ["enforce", "web-block"])
+    assert r.exit_code == 0, r.output
+    assert "URLBlocklist" in written[0]
+    assert "until the to-do list is approved" in r.output
+    assert ("cannot be used" in r.output) == damaged
+    assert told == ["Your to-do list isn't approved yet"]
+    with make_session_factory(make_engine(db_path()))() as s:
+        (event,) = s.scalars(select(Event).where(Event.kind == "web_block"))
+    assert event.data["todo"]
+    assert ("todo_error" in event.data) == damaged
+
+
+def test_a_damaged_list_leaves_the_lesson_alone():
+    _enable()
+    todo_path().write_text("{")
+    lesson = Schedule(blocks=[ScheduleBlock("Monday", _mon(9).time(), _mon(10).time(), "Maths")])
+    plan = plan_web_block(CFG, lesson, _mon(9, 30), TABLE, todo=True)
+    assert plan.block.subject == "Maths"
 
 
 def test_the_commands():

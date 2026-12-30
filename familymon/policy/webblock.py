@@ -129,6 +129,8 @@ MORNING_SUBJECT = "Morning quiet time"
 # The same on a school-break day, where the rule may run into the afternoon,
 # and for school time switched on by hand.
 BREAK_DAY_SUBJECT = "School time"
+# The to-do list holds the day in school time.
+TODO_SUBJECT = "To-do list"
 NO_GAMES_SUBJECT = "No games today"
 NO_YOUTUBE_SUBJECT = "No YouTube today"
 # Everything the YouTube switch covers, YouTube Music included.
@@ -368,6 +370,7 @@ def chrome_policy_document(
     upcoming: bool = False,
     reason: str = "",
     no_youtube: bool = False,
+    todo: bool = False,
 ) -> dict:
     """The JSON Chrome loads. Without `blocked` only the base policy remains —
     dropping the key is how a policy is unset.
@@ -382,6 +385,7 @@ def chrome_policy_document(
     switched off for the day is blocked: "games", "youtube" or "games youtube".
     `no_youtube`: the parent blocked YouTube for the day, lesson or not, so its
     page must not promise it back after the lesson.
+    `todo`: the to-do list alone holds `block`; it has no time at which it ends.
     """
     doc = dict(BASE_POLICY)
     if private_windows:
@@ -399,10 +403,11 @@ def chrome_policy_document(
                     "blocked": list(blocked),
                     "allowed": list(allowed) if blocked else [],
                     "subject": block.subject if block is not None else "",
-                    "until": f"{block.end:%H:%M}" if block is not None else "",
+                    "until": f"{block.end:%H:%M}" if block is not None and not todo else "",
                     "starts": f"{block.start:%H:%M}" if upcoming and block is not None else "",
                     **({"reason": reason} if reason else {}),
                     **({"no_youtube": True} if no_youtube else {}),
+                    **({"todo": True} if todo else {}),
                 }
             }
         }
@@ -432,6 +437,8 @@ class WebBlockPlan:
     no_games: bool = False
     # YouTube switched by hand for the day: "block", "allow" or None.
     youtube: str | None = None
+    # True while nothing but the unfinished to-do list holds the block.
+    todo: bool = False
 
     @property
     def by_hand(self) -> tuple[str, ...]:
@@ -499,6 +506,13 @@ def manual_school_block(period: Period) -> ScheduleBlock:
     )
 
 
+def todo_block(now: datetime) -> ScheduleBlock:
+    """The synthetic block of an unfinished to-do list: the whole day."""
+    return ScheduleBlock(
+        now.strftime("%A"), clock_time(0, 0), clock_time(23, 59), TODO_SUBJECT, category="school"
+    )
+
+
 def upcoming_block(
     schedule: Schedule, now: datetime, lead_minutes: int, min_break_minutes: int
 ) -> tuple[ScheduleBlock | None, bool]:
@@ -532,7 +546,10 @@ def plan_web_block(
     no_games: bool = False,
     no_private: bool = False,
     youtube: str | None = None,
+    todo: bool = False,
 ) -> WebBlockPlan:
+    """`todo`: the to-do list of the day is unfinished. It holds the block when
+    nothing else does, on any day; free time switched on by hand lifts it."""
     if not cfg.enabled:
         return WebBlockPlan(block=None, document=None)
     manual = routine if routine is not None and routine.routine in (SCHOOL, FREE) else None
@@ -553,9 +570,12 @@ def plan_web_block(
     if block is None and schedule is not None and (cfg.lead_minutes or cfg.min_break_minutes):
         block, short_break = upcoming_block(schedule, now, cfg.lead_minutes, cfg.min_break_minutes)
         upcoming = block is not None
+    todo = todo and block is None and not lifted
+    if todo:
+        block = todo_block(now)
     break_allow = (
         cfg.morning_break_allow_domains
-        if (morning or forced) and schedule is not None and is_break_day(schedule, now)
+        if (morning or forced or todo) and schedule is not None and is_break_day(schedule, now)
         else ()
     )
     by_hand = no_games or youtube == "block"
@@ -609,11 +629,13 @@ def plan_web_block(
             private_windows=private,
             upcoming=upcoming,
             no_youtube=youtube == "block",
+            todo=todo,
         ),
         blocked=blocked,
         extension=extension,
         no_games=no_games,
         youtube=youtube,
+        todo=todo,
     )
 
 
@@ -689,6 +711,11 @@ def _describe(plan: WebBlockPlan) -> str:
     if plan.block is None:
         return f"no lesson in progress — {len(plan.blocked)} domain(s) unblocked"
     b = plan.block
+    if plan.todo:
+        return (
+            "school time until the to-do list is approved \u2014 "
+            f"{len(plan.blocked)} domain(s) blocked in Chrome"
+        )
     if plan.manual is not None:
         return (
             f"school time switched on by hand until {_until(plan.manual)} \u2014 "

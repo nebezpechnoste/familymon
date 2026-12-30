@@ -8,9 +8,12 @@ const reasons = (q.get("reason") || "").split(" ");
 const isYouTube = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|youtubekids\.com)$/.test(host);
 const off = isYouTube && q.get("no_youtube") ? "YouTube"
   : reasons.includes("games") ? "games" : "";
+const todo = !off && Boolean(q.get("todo"));
 let detail;
 if (off) {
   detail = `Your parent switched ${off} off for today`;
+} else if (todo) {
+  detail = "It opens when a parent has approved everything on your to-do list";
 } else if (starts) {
   detail = subject ? `${subject} starts at ${starts}` : `A lesson starts at ${starts}`;
 } else {
@@ -19,7 +22,9 @@ if (off) {
 if (until && !off) detail += ` (until ${until})`;
 document.getElementById("detail").textContent = detail + ".";
 document.getElementById("badge").textContent =
-  off ? `No ${off} today` : starts ? "Lesson starting" : "Lesson time";
-if (off) document.getElementById("back").textContent = "This tab was moved here by familymon.";
+  off ? `No ${off} today` : todo ? "To-do list" : starts ? "Lesson starting" : "Lesson time";
+if (off || todo) document.getElementById("back").textContent = "This tab was moved here by familymon.";
 // Keep these titles in step with LESSON_BLOCK_TITLE_RE in familymon/analyze/heuristics.py.
-document.title = off ? `${host} — blocked, no ${off} today` : `${host} — blocked during the lesson`;
+document.title = off ? `${host} — blocked, no ${off} today`
+  : todo ? `${host} — blocked until the to-do list is approved`
+  : `${host} — blocked during the lesson`;

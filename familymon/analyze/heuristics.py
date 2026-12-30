@@ -83,13 +83,15 @@ _WORK = frozenset({Category.SCHOOL, Category.HOMEWORK, Category.CODE, Category.P
 _SESSION_IDLE_REASONS = frozenset({"session_locked", "session_inactive"})
 
 # The title the lesson-block extension gives its page
-# (familymon/chrome_extension/blocked.js): "<host> — blocked during the lesson".
+# (familymon/chrome_extension/blocked.js): "<host> — blocked during the lesson",
+# and so on.
 # The kid was stopped, so the capture is plain browsing, not the messaging or
 # game site the title names; before this rule every successful block showed up
 # as a lesson-time conflict. Anchored on the host so a page merely mentioning
 # the phrase does not match.
 LESSON_BLOCK_TITLE_RE = re.compile(
-    r"^\S+ \u2014 blocked(?: during the lesson|, no (?:games|YouTube) today)\b"
+    r"^\S+ \u2014 blocked(?: during the lesson| until the to-do list is approved"
+    r"|, no (?:games|YouTube) today)\b"
 )
 
 _DOMAIN_IN_TITLE_RE = re.compile(

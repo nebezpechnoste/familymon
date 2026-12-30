@@ -241,6 +241,8 @@ def test_lesson_block_title_matches_the_extension():
     js = (Path(__file__).resolve().parents[1] / "familymon/chrome_extension/blocked.js").read_text()
     assert "`${host} — blocked during the lesson`" in js
     assert LESSON_BLOCK_TITLE_RE.match("example.com — blocked during the lesson")
+    assert "`${host} — blocked until the to-do list is approved`" in js
+    assert LESSON_BLOCK_TITLE_RE.match("poki.com — blocked until the to-do list is approved")
 
 
 # ---- windows covered by another window ------------------------------------------

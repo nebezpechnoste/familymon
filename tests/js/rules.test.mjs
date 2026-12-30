@@ -35,15 +35,17 @@ test("tabHost only sees web pages", () => {
 });
 
 test("normaliseConfig tolerates garbage", () => {
-  const idle = { active: false, blocked: [], allowed: [], subject: "", until: "", starts: "", reason: "", no_youtube: false };
+  const idle = { active: false, blocked: [], allowed: [], subject: "", until: "", starts: "", reason: "", no_youtube: false, todo: false };
   assert.deepEqual(normaliseConfig(undefined), idle);
   assert.deepEqual(normaliseConfig({ active: "yes", blocked: "x", subject: 1, starts: 918 }), idle);
   assert.deepEqual(
     normaliseConfig({ active: true, blocked: ["a.com", 3], allowed: ["b.com"], subject: "Maths", until: "10:00" }),
-    { active: true, blocked: ["a.com"], allowed: ["b.com"], subject: "Maths", until: "10:00", starts: "", reason: "", no_youtube: false });
+    { active: true, blocked: ["a.com"], allowed: ["b.com"], subject: "Maths", until: "10:00", starts: "", reason: "", no_youtube: false, todo: false });
   // `starts` is set while the block runs ahead of the lesson (policy lead_minutes).
   assert.equal(normaliseConfig({ active: true, blocked: ["a.com"], starts: "09:20" }).starts, "09:20");
   assert.equal(normaliseConfig({ active: true, blocked: ["a.com"], reason: "games" }).reason, "games");
   assert.equal(normaliseConfig({ active: true, blocked: ["a.com"], no_youtube: true }).no_youtube, true);
   assert.equal(normaliseConfig({ active: true, blocked: ["a.com"], no_youtube: "yes" }).no_youtube, false);
+  assert.equal(normaliseConfig({ active: true, todo: true }).todo, true);
+  assert.equal(normaliseConfig({ active: true, todo: "yes" }).todo, false);
 });

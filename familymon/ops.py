@@ -497,6 +497,8 @@ def validate_policy(text: str) -> dict[str, Any]:
         errors.append(f"web_block: {e}")
     try:
         summary["todo"] = {"enabled": parse_todo(policy)}
+        if summary["todo"]["enabled"] and not summary.get("web_block", {}).get("enabled", True):
+            errors.append("todo.enabled needs web_block.enabled: the list holds the lesson block")
     except PolicyError as e:
         errors.append(str(e))
     try:
@@ -527,7 +529,7 @@ _POLICY_EFFECTS = {
     "web_block": "live at the next web-block tick (every minute)",
     "retention": "next retention run (daily); preview with retention --dry-run",
     "personal_time": "live within a minute (capture and notify re-read it every tick)",
-    "todo": "checked and shown only: this version does not hold the day in school time yet",
+    "todo": "live at the next web-block tick (every minute)",
 }
 
 
@@ -2237,6 +2239,7 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
     manual periods."""
     from familymon.policy.routines import load_effective_schedule
     from familymon.policy.schedule import Schedule
+    from familymon.policy.todo import list_holds
     from familymon.policy.webblock import describe, load_domain_table, parse_web_block
     from familymon.policy.webblock import plan_web_block as plan_block
 
@@ -2247,7 +2250,8 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
     try:
         if schedule_path().exists():
             schedule = load_effective_schedule(schedule_path(), store)
-        cfg = parse_web_block(load_policy(policy_path())) if policy_path().exists() else None
+        policy = load_policy(policy_path()) if policy_path().exists() else None
+        cfg = parse_web_block(policy) if policy is not None else None
         table = load_domain_table(config_file("domains_starter.yaml"))
     except (PolicyError, ValueError, OSError, yaml.YAMLError) as e:
         raise OpsError(f"cannot work out what applies now: {e}") from None
@@ -2255,8 +2259,18 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
     off = store.games_off(now)
     no_games = off is not None and now >= off.start
     youtube = store.youtube(now)
+    todo, todo_error = list_holds(policy or {}, todo_path(), now.date())
     plan = (
-        plan_block(cfg, schedule, now, table, routine=block_by, no_games=no_games, youtube=youtube)
+        plan_block(
+            cfg,
+            schedule,
+            now,
+            table,
+            routine=block_by,
+            no_games=no_games,
+            youtube=youtube,
+            todo=todo,
+        )
         if cfg is not None
         else None
     )
@@ -2271,14 +2285,13 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
         "today": [_period_dict(p) for p in store.periods() if p.start.date() == day],
         "games_off_from": off.start.isoformat(timespec="seconds") if off else None,
         "youtube": youtube or "usual",
+        "todo_holds": bool(plan is not None and plan.todo),
+        "todo_error": todo_error,
     }
 
 
 # ---------------------------------------------------------------------------
-# To-do list
-#
-# Kept, approved and shown. Nothing closes because of it yet: the web-block tick
-# does not look at it.
+# To-do list. The web-block tick holds the day in school time by it.
 # ---------------------------------------------------------------------------
 
 
@@ -2320,11 +2333,14 @@ def todo_show(day: str | date | None = None) -> dict[str, Any]:
     """The list of `day` (default today) and how each task stands. `unfinished`:
     a parent has yet to approve something that counts on that day."""
     from familymon.policy.todo import TodoError, TodoStore, parse_todo
+    from familymon.policy.webblock import parse_web_block
 
     when = _day(day)
     try:
         todo = TodoStore(todo_path()).load()
-        enabled = parse_todo(load_policy(policy_path())) if policy_path().exists() else False
+        policy = load_policy(policy_path()) if policy_path().exists() else {}
+        enabled = parse_todo(policy)
+        enforced = enabled and parse_web_block(policy).enabled
     except (TodoError, PolicyError) as e:
         raise OpsError(str(e)) from None
     due = todo.due(when)
@@ -2339,7 +2355,7 @@ def todo_show(day: str | date | None = None) -> dict[str, Any]:
         ],
         "unfinished": any(d.holds for d in due),
         "enabled": enabled,
-        "enforced": False,
+        "enforced": enforced,
     }
 
 
@@ -2370,6 +2386,7 @@ def todo_add(
     _todo_change(how, now)
     task = _task_dict(added[0])
     _audit("todo_add", task)
+    _kick_web_block()
     return task
 
 
@@ -2378,6 +2395,7 @@ def todo_remove(task_id: str, *, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now()
     task = _todo_change(lambda t: t.remove(task_id, now.date()), now).task(task_id)
     _audit("todo_remove", {"id": task.id, "title": task.title})
+    _kick_web_block()
     return _task_dict(task)
 
 
@@ -2387,6 +2405,7 @@ def _todo_say(said, task_id: str, day, by: str, now: datetime | None) -> dict[st
     todo = _todo_change(lambda t: t.say(said, task_id, when, now=now, by=by), now)
     task = todo.task(task_id)
     _audit(f"todo_{said}", {"id": task.id, "title": task.title, "day": when.isoformat(), "by": by})
+    _kick_web_block()
     return {**_task_dict(task), "day": when.isoformat(), "unfinished": todo.holds(when)}
 
 
