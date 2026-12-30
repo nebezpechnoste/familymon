@@ -2407,6 +2407,15 @@ def todo_remove(task_id: str, *, now: datetime | None = None) -> dict[str, Any]:
     return _task_dict(task)
 
 
+def _child() -> str | None:
+    """Whom to tell. None without a usable policy: that must not fail a change
+    that has been made."""
+    try:
+        return _policy_user()
+    except OpsError, OSError, ValueError, yaml.YAMLError:
+        return None
+
+
 def _todo_say(
     said,
     task_id: str,
@@ -2417,25 +2426,38 @@ def _todo_say(
     entry_id: str | None = None,
     tell=None,
 ) -> dict[str, Any]:
+    from html import escape
+
+    from familymon.policy.todo import TodoError
+
     now = now or datetime.now()
     when = now.date() if day is None else _day(day)
-    todo = _todo_change(
-        lambda t: t.say(said, task_id, when, now=now, by=by, entry_id=entry_id), now
-    )
+
+    def how(todo):
+        task = todo.task(task_id)
+        if said == "send_back" and task.id not in {d.task.id for d in todo.due(when)}:
+            # Pressed on a page from before it was removed.
+            raise TodoError(f"{task.title!r} is not on the list of {when:%d.%m.%Y}")
+        return todo.say(said, task_id, when, now=now, by=by, entry_id=entry_id)
+
+    todo = _todo_change(how, now)
     task = todo.task(task_id)
     _audit(f"todo_{said}", {"id": task.id, "title": task.title, "day": when.isoformat(), "by": by})
     # A page that waits takes its next labels from Chrome's policy.
     _kick_web_block(wait=tell is not None)
-    if when == now.date():
-        left = sum(d.holds for d in todo.due(when))
+    if when == now.date() and (child := _child()) is not None:
+        due = todo.due(when)
+        left = sum(d.holds for d in due)
         if said == "send_back":
-            notice = ("Not done yet", f"{task.title}: please have another look.")
+            # Desktops read the body as markup, the summary not.
+            notice = ("Not done yet", f"Please have another look: {escape(task.title)}")
         elif left:
-            notice = (f"Approved: {task.title}", f"{left} left on your to-do list.")
+            notice = (f"Approved: {task.title}", f"{left} left on your to-do list for today.")
+        elif any(d.state != "approved" for d in due):
+            notice = (f"Approved: {task.title}", "That was the last one that counts today.")
         else:
             notice = (f"Approved: {task.title}", "Everything on today's to-do list is approved.")
-        with contextlib.suppress(OpsError):  # no policy yet: nobody to tell
-            (tell or _tell_child)(_policy_user(), *notice)
+        (tell or _tell_child)(child, *notice)
     return {**_task_dict(task), "day": when.isoformat(), "unfinished": todo.holds(when)}
 
 

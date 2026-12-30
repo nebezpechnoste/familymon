@@ -345,3 +345,15 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **Rejected:** a message only. A grant made by the button: it would outlive "Back to schedule" and would have to be undone by hand. Free time only: school work can be late too. Opening it when the daily limit is used up: that is another rule, with its own command.
 
 **Consequences:** a period in `routines.json` can carry `opens`, and `desired_settings` adds that time before a bedtime or a break is cut out. `opens_until` and `closes` in the results of the tools. The dashboard and the app say what a press will do to a closed laptop.
+
+## 2026-12-30 · The day stays in school time until a parent has approved the to-do list
+
+**Decided:** with `todo.enabled`, a day on which a task of the to-do list is not approved stays in school time, on weekends and in school breaks too. Only a parent's approval counts, from the dashboard, the app or the command line. A child's "done" can one day only ask for it. A task added after the day has opened does not close it again. Free time by hand lifts the list for the day.
+
+**Why:** the parent wants chores and homework done before games and chat. School time already is "work first" and closes everything needed, so there is no second kind of block to explain, and timekpr's game counter is not touched. A tick by the child that opened the day by itself would be no check at all.
+
+**A list that cannot be read holds the day:** otherwise damaging it would open the day. The lesson rules go on all the same, and free time does not need the list.
+
+**Rejected:** closing YouTube with the list as well: put off, to keep it simple; its own button works meanwhile. A stored "today is done": whether the list holds is worked out anew each minute, so that a missed tick or a restart corrects itself. A question before Approve: Send back undoes it.
+
+**Consequences:** `todo.json` with an append-only log, `familymonctl todo`, `POST /todo` with the request actions `todo-approve` and `todo-send-back`, `todo` in `/api/state` and in the extension's settings. A press names the day it is about, and root takes only today's.

@@ -162,10 +162,63 @@ def test_the_child_is_told(state, monkeypatch):  # noqa: F811
         [done] = ops.routine_requests()
         assert done["ok"], done
     assert told == [
-        ("kid", "Approved: Dishwasher", "1 left on your to-do list."),
+        ("kid", "Approved: Dishwasher", "1 left on your to-do list for today."),
         ("kid", "Approved: Bananas", "Everything on today's to-do list is approved."),
-        ("kid", "Not done yet", "Bananas: please have another look."),
+        ("kid", "Not done yet", "Please have another look: Bananas"),
     ]
+
+
+def _told(monkeypatch):
+    told = []
+    monkeypatch.setattr(ops, "_tell_child", lambda *a: told.append(a[1:]))
+    return told
+
+
+def test_what_is_left_is_told_as_it_is(state, monkeypatch):  # noqa: F811
+    told, today = _told(monkeypatch), date.today()
+    late = {"holds_from": today + timedelta(days=1)}
+    TodoStore(todo_path()).change(
+        lambda t: t.add("Bananas", today, **late).add("Tidy up", today, **late), today
+    )
+    a, b = (t["id"] for t in ops.todo_show()["tasks"])
+    ops.todo_approve(a)
+    ops.todo_approve(b)
+    assert [body for _, body in told] == [
+        "That was the last one that counts today.",
+        "Everything on today's to-do list is approved.",
+    ]
+
+
+def test_a_title_is_no_markup_and_no_option(state, monkeypatch):  # noqa: F811
+    told = _told(monkeypatch)
+    (a,) = _add("-5 shirts <b> & socks")
+    ops.todo_send_back(a)
+    assert told == [("Not done yet", "Please have another look: -5 shirts &lt;b&gt; &amp; socks")]
+    from familymon.notify import notify_argv
+
+    assert notify_argv("-a", "-b")[-3:] == ["--", "-a", "-b"]
+
+
+@pytest.mark.parametrize("bad", [b"a: [", b"\xff\xfe", b"[]", None])
+def test_an_unusable_policy_does_not_deny_what_was_saved(state, monkeypatch, bad):  # noqa: F811
+    told = _told(monkeypatch)
+    (a,) = _add("Dishwasher")
+    path = state / "policy.yaml"
+    path.unlink() if bad is None else path.write_bytes(bad)
+    write_request(routine_requests_dir(), "todo-approve", task=a, day=TODAY)
+    [done] = ops.routine_requests()
+    assert done["ok"], done
+    assert TodoStore(todo_path()).load().due(date.today())[0].state == "approved"
+    assert told == []
+
+
+def test_a_task_that_was_removed_cannot_be_sent_back(state, monkeypatch):  # noqa: F811
+    told = _told(monkeypatch)
+    (a,) = _add("Bananas", claimed=["Bananas"])
+    ops.todo_remove(a)
+    with pytest.raises(ops.OpsError, match="not on the list"):
+        ops.todo_send_back(a)
+    assert told == []
 
 
 def test_the_same_press_twice_counts_once(state):  # noqa: F811

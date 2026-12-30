@@ -34,6 +34,7 @@ def notify_argv(
         icon,
         "-t",
         str(timeout_ms),
+        "--",  # a title may start with a dash
         summary,
         body,
     ]
