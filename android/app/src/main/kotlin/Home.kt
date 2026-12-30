@@ -65,7 +65,7 @@ private val GAME_MINUTES = listOf(15, 30, 60)
 private val TIGHT = PaddingValues(11.dp, 8.dp)
 
 /** Prime Video's blue, darker: white text on the bright one is hard to read. */
-private val NO_GAMES_BLUE = Color(0xFF0073D1)
+private val GAMES_BLUE = Color(0xFF0073D1)
 
 /** YouTube's darker red: white text on the bright one is hard to read. */
 private val YOUTUBE_RED = Color(0xFFCC0000)
@@ -624,17 +624,14 @@ private fun Buttons(
         val budget = state.limits == null || state.limits.gamesLimitSeconds != null
         // A day without a limit has a budget too, only no end to it.
         val limited = budget || state.limits?.gamesLimited == true
+        val gamesColors = ButtonDefaults.buttonColors(GAMES_BLUE, Color.White)
         FillRow {
             if (state.games?.off == true) {
-                OutlinedButton({ onPress(Press.GamesToday(on = true)) }, enabled = can) {
+                Button({ onPress(Press.GamesToday(on = true)) }, enabled = can, colors = gamesColors) {
                     Text(stringResource(R.string.games_again))
                 }
             } else if (limited && state.games != null) {
-                Button(
-                    { onAsk(NO_GAMES) },
-                    enabled = can,
-                    colors = ButtonDefaults.buttonColors(NO_GAMES_BLUE, Color.White),
-                ) {
+                Button({ onAsk(NO_GAMES) }, enabled = can, colors = gamesColors) {
                     Text(stringResource(R.string.no_games))
                 }
             }
