@@ -114,7 +114,7 @@ def test_a_claim_that_root_has_taken_is_not_called_lost(state, page, claims):  #
     ops.publish_child_list()
 
     def slow_root():
-        while not list(take_claims(claims)):
+        while not take_claims(claims, time.time()):
             time.sleep(0.01)
 
     worker = threading.Thread(target=slow_root)

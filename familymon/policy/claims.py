@@ -12,7 +12,6 @@ import json
 import logging
 import os
 import secrets
-import time
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
@@ -23,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 MAX_BYTES = 512
 MAX_AGE_SECONDS = 60
-# Root's work per run. One file per task, so an honest page never gets near.
+# Read per run. One file per task, so an honest page never gets near.
 MAX_FILES = 1000
 
 
@@ -59,19 +58,39 @@ def _read(path: Path, now: float) -> tuple[str, date]:
     return task, date.fromisoformat(day)
 
 
-def take_claims(directory: Path) -> Iterator[tuple[str, date]]:
-    """Consume waiting claims, one at a time: the caller carries out each before
-    the next file goes, so that a run stopped half way loses none. Each file
-    goes, whatever it holds, or the path unit would start root again for ever.
-    It does so for what is left after MAX_FILES, too."""
+def _waiting(directory: Path) -> Iterator[Path]:
+    """One by one, never the whole directory in memory."""
     with os.scandir(directory) as entries:
-        waiting = (directory / e.name for e in entries if e.name.endswith(".json"))
-        for path in itertools.islice(waiting, MAX_FILES):
-            got = None
-            try:
-                got = _read(path, time.time())
-            except (OSError, ValueError, RecursionError) as e:
-                logger.warning("refused claim %s: %s", path.name[:40], e)
-            # Gone already: the page took it back and told the child so.
-            if discard(path) and got is not None:
-                yield got
+        for entry in entries:
+            if entry.name.endswith(".json"):
+                yield directory / entry.name
+
+
+def take_claims(directory: Path, now: float) -> list[tuple[str, date]]:
+    """Consume up to MAX_FILES waiting files, whatever they hold, and return each
+    claim once. All are taken before the first is carried out: the page takes
+    back what still lies there after some seconds."""
+    out: dict[tuple[str, date], None] = {}
+    for path in itertools.islice(_waiting(directory), MAX_FILES):
+        got = None
+        try:
+            got = _read(path, now)
+        except (OSError, ValueError, RecursionError) as e:
+            logger.warning("refused claim %s: %s", path.name[:40], e)
+        # Gone already: the page took it back and told the child so.
+        if discard(path) and got is not None:
+            out[got] = None
+    return list(out)
+
+
+def clear_old(directory: Path, now: float) -> None:
+    """Remove the files that are too old to count, however many there are. To be
+    called after the claims are carried out. Newer ones stay: the path unit
+    starts root again for them."""
+    for path in _waiting(directory):
+        try:
+            old = now - path.lstat().st_mtime > MAX_AGE_SECONDS
+        except OSError:
+            continue
+        if old:
+            discard(path)

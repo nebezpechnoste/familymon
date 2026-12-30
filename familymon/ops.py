@@ -2559,16 +2559,19 @@ def todo_claim(
 def apply_claims(now: datetime | None = None) -> int:
     """What the child's page left (familymon-claims.service): how many tasks now
     wait for a parent that did not before."""
-    from familymon.policy.claims import take_claims
+    import time as clock
 
-    changed = 0
-    for task, day in take_claims(child_list_dir() / "claims"):
+    from familymon.policy.claims import clear_old, take_claims
+
+    changed, directory, started = 0, child_list_dir() / "claims", clock.time()
+    for task, day in take_claims(directory, started):
         try:
             changed += todo_claim(task, day, now=now)
         except OpsError as e:
             log.warning("claim refused: %s", e)
         except Exception as e:  # the file is gone; the other claims still count
             log.warning("claim not carried out: %s: %s", type(e).__name__, e)
+    clear_old(directory, started)
     return changed
 
 

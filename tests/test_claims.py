@@ -122,7 +122,7 @@ def test_a_dashboard_request_is_no_claim(state, claims):  # noqa: F811
 )
 def test_a_bad_file_is_removed(claims, raw):
     _put(claims, raw)
-    assert list(take_claims(claims)) == []
+    assert take_claims(claims, time.time()) == []
     assert list(claims.iterdir()) == []
 
 
@@ -137,7 +137,7 @@ def test_only_fresh_regular_files_count(claims, tmp_path):
     os.utime(old, (time.time() - 120,) * 2)
     ahead = _put(claims, good.encode(), "ahead.json")
     os.utime(ahead, (time.time() + 120,) * 2)
-    assert list(take_claims(claims)) == []
+    assert take_claims(claims, time.time()) == []
     assert list(claims.iterdir()) == []
     assert secret.read_text() == good
 
@@ -149,34 +149,54 @@ def test_a_run_takes_so_many_files_and_leaves_the_rest_for_the_next(claims, monk
     for n in range(50):
         _put(claims, {"task": f"t{n}", "day": TODAY.isoformat()}, f"{n:04}.json")
     (claims / ".x.tmp").touch()
-    runs = [[task for task, _ in take_claims(claims)] for _ in range(4)]
+    runs = [[task for task, _ in take_claims(claims, time.time())] for _ in range(4)]
     assert [len(r) for r in runs] == [20, 20, 10, 0]
     assert sorted(task for r in runs for task in r) == sorted(f"t{n}" for n in range(50))
 
 
-def test_a_run_that_is_stopped_loses_no_claim(state, claims, monkeypatch):  # noqa: F811
-    """By its memory or time limit: what was taken is carried out already."""
+def test_many_files_for_one_task_are_one_claim(claims):
+    for n in range(30):
+        _put(claims, {"task": "a", "day": TODAY.isoformat()}, f"{n}.json")
+    assert take_claims(claims, time.time()) == [("a", TODAY)]
+
+
+def test_a_pile_is_cleared_in_one_run_but_never_a_fresh_claim(state, claims, monkeypatch):  # noqa: F811
     from familymon.policy import claims as module
 
-    tasks = _add(*(f"Task {n}" for n in range(6)))
-    for task in tasks:
+    monkeypatch.setattr(module, "MAX_FILES", 5)
+    a, b = _add("Dishwasher", "Bananas")
+    for n in range(50):
+        path = _put(claims, b"", f"{n:04}.json")
+        os.utime(path, (time.time() - 120,) * 2)
+    write_claim(claims, a, TODAY)
+    real = module.clear_old
+
+    def meanwhile(directory, now):
+        write_claim(claims, b, TODAY)  # pressed while root is at it
+        real(directory, now)
+
+    monkeypatch.setattr(module, "clear_old", meanwhile)
+    ops.apply_claims()
+    assert len(list(claims.glob("*.json"))) <= 2  # none of the pile
+    monkeypatch.setattr(module, "clear_old", real)
+    ops.apply_claims()
+    assert _states() == ["claimed", "claimed"]
+    assert list(claims.iterdir()) == []
+
+
+def test_a_slow_claim_does_not_hold_up_the_others(state, claims, monkeypatch):  # noqa: F811
+    """The page takes back what still lies there: all are taken first."""
+    for task in _add("Dishwasher", "Bananas"):
         write_claim(claims, task, TODAY)
-    real, gone = module.discard, []
+    real, left = ops.todo_claim, []
 
-    def stopped(path):
-        if len(gone) == 3:
-            raise KeyboardInterrupt
-        gone.append(path)
-        return real(path)
+    def slow(*args, **kw):
+        left.append(len(list(claims.iterdir())))
+        return real(*args, **kw)
 
-    monkeypatch.setattr(module, "discard", stopped)
-    with pytest.raises(KeyboardInterrupt):
-        ops.apply_claims()
-    assert _states().count("claimed") == 3
-    assert len(list(claims.glob("*.json"))) == 3
-    monkeypatch.setattr(module, "discard", real)
-    assert ops.apply_claims() == 3
-    assert _states() == ["claimed"] * 6
+    monkeypatch.setattr(ops, "todo_claim", slow)
+    assert ops.apply_claims() == 2
+    assert left == [0, 0]
 
 
 def test_only_a_task_of_today(state, claims):  # noqa: F811
