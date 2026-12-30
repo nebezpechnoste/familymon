@@ -9,7 +9,7 @@ import pytest
 
 from familymon import ops
 from familymon.config import child_list_dir, todo_path
-from familymon.policy.claims import MAX_FILES, claim_file, take_claims, write_claim
+from familymon.policy.claims import claim_file, take_claims, write_claim
 from familymon.policy.todo import TodoStore
 from tests.test_routines import state  # noqa: F401
 from tests.test_todo_dashboard import _add, _told
@@ -122,7 +122,7 @@ def test_a_dashboard_request_is_no_claim(state, claims):  # noqa: F811
 )
 def test_a_bad_file_is_removed(claims, raw):
     _put(claims, raw)
-    assert take_claims(claims, time.time()) == []
+    assert list(take_claims(claims)) == []
     assert list(claims.iterdir()) == []
 
 
@@ -137,36 +137,46 @@ def test_only_fresh_regular_files_count(claims, tmp_path):
     os.utime(old, (time.time() - 120,) * 2)
     ahead = _put(claims, good.encode(), "ahead.json")
     os.utime(ahead, (time.time() + 120,) * 2)
-    assert take_claims(claims, time.time()) == []
+    assert list(take_claims(claims)) == []
     assert list(claims.iterdir()) == []
     assert secret.read_text() == good
 
 
-def test_many_files_are_cleared_but_not_all_read(claims):
-    for n in range(MAX_FILES + 20):
-        _put(claims, {"task": f"t{n}", "day": TODAY.isoformat()}, f"{n:04}.json")
-    assert len(take_claims(claims, time.time())) == MAX_FILES
-    assert list(claims.iterdir()) == []
-
-
-def test_a_run_that_is_stopped_has_cleared_a_part(claims, monkeypatch):
-    """Under its memory limit root must get through any number of files."""
+def test_a_run_takes_so_many_files_and_leaves_the_rest_for_the_next(claims, monkeypatch):
     from familymon.policy import claims as module
 
-    for n in range(30):
+    monkeypatch.setattr(module, "MAX_FILES", 20)
+    for n in range(50):
         _put(claims, {"task": f"t{n}", "day": TODAY.isoformat()}, f"{n:04}.json")
+    (claims / ".x.tmp").touch()
+    runs = [[task for task, _ in take_claims(claims)] for _ in range(4)]
+    assert [len(r) for r in runs] == [20, 20, 10, 0]
+    assert sorted(task for r in runs for task in r) == sorted(f"t{n}" for n in range(50))
+
+
+def test_a_run_that_is_stopped_loses_no_claim(state, claims, monkeypatch):  # noqa: F811
+    """By its memory or time limit: what was taken is carried out already."""
+    from familymon.policy import claims as module
+
+    tasks = _add(*(f"Task {n}" for n in range(6)))
+    for task in tasks:
+        write_claim(claims, task, TODAY)
     real, gone = module.discard, []
 
     def stopped(path):
-        if len(gone) == 10:
-            raise MemoryError
+        if len(gone) == 3:
+            raise KeyboardInterrupt
         gone.append(path)
         return real(path)
 
     monkeypatch.setattr(module, "discard", stopped)
-    with pytest.raises(MemoryError):
-        take_claims(claims, time.time())
-    assert len(list(claims.glob("*.json"))) == 20
+    with pytest.raises(KeyboardInterrupt):
+        ops.apply_claims()
+    assert _states().count("claimed") == 3
+    assert len(list(claims.glob("*.json"))) == 3
+    monkeypatch.setattr(module, "discard", real)
+    assert ops.apply_claims() == 3
+    assert _states() == ["claimed"] * 6
 
 
 def test_only_a_task_of_today(state, claims):  # noqa: F811

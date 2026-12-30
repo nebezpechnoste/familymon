@@ -7,10 +7,13 @@ today, or it is refused.
 """
 
 import hashlib
+import itertools
 import json
 import logging
 import os
 import secrets
+import time
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 
@@ -21,7 +24,7 @@ logger = logging.getLogger(__name__)
 MAX_BYTES = 512
 MAX_AGE_SECONDS = 60
 # Root's work per run. One file per task, so an honest page never gets near.
-MAX_FILES = 200
+MAX_FILES = 1000
 
 
 def claim_file(directory: Path, task: str) -> Path:
@@ -56,24 +59,19 @@ def _read(path: Path, now: float) -> tuple[str, date]:
     return task, date.fromisoformat(day)
 
 
-def take_claims(directory: Path, now: float) -> list[tuple[str, date]]:
-    """Consume every waiting claim. Each file goes, whatever it holds, or the
-    path unit would start root again for ever."""
-    out: list[tuple[str, date]] = []
-    n = 0
-    # One by one, never the whole directory in memory: a run that is stopped half
-    # way has then still cleared a part, however many files there are.
+def take_claims(directory: Path) -> Iterator[tuple[str, date]]:
+    """Consume waiting claims, one at a time: the caller carries out each before
+    the next file goes, so that a run stopped half way loses none. Each file
+    goes, whatever it holds, or the path unit would start root again for ever.
+    It does so for what is left after MAX_FILES, too."""
     with os.scandir(directory) as entries:
-        for entry in entries:
-            if not entry.name.endswith(".json"):
-                continue
-            path, n, got = directory / entry.name, n + 1, None
-            if n <= MAX_FILES:
-                try:
-                    got = _read(path, now)
-                except (OSError, ValueError, RecursionError) as e:
-                    logger.warning("refused claim %s: %s", path.name[:40], e)
+        waiting = (directory / e.name for e in entries if e.name.endswith(".json"))
+        for path in itertools.islice(waiting, MAX_FILES):
+            got = None
+            try:
+                got = _read(path, time.time())
+            except (OSError, ValueError, RecursionError) as e:
+                logger.warning("refused claim %s: %s", path.name[:40], e)
             # Gone already: the page took it back and told the child so.
             if discard(path) and got is not None:
-                out.append(got)
-    return out
+                yield got

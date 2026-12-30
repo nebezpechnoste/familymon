@@ -2559,12 +2559,10 @@ def todo_claim(
 def apply_claims(now: datetime | None = None) -> int:
     """What the child's page left (familymon-claims.service): how many tasks now
     wait for a parent that did not before."""
-    import time as clock
-
     from familymon.policy.claims import take_claims
 
     changed = 0
-    for task, day in take_claims(child_list_dir() / "claims", clock.time()):
+    for task, day in take_claims(child_list_dir() / "claims"):
         try:
             changed += todo_claim(task, day, now=now)
         except OpsError as e:
