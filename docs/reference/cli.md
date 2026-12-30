@@ -806,7 +806,7 @@ familymonctl routine stop
 
 ## todo
 
-The child's to-do list. A parent puts tasks on it and approves them when they are done. There are no MCP tools and no dashboard buttons for it yet.
+The child's to-do list. A parent puts tasks on it and approves them when they are done. Approving also works on the [dashboard](../dashboard/README.md#the-to-do-list) and in the app. There are no MCP tools for it yet.
 
 With `todo: {enabled: true}` in the policy (it needs `web_block.enabled`), the day **stays in school time** until every task of the day is approved, on weekends and in school breaks too:
 
@@ -845,7 +845,7 @@ familymonctl todo approve TASK_ID [--day YYYY-MM-DD]
 familymonctl todo send-back TASK_ID [--day YYYY-MM-DD]
 ```
 
-`approve` says, as a parent, that the task is done on that day (default today). `send-back` takes back the child's "done" or an approval.
+`approve` says, as a parent, that the task is done on that day (default today). `send-back` takes back the child's "done" or an approval. The kid gets a desktop notice when it is about today.
 
 ### todo remove
 

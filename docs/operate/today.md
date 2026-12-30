@@ -14,6 +14,7 @@ One-off changes that end by themselves, at the latest at midnight. The timetable
 | More minutes for games | **+15**, **+30** or **+60 min games**: [more](#more-game-time-today) |
 | No games for the rest of the day, and everything else as usual | **No games today**: [more](#no-games-today) |
 | No YouTube for the rest of the day, or YouTube although it is school time | **Block YouTube** or **Allow YouTube**: [more](#youtube-today) |
+| To say that a task on the to-do list is done | **Approve**: [more](#approve-the-to-do-list) |
 | To end a routine | **Back to schedule**, or **End the break** |
 
 **On your phone:** the [Android app](../../android/README.md) has the same buttons on each laptop's card. Where this page says "on the dashboard", you can use it too. It differs in this:
@@ -180,6 +181,24 @@ sudo familymonctl enforce games-off
 **Check:** the box at the top of the dashboard says "No games today". As a command: `sudo familymonctl routine show --json` has `games_off_from`.
 
 **Undo:** press **Allow games again**, or run `sudo familymonctl enforce games-on`. The game time that was left comes back, extra minutes included. If you changed today's limit meanwhile, that counts too. In the last minute before midnight it is refused; the new day allows games anyway.
+
+## Approve the to-do list
+
+With the [to-do list](../reference/cli.md#todo) switched on (`todo.enabled` in the policy), the laptop stays in school time until you have approved all of today's tasks.
+
+**On the dashboard or in the app:** press **Approve** beside the task. **Send back** takes it back. The kid is told each time.
+
+**Ask your agent:** "The dishwasher is done", "Put 'buy bananas' on the list for tomorrow." Tasks are added and removed by the agent or with a command:
+
+```bash
+sudo familymonctl todo show
+sudo familymonctl todo add "Buy bananas"
+sudo familymonctl todo approve 3f9c2a1b5d7e8064
+```
+
+**Let the day open without it:** press **Free time**. The list stays as it is.
+
+**Check:** the box at the top of the dashboard no longer says "School time until the to-do list is approved".
 
 ## YouTube today
 

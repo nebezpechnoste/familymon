@@ -142,13 +142,17 @@ def submit(
     routine: str | None = None,
     until: str | None = None,
     games: int | None = None,
+    task: str | None = None,
+    day: str | None = None,
     wait_seconds: float = 12.0,
     poll_seconds: float = 0.2,
 ) -> tuple[str, str]:
     """Leave a request and wait for root's answer: its id, and "ok", "refused" (the reason
     is in the store's last_request), "timeout" (nobody took it, nothing will
     happen) or "pending" (root took it and is not done)."""
-    rid = write_request(directory, action, routine=routine, until=until, games=games)
+    rid = write_request(
+        directory, action, routine=routine, until=until, games=games, task=task, day=day
+    )
 
     def answer() -> str | None:
         last = store.last_request()

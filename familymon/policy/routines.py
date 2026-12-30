@@ -458,15 +458,19 @@ SWITCHES = (
     "youtube-allow",
     "youtube-usual",
 )
+# About one task of the to-do list, on the day whose list the parent looked at.
+TODO_ACTIONS = {"todo-approve": "approve", "todo-send-back": "send_back"}
 
 
 @dataclass(frozen=True)
 class Request:
     id: str
-    action: str  # "start", "stop", "extra" or one of SWITCHES
+    action: str  # "start", "stop", "extra", one of SWITCHES or of TODO_ACTIONS
     routine: str | None = None
     until: str | None = None  # "HH:MM"
     games: int | None = None  # minutes, with "extra"
+    task: str | None = None  # its id, with TODO_ACTIONS
+    day: date | None = None  # the same
 
 
 def write_request(
@@ -476,11 +480,14 @@ def write_request(
     routine: str | None = None,
     until: str | None = None,
     games: int | None = None,
+    task: str | None = None,
+    day: str | None = None,
 ) -> str:
     """Drop a request for root to pick up; returns its id. Runs in the
     dashboard, whose one writable directory this is."""
     rid = secrets.token_hex(8)
-    body = json.dumps({"action": action, "routine": routine, "until": until, "games": games})
+    what = {"routine": routine, "until": until, "games": games, "task": task, "day": day}
+    body = json.dumps({"action": action, **{k: v for k, v in what.items() if v is not None}})
     tmp = directory / f".{rid}.tmp"
     tmp.write_text(body)
     tmp.replace(directory / f"{rid}.json")
@@ -496,10 +503,17 @@ def _read_request(path: Path, now: float) -> Request:
     if len(data) > REQUEST_MAX_BYTES:
         raise ValueError("too large")
     raw = json.loads(data)
-    if not isinstance(raw, dict) or set(raw) - {"action", "routine", "until", "games"}:
+    if not isinstance(raw, dict) or set(raw) - {
+        "action",
+        "routine",
+        "until",
+        "games",
+        "task",
+        "day",
+    }:
         raise ValueError("not a routine request")
     action, routine, until = raw.get("action"), raw.get("routine"), raw.get("until")
-    if action not in ("start", "stop", "extra", *SWITCHES):
+    if action not in ("start", "stop", "extra", *SWITCHES, *TODO_ACTIONS):
         raise ValueError("unknown action")
     if action == "start" and routine not in ROUTINES:
         raise ValueError("unknown routine")
@@ -514,6 +528,11 @@ def _read_request(path: Path, now: float) -> Request:
         return Request(path.stem, action, None, until or None, games)
     if action in SWITCHES:
         return Request(path.stem, action)
+    if action in TODO_ACTIONS:
+        task, day = raw.get("task"), raw.get("day")
+        if not isinstance(task, str) or not isinstance(day, str) or not task:
+            raise ValueError("say which task, and of which day")
+        return Request(path.stem, action, task=task, day=date.fromisoformat(day))
     if action == "stop":
         # Only the break's own button says what it means to stop.
         routine, until = routine if routine == BREAK else None, None

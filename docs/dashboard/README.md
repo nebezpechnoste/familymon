@@ -82,6 +82,16 @@ One red button does the opposite of what holds now, for the rest of the day:
 
 It works within a few seconds, tells the kid and ends at midnight. What they cover and what not: [YouTube today](../operate/today.md#youtube-today).
 
+## The to-do list
+
+When the child has a [to-do list](../operate/today.md#approve-the-to-do-list), today's tasks are in the same box:
+
+- **Approve** says that a task is done. "says it is done" marks the ones that wait for you.
+- **Send back** says that it is not, also after you approved it by mistake.
+- "counts from tomorrow": it was added after today had opened, so it does not close today again.
+
+"School time until the to-do list is approved" means that nothing but the list keeps the laptop in school time. The last **Approve** ends that within a few seconds, and so does **Free time**, for today.
+
 ## Read the day
 
 "today" and the dates beside it move between days. The routine box is only on today's page. Reload the page to see what is new. From top to bottom:

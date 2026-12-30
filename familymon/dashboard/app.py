@@ -21,9 +21,12 @@ Routes:
   POST /routine        — switch a routine on or off (dashboard/control.py)
   POST /extra          — extra game time or a later closing time, for today
   POST /games          — no games today, or allow them again
+  POST /youtube        — YouTube blocked, allowed or as usual, for today
+  POST /todo           — approve a task of today's to-do list, or send it back
 The routes the app uses are a contract: docs/reference/dashboard-api.md.
 """
 
+import logging
 import os
 import secrets
 from base64 import b64encode
@@ -46,6 +49,7 @@ from familymon.config import (
     limits_path,
     routine_requests_dir,
     routines_path,
+    todo_path,
 )
 from familymon.dashboard.control import (
     Throttle,
@@ -56,6 +60,7 @@ from familymon.dashboard.control import (
     submit,
 )
 from familymon.policy import today as today_limits
+from familymon.policy.enforcement import _DAY_NAMES as DAY_NAMES
 from familymon.policy.routines import (
     BREAK,
     BREAK_MINUTES,
@@ -65,6 +70,7 @@ from familymon.policy.routines import (
     Period,
     RoutineStore,
 )
+from familymon.policy.todo import TodoError, TodoStore
 from familymon.policy.webblock import (
     CHROME_POLICY_DIR,
     POLICY_FILE_NAME,
@@ -85,6 +91,8 @@ from familymon.timeline import (
     personal_time_spans,
     school_break_label,
 )
+
+log = logging.getLogger(__name__)
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 LOGO = Path(__file__).parent / "logo.svg"
@@ -290,6 +298,22 @@ def create_app(
             raise HTTPException(status_code=400, detail="youtube must be block, allow or usual")
         return press(request, f"youtube-{form['youtube']}")
 
+    @app.post("/todo")
+    def answer_todo(
+        request: Request,
+        _authed: str = Depends(auth),
+        form: dict[str, str] = Depends(_button_form),
+    ) -> Response:
+        if form.get("todo") not in ("approve", "send-back"):
+            raise HTTPException(status_code=400, detail="todo must be approve or send-back")
+        if not form.get("task"):
+            raise HTTPException(status_code=400, detail="say which task")
+        try:
+            day = date.fromisoformat(form.get("day", "")).isoformat()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="day must be YYYY-MM-DD") from None
+        return press(request, f"todo-{form['todo']}", task=form["task"], day=day)
+
     @app.get("/api/state")
     def api_state(request: Request, _authed: str = Depends(auth)) -> dict[str, Any]:
         now = datetime.now()
@@ -363,6 +387,8 @@ _NOTICES = {
     "youtube-block": "YouTube closes within a few seconds.",
     "youtube-allow": "YouTube opens within a few seconds.",
     "youtube-usual": "The usual rules for YouTube apply again.",
+    "todo-approve": "Approved.",
+    "todo-send-back": "Sent back: not done yet.",
     "pending": "The laptop is still working on it.",
 }
 
@@ -376,7 +402,8 @@ async def _button_form(request: Request) -> dict[str, str]:
         if len(body) > 1024:
             raise HTTPException(status_code=413, detail="form too large")
     fields = parse_qs(body.decode("ascii", "replace"))
-    return {k: fields[k][0][:20] for k in ("routine", "until", "games", "youtube") if k in fields}
+    known = ("routine", "until", "games", "youtube", "todo", "task", "day")
+    return {k: fields[k][0][: 64 if k == "task" else 20] for k in known if k in fields}
 
 
 def _period_text(p: Period) -> str:
@@ -441,6 +468,7 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
             and no_youtube != (youtube == "block")
             and now - since > timedelta(minutes=3),
         },
+        "todo": _todo(now.date(), holds=bool(block.get("todo"))),
         "control": {
             "enabled": takes_requests and not why_not,
             "why_not": why_not,
@@ -449,6 +477,30 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
             "opens_laptop": True,
         },
         "last_request": store.last_request(),
+    }
+
+
+def _todo(day: date, *, holds: bool) -> dict[str, Any]:
+    """The list of `day`. `holds` is Chrome's side of it, as for the school block."""
+    error, due = None, ()
+    try:
+        due = TodoStore(todo_path()).load().due(day)
+    except (TodoError, OSError) as e:
+        log.warning("to-do list: %s", e)
+        error = "The to-do list cannot be read. Ask your agent to look at it."
+    return {
+        "holds": holds,
+        "error": error,
+        "tasks": [
+            {
+                "id": d.task.id,
+                "title": d.task.title,
+                "state": d.state,
+                "counts": d.holds,
+                "every": [DAY_NAMES[i] for i in d.task.weekdays] or None,
+            }
+            for d in due
+        ],
     }
 
 
@@ -498,13 +550,17 @@ def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) ->
             fresh = now - datetime.fromisoformat(str(last.get("at"))) < timedelta(minutes=2)
         except ValueError:
             fresh = False
-        what = "Not given" if last.get("action") == "extra" else "Not switched"
+        action = str(last.get("action"))
+        what = "Not given" if action == "extra" else "Not switched"
+        if action.startswith("todo-"):
+            what = "Not changed on the list"
         error = f"{what}: {last.get('error')}" if fresh else None
     return {
         "manual": _period_text(manual) if manual else None,
         "active": manual.routine if manual else "schedule",
         "then": _period_text(under) if under else None,
         "block": got["block"],
+        "todo": got["todo"],
         "limits": limits,
         "extra": got["extra"],
         "games_off_from": off_from[11:16] if (off_from := got["games"]["from"]) else None,

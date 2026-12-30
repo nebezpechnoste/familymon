@@ -57,6 +57,14 @@
   .routine button.youtube { background: #c00; border-color: #c00; color: #fff; }
   .routine label { color: var(--muted); font-size: 0.85rem; }
   .routine input { font: inherit; padding: 0.35rem; }
+  .routine ul.todo { list-style: none; margin: 0.3rem 0 0.6rem; padding: 0; }
+  .routine ul.todo li { display: flex; flex-wrap: wrap; gap: 0.3rem 0.7rem; align-items: center;
+                        padding: 0.35rem 0; border-top: 1px solid var(--line); }
+  .routine ul.todo .what { flex: 1 1 12rem; overflow-wrap: anywhere; }
+  .routine ul.todo small { color: var(--muted); }
+  .routine ul.todo .claimed small { color: #6e5300; font-weight: 600; }
+  .routine ul.todo .approved .what { color: var(--muted); }
+  .routine button.approve { background: #1b6e3a; border-color: #1b6e3a; color: #fff; }
   .routine .note { color: var(--muted); font-size: 0.85rem; margin-top: 0.5rem; }
   .routine .error { color: #7a1b1b; margin-top: 0.5rem; }
   .conflicts { border: 1px solid #e0a0a0; background: #fff5f5; border-radius: 6px;
@@ -153,7 +161,8 @@
     {% if routine.manual %}<strong>{{ routine.manual }}</strong>, switched on by hand.{% if routine.then %} Then on with {{ routine.then }}.{% endif %}
     {% else %}<strong>On schedule.</strong>
     {% endif %}
-    {% if routine.block.up %}School block is up{% if routine.block.subject %}: {{ routine.block.subject }}{% endif %}{% if routine.block.until %} (until {{ routine.block.until }}){% endif %}.
+    {% if routine.todo.holds %}<strong>School time until the to-do list is approved.</strong>
+    {% elif routine.block.up %}School block is up{% if routine.block.subject %}: {{ routine.block.subject }}{% endif %}{% if routine.block.until %} (until {{ routine.block.until }}){% endif %}.
     {% else %}No school block right now.{% endif %}
     {% if routine.games_off_from %}<div><strong>No games today</strong>, from {{ routine.games_off_from }}, switched off by hand.{% if routine.games_failing %} <strong>Not in force: the game time could not be taken away.</strong> The laptop tries again every minute.{% endif %}</div>{% endif %}
     {% if routine.youtube.by_hand == 'block' %}<div><strong>No YouTube today</strong>, blocked by hand.</div>
@@ -172,6 +181,27 @@
     {% endif %}
     {% endif %}
   </div>
+  {% if routine.todo.error %}
+  <div class="error">{{ routine.todo.error }}</div>
+  {% elif routine.todo.tasks %}
+  <div><strong>To-do list</strong></div>
+  <ul class="todo">
+    {% for t in routine.todo.tasks %}
+    <li class="{{ t.state }}">
+      <span class="what">{{ t.title }}
+        <small>{% if t.state == 'approved' %}✓ approved{% elif t.state == 'claimed' %}says it is done{% else %}not done yet{% endif %}{% if t.state != 'approved' and not t.counts %}, counts from tomorrow{% endif %}</small></span>
+      {% if routine.enabled %}
+      <form method="post" action="/todo">
+        <input type="hidden" name="task" value="{{ t.id }}">
+        <input type="hidden" name="day" value="{{ target_date }}">
+        {% if t.state != 'approved' %}<button name="todo" value="approve" class="approve" aria-label="Approve: {{ t.title }}">Approve</button>{% endif %}
+        {% if t.state != 'open' %}<button name="todo" value="send-back" aria-label="Send back: {{ t.title }}">Send back</button>{% endif %}
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
   {% if routine.enabled %}
   <form method="post" action="/routine">
     <button name="routine" value="school" class="{{ 'on' if routine.active == 'school' }}">School time</button>

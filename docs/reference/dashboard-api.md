@@ -42,6 +42,11 @@ What holds now, and today's totals. Contains no app names and no window titles.
   "extra": {"games_minutes_given": 30, "games_minutes_max": 120, "open_until": null},
   "games": {"off": false, "from": null, "failing": false},
   "youtube": {"by_hand": null, "blocked": false, "failing": false},
+  "todo": {
+    "holds": false,
+    "error": null,
+    "tasks": [{"id": "3f9c2a1b5d7e8064", "title": "Empty the dishwasher", "state": "claimed", "counts": true, "every": ["monday", "thursday"]}]
+  },
   "control": {"enabled": true, "why_not": null, "break_minutes": 30, "opens_laptop": true},
   "last_request": {"id": "9f1c…", "action": "extra", "ok": true, "error": null, "at": "2027-01-11T16:20:04"},
   "heartbeat": {"status": "ok", "session": "active", "age_seconds": 12.0, "last_capture_at": "2027-01-11T16:19:53", "checked_at": "2027-01-11T16:20:00"},
@@ -60,8 +65,9 @@ What holds now, and today's totals. Contains no app names and no window titles.
 | `extra` | `games_minutes_given` counts the game minutes given today with the buttons; `games_minutes_max` is the most they give in a day. `open_until` is the end of today's extra hours, from a button, the command line or an agent; `null` when they do not go past the normal closing time, or when `limits` is `null` |
 | `games` | `off`: the parent switched games off for the rest of the day; `from` is when they close, up to two minutes ahead. `failing`: games may still run, because the laptop has not seen for three minutes that no game time is left. `games_left_seconds` is then 0 and `block` says nothing about it, because it is no lesson block. Missing on a laptop whose familymon cannot do it: show no button |
 | `youtube` | `by_hand`: `block` or `allow` when the parent switched YouTube for the rest of the day, else `null`. `blocked`: whether Chrome blocks it now, for whatever reason; it follows a press by a few seconds. `failing`: three minutes after the press Chrome's policy still says something else. For one button: offer `usual` when `by_hand` is set, else `allow` when `blocked` is true, else `block`. A block by hand outside school time is not in `block`, because it is no lesson block. Missing on a laptop whose familymon cannot do it: show no button |
+| `todo` | Today's [to-do list](../operate/today.md#approve-the-to-do-list). `holds`: the unfinished list, and nothing else, keeps the laptop in school time, as Chrome has it; it follows a press by a few seconds. `block` is then up with the subject "To-do list" and no `until`. `error`: a sentence when the list cannot be read; `tasks` is then empty. In a task, `state` is `open`, `claimed` (the child says it is done) or `approved`. `counts`: it is not approved and counts today; false also for one added after the day had opened, which counts from the next day. `every`: the days on which it comes back, or `null` for a one-off task. Titles are plain text, never markup. Missing on a laptop whose familymon cannot do it: show no list |
 | `control` | Whether this client may press buttons, and if not, a sentence that says why. `opens_laptop`: `school` and `free` open a closed laptop; missing in an older familymon, where they do not |
-| `last_request` | How the last press went, or `null`. `id` is that of the press, as its answer gave it. `action` is `start`, `stop`, `extra`, `games-off`, `games-on`, `youtube-block`, `youtube-allow` or `youtube-usual`, or `null` for a request that could not be read |
+| `last_request` | How the last press went, or `null`. `id` is that of the press, as its answer gave it. `action` is `start`, `stop`, `extra`, `games-off`, `games-on`, `youtube-block`, `youtube-allow`, `youtube-usual`, `todo-approve` or `todo-send-back`, or `null` for a request that could not be read |
 | `heartbeat.status` | `ok`, `stale`, `dead`, `never`, `idle` (nobody logged in) or `watcher_down`; see [Is it recording?](../dashboard/README.md#is-it-recording). `session`, `age_seconds` and `last_capture_at` can be `null` |
 | `seconds_per_category`, `conflicts`, `capture_problems`, `school_break` | Today, as on the page |
 
@@ -71,7 +77,7 @@ What holds now, and today's totals. Contains no app names and no window titles.
 
 Titles come from the child's screen. Show them as plain text, never as a link or as markup.
 
-## POST /routine, POST /extra, POST /games and POST /youtube
+## POST /routine, POST /extra, POST /games, POST /youtube and POST /todo
 
 The buttons. The body is a form (`application/x-www-form-urlencoded`).
 
@@ -83,6 +89,9 @@ The buttons. The body is a form (`application/x-www-form-urlencoded`).
 | | `until` | the new closing time for today, `HH:MM`, `00:00` for midnight (not `24:00`, which is how the answers write it) |
 | `/games` | `games` | `off`: no games for the rest of today. `on`: allow them again, with the game time that was left |
 | `/youtube` | `youtube` | `block` or `allow`, for the rest of today. `usual`: back to the rules. |
+| `/todo` | `todo` | `approve`, or `send-back`: not done after all, which also takes an approval back |
+| | `task` | the `id` of the task |
+| | `day` | the `date` of the state in which the parent saw it. Another day than today is refused, so that a page left open overnight cannot approve the new day's task |
 
 `/extra` takes one of the two fields. What is refused, such as a closing time earlier than the rules or more than the day's game minutes: [extra time](../operate/today.md#one-more-hour-tonight) and [game time](../operate/today.md#more-game-time-today). Game minutes are refused while games are off.
 
@@ -98,6 +107,6 @@ The buttons. The body is a form (`application/x-www-form-urlencoded`).
 | `timeout` | The laptop did not pick it up, and it will not happen |
 | `pending` | Picked up, not finished. The result comes in `last_request`: only when its `id` is the one of this answer. Until then it is about an earlier press |
 
-A time that is no time is `refused` too. Other answers: 400 for an unknown routine, for `games` out of range or, at `/games`, neither `off` nor `on`, for any other value at `/youtube`, and for none or both of the fields of `/extra`, 403 when this client may not press (the laptop itself, a port from 1024 up, a missing `Origin`), 503 when the install takes no requests. The reason is in `detail`.
+A time that is no time is `refused` too. Other answers: 400 for an unknown routine, for `games` out of range or, at `/games`, neither `off` nor `on`, for any other value at `/youtube` or `/todo`, for a missing `task` or a `day` that is no date, and for none or both of the fields of `/extra`, 403 when this client may not press (the laptop itself, a port from 1024 up, a missing `Origin`), 503 when the install takes no requests. The reason is in `detail`.
 
 What the buttons can do, and who may press them: [tamper resistance](../develop/tamper-resistance.md#who-may-press).

@@ -66,6 +66,7 @@ from familymon.policy.routines import (
     LABELS,
     LOCKING,
     SCHOOL,
+    TODO_ACTIONS,
     GamesOff,
     Period,
     Request,
@@ -2406,13 +2407,35 @@ def todo_remove(task_id: str, *, now: datetime | None = None) -> dict[str, Any]:
     return _task_dict(task)
 
 
-def _todo_say(said, task_id: str, day, by: str, now: datetime | None) -> dict[str, Any]:
+def _todo_say(
+    said,
+    task_id: str,
+    day,
+    by: str,
+    now: datetime | None,
+    *,
+    entry_id: str | None = None,
+    tell=None,
+) -> dict[str, Any]:
     now = now or datetime.now()
     when = now.date() if day is None else _day(day)
-    todo = _todo_change(lambda t: t.say(said, task_id, when, now=now, by=by), now)
+    todo = _todo_change(
+        lambda t: t.say(said, task_id, when, now=now, by=by, entry_id=entry_id), now
+    )
     task = todo.task(task_id)
     _audit(f"todo_{said}", {"id": task.id, "title": task.title, "day": when.isoformat(), "by": by})
-    _kick_web_block()
+    # A page that waits takes its next labels from Chrome's policy.
+    _kick_web_block(wait=tell is not None)
+    if when == now.date():
+        left = sum(d.holds for d in todo.due(when))
+        if said == "send_back":
+            notice = ("Not done yet", f"{task.title}: please have another look.")
+        elif left:
+            notice = (f"Approved: {task.title}", f"{left} left on your to-do list.")
+        else:
+            notice = (f"Approved: {task.title}", "Everything on today's to-do list is approved.")
+        with contextlib.suppress(OpsError):  # no policy yet: nobody to tell
+            (tell or _tell_child)(_policy_user(), *notice)
     return {**_task_dict(task), "day": when.isoformat(), "unfinished": todo.holds(when)}
 
 
@@ -2468,6 +2491,20 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
                 elif req.action.startswith("youtube-"):
                     youtube_switch(
                         req.action.removeprefix("youtube-"), source="dashboard", now=now, tell=later
+                    )
+                elif (said := TODO_ACTIONS.get(req.action)) is not None:
+                    moment = now or datetime.now()
+                    if req.day != moment.date():
+                        raise OpsError("that was the list of another day; open today's first")
+                    # The request's id: a press counts once.
+                    _todo_say(
+                        said,
+                        req.task or "",
+                        req.day,
+                        "dashboard",
+                        moment,
+                        entry_id=rid,
+                        tell=later,
                     )
                 elif req.action == "stop":
                     routine_stop(

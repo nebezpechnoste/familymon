@@ -140,17 +140,18 @@ The dashboard is no longer purely read-only. The parent can press "Free time" or
 
 ### The request path
 
-The dashboard stays unprivileged and applies nothing. `POST /routine`, `POST /extra` and `POST /games` each write a small file into `requests/`, the one directory the unit may write (`ReadWritePaths`). `familymon-routine.path` starts `familymonctl routine apply-requests` as root. No socket, no sudo (`NoNewPrivileges=yes`), no D-Bus method.
+The dashboard stays unprivileged and applies nothing. `POST /routine`, `POST /extra`, `POST /games`, `POST /youtube` and `POST /todo` each write a small file into `requests/`, the one directory the unit may write (`ReadWritePaths`). `familymon-routine.path` starts `familymonctl routine apply-requests` as root. No socket, no sudo (`NoNewPrivileges=yes`), no D-Bus method.
 
 ### Validation by root
 
 Root (`policy/routines.py`) treats the directory as hostile input:
 
 - It opens each file without following symlinks, and accepts only a regular file of at most 1024 bytes and at most 60 seconds old.
-- It accepts only the fields `action`, `routine`, `until` and `games`. The action is one of these:
+- It accepts only the fields `action`, `routine`, `until`, `games`, `task` and `day`. The action is one of these:
   - `start` or `stop`, with one of `school`, `free`, `bedtime`, `break`, and a time;
   - `extra`, with exactly one of `games` (a whole number of minutes) or `until` (a closing time for today);
-  - `games-off`, `games-on`, `youtube-block`, `youtube-allow` or `youtube-usual`, with nothing else.
+  - `games-off`, `games-on`, `youtube-block`, `youtube-allow` or `youtube-usual`, with nothing else;
+  - `todo-approve` or `todo-send-back`, with the id of a task and today's date.
 - It removes every file it looked at, valid or not, renaming it out of the way first.
 - A request the dashboard has already taken back after waiting too long is not applied: whoever removes the file decides.
 
@@ -161,7 +162,7 @@ For `extra`, root also holds the limits itself (`familymon/ops.py`):
 
 `games-on` gives back only what `games-off` took on the same day.
 
-A compromised dashboard can therefore switch routines, which includes `free` and with it opening a laptop that is closed for the night, switch games off and on again, block or allow YouTube, and give extra time within these limits. It can do nothing else to policy or hours.
+A compromised dashboard can therefore switch routines, which includes `free` and with it opening a laptop that is closed for the night, switch games off and on again, block or allow YouTube, approve tasks of today's to-do list or send them back, and give extra time within these limits. It cannot add or remove a task. It can do nothing else to policy or hours.
 
 ### What the password opens
 
