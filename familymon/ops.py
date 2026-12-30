@@ -2311,12 +2311,21 @@ def _every(text: str) -> tuple[int, ...]:
 
 
 def _todo_change(how, now: datetime):
+    """The list as `how` made it: saving it may drop a task that is long over,
+    also the one that was changed."""
     from familymon.policy.todo import TodoError, TodoStore
 
+    made = []
+
+    def keep(todo):
+        made.append(how(todo))
+        return made[-1]
+
     try:
-        return TodoStore(todo_path()).change(how, now.date())
+        TodoStore(todo_path()).change(keep, now.date())
     except TodoError as e:
         raise OpsError(str(e)) from None
+    return made[-1]
 
 
 def _task_dict(t) -> dict[str, Any]:
@@ -2341,8 +2350,8 @@ def todo_show(day: str | date | None = None) -> dict[str, Any]:
         policy = load_policy(policy_path()) if policy_path().exists() else {}
         enabled = parse_todo(policy)
         enforced = enabled and parse_web_block(policy).enabled
-    except (TodoError, PolicyError) as e:
-        raise OpsError(str(e)) from None
+    except (TodoError, PolicyError, OSError, yaml.YAMLError) as e:
+        raise OpsError(f"cannot show the to-do list: {e}") from None
     due = todo.due(when)
     listed = {d.task.id for d in due}
     return {
@@ -2351,7 +2360,7 @@ def todo_show(day: str | date | None = None) -> dict[str, Any]:
         "other_tasks": [
             _task_dict(t)
             for t in todo.tasks
-            if t.id not in listed and (t.start > when or (t.repeats and t.ended is None))
+            if t.id not in listed and t.ended is None and (t.repeats or t.start > when)
         ],
         "unfinished": any(d.holds for d in due),
         "enabled": enabled,
@@ -2375,16 +2384,14 @@ def todo_add(
         raise OpsError(f"{first} is over; start today or later")
     days = _every(every) if every is not None else ()
     school_time = first == today and routine_show(now)["school_block"]
-    added = []
 
     def how(todo):
         opened = first == today and not school_time and not todo.holds(today)
-        new = todo.add(title, first, days, holds_from=today + timedelta(days=1) if opened else None)
-        added.append(new.tasks[-1])
-        return new
+        return todo.add(
+            title, first, days, holds_from=today + timedelta(days=1) if opened else None
+        )
 
-    _todo_change(how, now)
-    task = _task_dict(added[0])
+    task = _task_dict(_todo_change(how, now).tasks[-1])
     _audit("todo_add", task)
     _kick_web_block()
     return task

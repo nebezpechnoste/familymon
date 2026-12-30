@@ -93,6 +93,6 @@ title_patterns:
   - '^\d+\s+notifications?\s*(?:\s[—–-]\s|$)'
 
   # A tab that is still loading shows its address as the title. Familymon's
-  # own block page ("discord.com — blocked during the lesson") does too, and
-  # holds no chat.
-  - '^(?:https?://)?(?:[\w-]+\.)*(?:discord\.com|messenger\.com|web\.telegram\.org|web\.whatsapp\.com)(?:[/:]|\s[—–-]\s(?!blocked during)|$)'
+  # own block page ("discord.com — blocked during the lesson", or "until the
+  # to-do list is approved") does too, and holds no chat.
+  - '^(?:https?://)?(?:[\w-]+\.)*(?:discord\.com|messenger\.com|web\.telegram\.org|web\.whatsapp\.com)(?:[/:]|\s[—–-]\s(?!blocked (?:during the lesson|until the to-do list))|$)'

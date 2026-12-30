@@ -14,6 +14,7 @@ from familymon.config import db_path, routines_path, todo_path
 from familymon.policy import webblock
 from familymon.policy.routines import RoutineStore, new_period
 from familymon.policy.schedule import Schedule, ScheduleBlock
+from familymon.policy.todo import TodoStore
 from familymon.policy.webblock import WebBlockConfig, describe, plan_web_block
 from familymon.storage.models import Event
 from familymon.storage.session import make_engine, make_session_factory
@@ -109,6 +110,37 @@ def test_a_damaged_list_is_reported_and_left_alone(school_time):
         with pytest.raises(ops.OpsError, match="cannot be read"):
             call()
     assert todo_path().read_text() == "{"
+
+
+def test_a_policy_that_is_no_yaml_is_a_sentence():
+    (todo_path().parent / "policy.yaml").write_text("a: [")
+    with pytest.raises(ops.OpsError, match="cannot show"):
+        ops.todo_show(TODAY)
+
+
+def test_a_task_removed_before_its_first_day_is_gone(school_time):
+    t = ops.todo_add("Later", start=TODAY + timedelta(days=2), now=_mon(9))
+    assert [o["title"] for o in ops.todo_show(TODAY)["other_tasks"]] == ["Later"]
+    ops.todo_remove(t["id"], now=_mon(10))
+    assert ops.todo_show(TODAY)["other_tasks"] == []
+
+
+def test_removing_a_task_that_is_long_over(school_time):
+    """Saving drops it from the file, and that is no error."""
+    old = ops.todo_add("Bananas", now=_mon(9))
+    ops.todo_approve(old["id"], now=_mon(9))
+    daily = ops.todo_add("Dishwasher", every="daily", now=_mon(9))
+    for n in range(1, 401):
+        store = TodoStore(todo_path())
+        when = _mon(9) + timedelta(days=n)
+        if n % 40 == 0:  # often enough that the clock is not taken for a wrong one
+            store.change(
+                lambda t, w=when: t.say("approve", daily["id"], w.date(), now=w, by="p"),
+                when.date(),
+            )
+    late = _mon(9) + timedelta(days=401)
+    assert ops.todo_remove(old["id"], now=late)["title"] == "Bananas"
+    assert old["id"] not in {t.id for t in TodoStore(todo_path()).load().tasks}
 
 
 def test_changes_at_the_same_time_all_survive(school_time):

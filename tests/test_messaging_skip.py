@@ -117,6 +117,8 @@ def test_packaged_patterns_catch_web_chats(title):
         # familymon's own block page (chrome_extension/blocked.js)
         "web.whatsapp.com — blocked during the lesson - Google Chrome",
         "discord.com — blocked during the lesson",
+        "web.whatsapp.com — blocked until the to-do list is approved - Google Chrome",
+        "discord.com — blocked until the to-do list is approved",
     ],
 )
 def test_packaged_patterns_leave_other_pages_alone(title):
