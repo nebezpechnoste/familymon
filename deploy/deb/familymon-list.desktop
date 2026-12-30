@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=My to-do list
+Comment=Today's tasks, and which of them are done
+Exec=/usr/bin/google-chrome-stable http://127.0.0.1:8770/
+TryExec=/usr/bin/google-chrome-stable
+Icon=view-task
+Categories=Utility;

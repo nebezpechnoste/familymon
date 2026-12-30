@@ -171,7 +171,7 @@ The parent can [block or allow YouTube for the day](operate/today.md#youtube-tod
 
 ### 5.5 The to-do list
 
-With `todo.enabled` in the policy, a day stays in school time until a parent has approved every task on the [to-do list](reference/cli.md#todo) of that day, on weekends and in school breaks too. The child cannot approve anything. A task added after the day has opened counts from the next day. Free time switched on by hand is the way past the list for a day.
+With `todo.enabled` in the policy, a day stays in school time until a parent has approved every task on the [to-do list](reference/cli.md#todo) of that day, on weekends and in school breaks too. The child cannot approve anything: on a page of their own, [My to-do list](what-your-child-sees.md#the-childs-to-do-list), they see the tasks and can say that one is done, which only asks a parent to look. A task added after the day has opened counts from the next day. Free time switched on by hand is the way past the list for a day.
 
 ## 6. What is enforced by whom
 

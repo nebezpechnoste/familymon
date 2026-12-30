@@ -816,6 +816,8 @@ With `todo: {enabled: true}` in the policy (it needs `web_block.enabled`), the d
 - A list that cannot be read holds the day, and never stops the lesson rules. `enforce web-block` prints a warning, `routine show --json` has it in `todo_error`.
 - The last approval opens the day at once.
 
+The child sees today's tasks on a page of their own, [My to-do list](../what-your-child-sees.md#the-childs-to-do-list), and can say there that one is done (`claimed`). Two commands exist only for its [units](files-and-units.md) and are not in `--help`: `child-list` serves the page, `todo apply-claims` takes what the child marked.
+
 ### todo show
 
 ```

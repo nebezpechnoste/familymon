@@ -1196,10 +1196,10 @@ def test_bad_requests_are_refused_and_always_consumed(tmp_path):
 
 
 def test_a_directory_that_cannot_be_deleted_does_not_come_back(tmp_path, monkeypatch):
-    from familymon.policy import routines
+    from familymon.storage import untrusted
 
     (tmp_path / "x.json" / "a").mkdir(parents=True)
-    monkeypatch.setattr(routines.shutil, "rmtree", lambda *a, **k: None)
+    monkeypatch.setattr(untrusted.shutil, "rmtree", lambda *a, **k: None)
     assert len(take_requests(tmp_path, clock.time())) == 1
     assert take_requests(tmp_path, clock.time()) == [] and list(tmp_path.glob("*.json")) == []
 

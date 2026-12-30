@@ -1193,6 +1193,12 @@ def _look_after_break() -> None:
         click.echo(f"break: {c['setting']}: {c['live']} -> {c['desired']}")
 
 
+def _publish_child_list() -> None:
+    from familymon.ops import publish_child_list
+
+    publish_child_list()
+
+
 def _publish_limits() -> None:
     from familymon.ops import publish_limits_quietly
 
@@ -1256,6 +1262,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         # wait for timekpr, and two for the routines' lock too. Last
         # registered, first run.
         ctx = click.get_current_context()
+        ctx.call_on_close(_publish_child_list)
         ctx.call_on_close(_publish_limits)
         ctx.call_on_close(_hold_games_off)
         ctx.call_on_close(_look_after_break)
@@ -1392,7 +1399,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
                 user,
                 "Your to-do list isn't approved yet",
                 f"{', '.join(n.capitalize() for n in names)} isn't available until a parent "
-                "has approved everything on it.",
+                "has approved everything on it. You find it in the menu: My to-do list.",
                 icon="dialog-warning",
             )
             click.echo(f"closed, to-do list: {', '.join(names)} ({len(closed)} process(es))")
@@ -1922,6 +1929,26 @@ def todo_send_back_cmd(task_id: str, day: str | None) -> None:
     from familymon.ops import todo_send_back
 
     _todo_said("sent back", _ops(todo_send_back, task_id, day=day))
+
+
+@todo_grp.command("apply-claims", hidden=True)
+def todo_apply_claims_cmd() -> None:
+    """Take what the child marked as done on their page (familymon-claims.service)."""
+    from familymon.ops import apply_claims
+
+    click.echo(f"{_ops(apply_claims)} more task(s) wait for a parent")
+
+
+@main.command("child-list", hidden=True)
+def child_list_cmd() -> None:
+    """The page with the child's own to-do list (familymon-list.service). Takes
+    its port from familymon-list.socket."""
+    from familymon.child_list import serve
+
+    try:
+        serve()
+    except RuntimeError as e:
+        raise click.ClickException(str(e)) from None
 
 
 def _todo_said(what: str, r: dict) -> None:

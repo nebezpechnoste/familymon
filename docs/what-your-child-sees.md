@@ -17,6 +17,8 @@ These messages pop up on the child's screen, under the name "familymon":
 | You switch games off for the day | "Your parent switched games off for the rest of the day. They close at 16:07. Save your game now." When you allow them again, a message says so too. |
 | You block or allow YouTube for the day | "Your parent blocked YouTube for the rest of the day.", or "allowed". When you go back to the usual rules, a message says so too. |
 | You keep the laptop open longer with a button | "The laptop is open until 22:00 today." |
+| An app is closed because the to-do list is not approved, if you use the list | "Firefox isn't available until a parent has approved everything on it. You find it in the menu: My to-do list." |
+| You approve a task or send it back, if you use the list | "Approved: Dishwasher. 2 left on your to-do list for today.", or "Not done yet. Please have another look: Dishwasher" |
 | Private evening time begins, if you set one | Until when no pictures are taken, and that game time still counts. |
 
 An app that is closed gets three seconds to finish. Work that was not saved in it is lost.
@@ -34,6 +36,14 @@ When the normal bedtime comes or the time is used up, the laptop locks, or does 
 
 There is **no sign at the moment a picture is taken**. The child cannot open the dashboard without the password, and cannot see the records. If you want, look at a day together.
 
+### The child's to-do list
+
+"My to-do list" in the start menu opens a small page in Chrome with today's tasks: not done yet, waiting for a parent, or approved. The page is there also when you do not use the [to-do list](reference/cli.md#todo); then it says that nothing is on it.
+
+"Done" beside a task asks you to have a look. It opens nothing. The dashboard and the app then show "says it is done"; no message is sent to you. School time ends when you have approved everything.
+
+The page needs no password, so anybody at the laptop, a brother or sister too, can see the tasks and press "Done". Look before you approve. It cannot be opened from another device, and it never asks for a password: if it does, it is a fake.
+
 ## What is recorded
 
 Once a minute, while the child is logged in:
@@ -42,7 +52,7 @@ Once a minute, while the child is logged in:
 - **A picture of the whole screen,** but only when it looks different from the last ones. None is taken while the screen is locked. Chats on the list below are blacked out first.
 - **What kind of activity it was,** worked out on the laptop from titles and app names: school, games, video, chat and so on. It can be wrong.
 
-It also keeps a record of what familymon did: sites blocked, apps closed, extra time given, routines switched on by hand, and recordings that failed.
+It also keeps a record of what familymon did: sites blocked, apps closed, extra time given, routines switched on by hand, and recordings that failed. Tasks on the to-do list that were marked as done, approved or sent back are recorded too.
 
 **Who can see it.** The dashboard, and the [app](../android/README.md) on a parent's phone, show times, app names and titles, never the pictures. The pictures can be opened only by somebody with administrator rights on the laptop. They never leave it. If you use an AI agent, it can read titles and app names, and may pass them on to the company that runs its model.
 

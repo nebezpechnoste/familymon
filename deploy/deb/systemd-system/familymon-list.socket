@@ -1,0 +1,11 @@
+# The page with the child's own to-do list, on the laptop only. systemd holds the
+# port, so it stays taken while the page restarts, and the page itself runs without
+# a network. The number is CHILD_LIST_PORT in familymon/config.py.
+[Unit]
+Description=familymon to-do list for the child
+
+[Socket]
+ListenStream=127.0.0.1:8770
+
+[Install]
+WantedBy=sockets.target

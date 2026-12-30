@@ -18,21 +18,23 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 STATE_GROUP = "familymon"
+# The account of the page with the child's own to-do list. Not in STATE_GROUP.
+LIST_GROUP = "familymon-list"
 
 
-def shared_gid() -> int | None:
-    """The dashboard's group id, when running as root and the group exists."""
+def shared_gid(group: str = STATE_GROUP) -> int | None:
+    """The group's id, when running as root and the group exists."""
     if os.geteuid() != 0:
         return None
     try:
-        return grp.getgrnam(STATE_GROUP).gr_gid
+        return grp.getgrnam(group).gr_gid
     except KeyError:
         return None
 
 
-def secure(path: Path, *, shared: bool = False) -> None:
-    """Owner-only (0600/0700), or group-readable by the dashboard group
-    (0640/0750, root:familymon) when `shared` and that group exists. As root
+def secure(path: Path, *, shared: bool = False, group: str = STATE_GROUP) -> None:
+    """Owner-only (0600/0700), or group-readable by `group`, the dashboard's
+    (0640/0750, root:familymon), when `shared` and that group exists. As root
     the owner is always set to root. Missing paths and symlinks are skipped;
     failures are logged, never raised: a permissions hiccup must not stop
     capture."""
@@ -40,7 +42,7 @@ def secure(path: Path, *, shared: bool = False) -> None:
         if path.is_symlink() or not path.exists():
             return
         is_dir = path.is_dir()
-        gid = shared_gid() if shared else None
+        gid = shared_gid(group) if shared else None
         if os.geteuid() == 0:
             os.chown(path, 0, gid if gid is not None else 0, follow_symlinks=False)
         if gid is not None:

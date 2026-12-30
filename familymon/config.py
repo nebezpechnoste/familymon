@@ -48,6 +48,19 @@ def todo_path() -> Path:
     return state_dir() / "todo.json"
 
 
+# The page with the child's own list listens here, on the laptop only. The socket
+# unit, the menu entry and the extension's blocked page name it too.
+CHILD_LIST_PORT = 8770
+
+
+def child_list_dir() -> Path:
+    """What the page with the child's own list may see and write: today.json, a
+    copy of today's tasks, and claims/. Beside the state directory, which the
+    account of that page cannot enter."""
+    state = state_dir()
+    return state.with_name(f"{state.name}-list")
+
+
 def limits_path() -> Path:
     """Today's limits as timekpr has them, for the dashboard (policy/today.py)."""
     return state_dir() / "limits.json"

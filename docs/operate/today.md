@@ -198,6 +198,8 @@ sudo familymonctl todo approve 3f9c2a1b5d7e8064
 
 **Let the day open without it:** press **Free time**. The list stays as it is.
 
+Your child sees the same tasks under **My to-do list** in the start menu of the laptop and can press "Done" there. That only asks you to look ([more](../what-your-child-sees.md#the-childs-to-do-list)).
+
 **Check:** the box at the top of the dashboard no longer says "School time until the to-do list is approved".
 
 ## YouTube today

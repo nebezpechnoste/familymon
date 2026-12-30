@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import subprocess
+import threading
 from dataclasses import asdict, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -29,6 +30,7 @@ import yaml
 from familymon.config import (
     _DEFAULTS_DIR,
     capture_interval_seconds,
+    child_list_dir,
     config_file,
     db_path,
     limits_path,
@@ -2326,7 +2328,44 @@ def _todo_change(how, now: datetime):
         TodoStore(todo_path()).change(keep, now.date())
     except TodoError as e:
         raise OpsError(str(e)) from None
+    publish_child_list(now)
     return made[-1]
+
+
+def publish_child_list(now: datetime | None = None) -> None:
+    """Today's list for the child's own page (familymon/child_list.py), which may
+    see nothing else. Best effort: neither a change of the list nor the lesson
+    rules fail by it."""
+    from familymon.policy.todo import TodoError, TodoStore
+
+    directory, now = child_list_dir(), now or datetime.now()
+    if not directory.is_dir():
+        return  # the page is not installed here
+    got: dict[str, Any] = {"day": now.date().isoformat(), "error": False, "tasks": []}
+    try:
+        got["tasks"] = [
+            {"id": d.task.id, "title": d.task.title, "state": d.state, "counts": d.holds}
+            for d in TodoStore(todo_path()).load().due(now.date())
+        ]
+    except TodoError, OSError:
+        got["error"] = True
+    try:
+        got["holds"] = routine_show(now)["todo_holds"]
+    except OpsError, OSError, ValueError, yaml.YAMLError:
+        got["holds"] = False
+    path, text = directory / "today.json", json.dumps(got, ensure_ascii=False)
+    tmp = directory / f".today.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        if path.is_file() and path.read_text() == text:
+            return
+        try:
+            tmp.write_text(text)
+            perms.secure(tmp, shared=True, group=perms.LIST_GROUP)
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    except (OSError, ValueError) as e:
+        log.warning("the child's list was not written: %s", e)
 
 
 def _task_dict(t) -> dict[str, Any]:
@@ -2474,6 +2513,51 @@ def todo_send_back(
 ) -> dict[str, Any]:
     """Not done after all: takes back the child's "done" or an approval."""
     return _todo_say("send_back", task_id, day, by, now)
+
+
+def todo_claim(
+    task_id: str,
+    day: date,
+    *,
+    by: str = "child",
+    entry_id: str | None = None,
+    now: datetime | None = None,
+) -> bool:
+    """The child says "done": a parent has to look. It opens nothing, so no tick
+    and no notice. False when the task stood like that already or is approved;
+    then nothing is written down, however often it is said. A sender that may
+    send twice gives an `entry_id`, and has to bound how often it calls."""
+    now = now or datetime.now()
+    if day != now.date():
+        raise OpsError("that was the list of another day")
+    before = []
+
+    def how(todo):
+        before.append(todo)
+        return todo.say("claim", task_id, day, now=now, by=by, entry_id=entry_id)
+
+    todo = _todo_change(how, now)
+    if todo is before[0]:
+        return False
+    task = todo.task(task_id)
+    _audit("todo_claim", {"id": task.id, "title": task.title, "day": day.isoformat(), "by": by})
+    return True
+
+
+def apply_claims(now: datetime | None = None) -> int:
+    """What the child's page left (familymon-claims.service): how many tasks now
+    wait for a parent that did not before."""
+    import time as clock
+
+    from familymon.policy.claims import take_claims
+
+    changed = 0
+    for task, day in take_claims(child_list_dir() / "claims", clock.time()):
+        try:
+            changed += todo_claim(task, day, now=now)
+        except OpsError as e:
+            log.warning("claim refused: %s", e)
+    return changed
 
 
 def routine_requests(*, transport=None, now: datetime | None = None) -> list[dict[str, Any]]:

@@ -41,7 +41,6 @@ picks up and validates (`take_requests`).
 import json
 import logging
 import secrets
-import shutil
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, time, timedelta
@@ -50,7 +49,7 @@ from typing import Any, Literal
 
 from familymon.policy.enforcement import HourWindow
 from familymon.policy.schedule import Schedule, ScheduleBlock
-from familymon.storage.untrusted import read_untrusted
+from familymon.storage.untrusted import discard, read_untrusted
 
 logger = logging.getLogger(__name__)
 
@@ -563,22 +562,6 @@ def take_requests(directory: Path, now: float) -> list[tuple[str, Request | str]
             got = str(e) if type(e) is ValueError else "unreadable request"
         # Whoever removes the file decides: gone already means the dashboard
         # took the request back and told the parent so (dashboard/control.py).
-        if _remove(path):
+        if discard(path):
             out.append((rid, got))
     return out
-
-
-def _remove(path: Path) -> bool:
-    """Take a request out of the glob's sight, then delete it. The rename
-    comes first because it always works: a directory nested deeply enough
-    defeats rmtree, and would start the path unit again for ever."""
-    trash = path.with_name(f".trash-{secrets.token_hex(8)}")
-    try:
-        path.rename(trash)
-    except FileNotFoundError:
-        return False
-    if trash.is_dir() and not trash.is_symlink():
-        shutil.rmtree(trash, ignore_errors=True)
-    else:
-        trash.unlink(missing_ok=True)
-    return True

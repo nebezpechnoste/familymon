@@ -1,0 +1,9 @@
+# The child's "done" leaves a file here; root picks it up at once.
+[Unit]
+Description=familymon tasks that the child says are done
+
+[Path]
+PathExistsGlob=/var/lib/familymon-list/claims/*.json
+
+[Install]
+WantedBy=multi-user.target

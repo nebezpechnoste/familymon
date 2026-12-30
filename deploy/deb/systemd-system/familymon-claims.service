@@ -1,0 +1,12 @@
+# Whatever lies there is a claim about one task of today, "done, please look", or
+# it is refused (policy/claims.py). It can approve and open nothing. Every file is
+# consumed, valid or not, so the path unit cannot loop; several clicks in a row
+# must not trip the start limit and disable it.
+[Unit]
+Description=familymon tasks that the child says are done
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+TimeoutStartSec=120
+ExecStart=/usr/bin/familymonctl todo apply-claims

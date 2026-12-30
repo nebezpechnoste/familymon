@@ -23,6 +23,7 @@ if (until && !off) detail += ` (until ${until})`;
 document.getElementById("detail").textContent = detail + ".";
 document.getElementById("badge").textContent =
   off ? `No ${off} today` : todo ? "To-do list" : starts ? "Lesson starting" : "Lesson time";
+document.getElementById("list").hidden = !todo;
 if (off || todo) document.getElementById("back").textContent = "This tab was moved here by familymon.";
 // Keep these titles in step with LESSON_BLOCK_TITLE_RE in familymon/analyze/heuristics.py.
 document.title = off ? `${host} — blocked, no ${off} today`

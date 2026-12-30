@@ -357,3 +357,15 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **Rejected:** closing YouTube with the list as well: put off, to keep it simple; its own button works meanwhile. A stored "today is done": whether the list holds is worked out anew each minute, so that a missed tick or a restart corrects itself. A question before Approve: Send back undoes it.
 
 **Consequences:** `todo.json` with an append-only log, `familymonctl todo`, `POST /todo` with the request actions `todo-approve` and `todo-send-back`, `todo` in `/api/state` and in the extension's settings. A press names the day it is about, and root takes only today's.
+
+## 2026-12-30 · The child sees the to-do list on the laptop and can say "done"
+
+**Decided:** a small page on the laptop itself, "My to-do list" in the start menu, without a password. Anybody at the laptop sees today's tasks and can mark one as done. That is a claim: it opens nothing and approves nothing, and a parent still looks at every task. It is the second exception to the rule that the child's account gets no way to root ([the page](../develop/tamper-resistance.md#the-childs-to-do-list-page)); the parent agreed to it.
+
+**Why:** the list has to be where the child is, and a parent who sees "says it is done" knows when to look. It comes before an app on the child's phone, because it is simpler and needs nothing outside the laptop.
+
+**An account of its own, and root's own reader:** the dashboard's account can read the records and ask for free time, so a page without a password must not run as it. The reader of the dashboard's requests knows actions such as approve and free time; the one for claims knows none, so that no file in the wrong directory can become one.
+
+**Rejected:** a page of the dashboard: it has the password and the wrong account, and it refuses the laptop's own buttons on purpose. A window with check boxes (`kdialog`) run as the child: root would read the child's bytes directly, and it shows "waiting" and "approved" badly. A message to the parent for each "done": put off until there is a way that does not depend on the home network.
+
+**Consequences:** `familymon-list.socket` and `.service`, `familymon-claims.path` and `.service`, the system account `familymon-list`, `/var/lib/familymon-list/`, the event `todo_claim`. The extension's blocked page links to the list while the list holds the day.

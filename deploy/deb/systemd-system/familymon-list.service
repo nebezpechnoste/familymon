@@ -1,0 +1,33 @@
+# "My to-do list": anybody at the laptop sees today's tasks and can say "done"
+# (docs/develop/tamper-resistance.md). No password, so it gets nothing worth
+# having: an account of its own, a copy of today's list, and one directory for
+# "done". It never asks for a password either. Started by familymon-list.socket.
+[Unit]
+Description=familymon to-do list for the child
+Requires=familymon-list.socket
+
+[Service]
+User=familymon-list
+Group=familymon-list
+Environment=FAMILYMON_STATE_DIR=/var/lib/familymon
+ExecStart=/usr/bin/familymonctl child-list
+Restart=on-failure
+RestartSec=2
+PrivateNetwork=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/familymon-list/claims
+InaccessiblePaths=-/etc/familymon -/var/lib/familymon
+ProtectHome=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+MemoryMax=200M
+TasksMax=32
+LimitFSIZE=4K

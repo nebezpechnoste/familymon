@@ -1,0 +1,224 @@
+"""The child says "done": root takes it as a claim, whatever the file says."""
+
+import json
+import os
+import time
+from datetime import date, datetime, timedelta
+
+import pytest
+
+from familymon import ops
+from familymon.config import child_list_dir, todo_path
+from familymon.policy.claims import MAX_FILES, claim_file, take_claims, write_claim
+from familymon.policy.todo import TodoStore
+from tests.test_routines import state  # noqa: F401
+from tests.test_todo_dashboard import _add, _told
+
+TODAY = date.today()
+
+
+@pytest.fixture
+def claims(state):  # noqa: F811
+    path = child_list_dir() / "claims"
+    path.mkdir(parents=True)
+    return path
+
+
+def _states():
+    return [d.state for d in TodoStore(todo_path()).load().due(TODAY)]
+
+
+def _today():
+    return json.loads((child_list_dir() / "today.json").read_text())
+
+
+def _put(claims, raw, name="x.json"):
+    path = claims / name
+    path.write_bytes(raw if isinstance(raw, bytes) else json.dumps(raw).encode())
+    return path
+
+
+def test_a_claim_waits_for_a_parent_and_opens_nothing(state, claims, monkeypatch):  # noqa: F811
+    told, kicked, events = _told(monkeypatch), [], []
+    a, _ = _add("Dishwasher", "Bananas")
+    monkeypatch.setattr(ops, "_kick_web_block", lambda **_: kicked.append(1))
+    monkeypatch.setattr(ops, "_audit", lambda kind, data: events.append((kind, data["title"])))
+    write_claim(claims, a, TODAY)
+    assert ops.apply_claims() == 1
+    assert _states() == ["claimed", "open"]
+    assert TodoStore(todo_path()).load().holds(TODAY)
+    assert (told, kicked, events) == ([], [], [("todo_claim", "Dishwasher")])
+    assert list(claims.iterdir()) == []
+    assert [t["state"] for t in _today()["tasks"]] == ["claimed", "open"]
+
+
+def test_saying_it_again_writes_nothing_down(state, claims, monkeypatch):  # noqa: F811
+    (a,) = _add("Dishwasher")
+    ops.todo_claim(a, TODAY)
+    before = todo_path().read_bytes()
+    monkeypatch.setattr(ops, "_audit", lambda *_: pytest.fail("an event for nothing"))
+    for _ in range(5):
+        write_claim(claims, a, TODAY)
+        assert ops.apply_claims() == 0
+    assert todo_path().read_bytes() == before
+
+
+def test_a_claim_after_an_approval_or_a_send_back(state, claims, monkeypatch):  # noqa: F811
+    _told(monkeypatch)
+    (a,) = _add("Dishwasher")
+    ops.todo_claim(a, TODAY)
+    ops.todo_send_back(a)
+    assert _states() == ["open"]
+    assert ops.todo_claim(a, TODAY)
+    ops.todo_approve(a)
+    assert not ops.todo_claim(a, TODAY)
+    assert _states() == ["approved"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"action": "todo-approve"},
+        {"action": "start", "routine": "free"},
+        {"said": "approve"},
+        {"by": "parent"},
+    ],
+)
+def test_a_claim_names_no_action(state, claims, extra):  # noqa: F811
+    (a,) = _add("Dishwasher")
+    _put(claims, {"task": a, "day": TODAY.isoformat(), **extra})
+    assert ops.apply_claims() == 0
+    assert _states() == ["open"]
+    assert list(claims.iterdir()) == []
+    assert not (state / "routines.json").exists()
+
+
+def test_a_dashboard_request_is_no_claim(state, claims):  # noqa: F811
+    from familymon.policy.routines import write_request
+
+    (a,) = _add("Dishwasher")
+    write_request(claims, "todo-approve", task=a, day=TODAY.isoformat())
+    write_request(claims, "start", routine="free", until=None)
+    assert ops.apply_claims() == 0
+    assert _states() == ["open"]
+    assert not (state / "routines.json").exists()
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"",
+        b"[]",
+        b"\xff\xfe",
+        b"[" * 400,
+        b" " * 600,
+        {"task": "x"},
+        {"task": 1, "day": TODAY.isoformat()},
+        {"task": "", "day": TODAY.isoformat()},
+        {"task": "x" * 65, "day": TODAY.isoformat()},
+        {"task": "x", "day": "today"},
+        {"task": "x", "day": None},
+    ],
+)
+def test_a_bad_file_is_removed(claims, raw):
+    _put(claims, raw)
+    assert take_claims(claims, time.time()) == []
+    assert list(claims.iterdir()) == []
+
+
+def test_only_fresh_regular_files_count(claims, tmp_path):
+    good = json.dumps({"task": "a", "day": TODAY.isoformat()})
+    secret = tmp_path / "secret"
+    secret.write_text(good)
+    (claims / "link.json").symlink_to(secret)
+    os.mkfifo(claims / "fifo.json")
+    (claims / "dir.json" / "in").mkdir(parents=True)
+    old = _put(claims, good.encode(), "old.json")
+    os.utime(old, (time.time() - 120,) * 2)
+    ahead = _put(claims, good.encode(), "ahead.json")
+    os.utime(ahead, (time.time() + 120,) * 2)
+    assert take_claims(claims, time.time()) == []
+    assert list(claims.iterdir()) == []
+    assert secret.read_text() == good
+
+
+def test_many_files_are_cleared_but_not_all_read(claims):
+    for n in range(MAX_FILES + 20):
+        _put(claims, {"task": f"t{n}", "day": TODAY.isoformat()}, f"{n:04}.json")
+    assert len(take_claims(claims, time.time())) == MAX_FILES
+    assert list(claims.iterdir()) == []
+
+
+def test_only_a_task_of_today(state, claims):  # noqa: F811
+    (a,) = _add("Dishwasher")
+    write_claim(claims, a, TODAY - timedelta(days=1))
+    write_claim(claims, "0" * 16, TODAY)
+    assert ops.apply_claims() == 0
+    assert _states() == ["open"]
+    with pytest.raises(ops.OpsError, match="another day"):
+        ops.todo_claim(a, TODAY + timedelta(days=1))
+
+
+def test_a_file_is_never_named_after_the_id(claims):
+    path = write_claim(claims, "../../etc/x", TODAY)
+    assert path.parent == claims
+    assert path == claim_file(claims, "../../etc/x")
+    assert write_claim(claims, "../../etc/x", TODAY) == path
+    assert [p.name for p in claims.iterdir()] == [path.name]
+
+
+# ---- what the page may see -----------------------------------------------------
+
+
+def test_the_copy_follows_every_change(state, claims, monkeypatch):  # noqa: F811
+    _told(monkeypatch)
+    ops.todo_add("Dishwasher")
+    [task] = _today()["tasks"]
+    assert set(task) == {"id", "title", "state", "counts"}
+    assert (task["title"], task["state"]) == ("Dishwasher", "open")
+    assert _today()["day"] == TODAY.isoformat()
+    ops.todo_approve(task["id"])
+    assert _today()["tasks"][0]["state"] == "approved"
+    ops.todo_remove(task["id"])
+    assert _today()["tasks"] == []
+    assert sorted(p.name for p in child_list_dir().iterdir()) == ["claims", "today.json"]
+
+
+def test_an_unchanged_copy_is_not_written_again(state, claims):  # noqa: F811
+    ops.publish_child_list()
+    path = child_list_dir() / "today.json"
+    before = path.stat().st_ino
+    ops.publish_child_list()
+    assert path.stat().st_ino == before
+    ops.publish_child_list(datetime.now() + timedelta(days=1))
+    assert _today()["day"] == (TODAY + timedelta(days=1)).isoformat()
+
+
+def test_trouble_with_the_copy_stops_nothing(state, claims, monkeypatch):  # noqa: F811
+    policy = (state / "policy.yaml").read_text()
+    todo_path().write_text("{")
+    ops.publish_child_list()
+    assert (_today()["error"], _today()["tasks"]) == (True, [])
+    todo_path().unlink()
+    (state / "policy.yaml").write_text("a: [")
+    ops.publish_child_list()
+    assert (_today()["error"], _today()["holds"]) == (False, False)
+    (child_list_dir() / "today.json").unlink()
+    (child_list_dir() / "today.json").mkdir()
+    (state / "policy.yaml").write_text(policy)
+    assert ops.todo_add("Dishwasher")["title"] == "Dishwasher"
+
+
+def test_without_the_page_nothing_is_written(state):  # noqa: F811
+    ops.todo_add("Dishwasher")
+    assert not child_list_dir().exists()
+
+
+def test_the_minute_check_publishes_the_list_even_when_it_fails(state, claims):  # noqa: F811
+    from click.testing import CliRunner
+
+    from familymon import cli
+
+    (state / "policy.yaml").write_text("user: kid\nweb_block: {enabled: 7}\n")
+    assert CliRunner().invoke(cli.main, ["enforce", "web-block"]).exit_code != 0
+    assert _today()["day"] == TODAY.isoformat()

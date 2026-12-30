@@ -99,7 +99,7 @@ install -D -m 0755 deploy/deb/bin/familymonctl "$STAGING/usr/bin/familymonctl"
 # them (docs/develop/tamper-resistance.md).
 install -d "$STAGING/usr/lib/systemd/system"
 install -m 0644 deploy/deb/systemd-system/*.service deploy/deb/systemd-system/*.timer \
-    deploy/deb/systemd-system/*.path \
+    deploy/deb/systemd-system/*.path deploy/deb/systemd-system/*.socket \
     "$STAGING/usr/lib/systemd/system/"
 install -D -m 0644 familymon/defaults/messaging_apps.yaml \
     "$STAGING/etc/familymon/messaging_apps.yaml"
@@ -113,6 +113,9 @@ install -D -m 0644 familymon/defaults/policy_example.yaml \
 # (popups on by default) instead of "[@other]", which users often mute.
 install -D -m 0644 deploy/deb/familymon.desktop \
     "$STAGING/usr/share/applications/familymon.desktop"
+# "My to-do list" in the child's menu.
+install -D -m 0644 deploy/deb/familymon-list.desktop \
+    "$STAGING/usr/share/applications/familymon-list.desktop"
 # The one sudoers line behind `ssh kid-laptop sudo -n familymonctl mcp`. A
 # sudoers file with a syntax error locks sudo out, so it is checked here.
 /usr/sbin/visudo -c -q -f deploy/deb/sudoers/familymon-mcp
@@ -146,12 +149,18 @@ cat > "$STAGING/DEBIAN/postinst" <<'EOF'
 set -e
 UNITS_LONG="familymon-capture.service familymon-dashboard.service"
 TIMERS="familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer familymon-enforce.timer familymon-chargeback.timer familymon-webblock.timer familymon-retention.timer"
-PATHS="familymon-routine.path"
+PATHS="familymon-routine.path familymon-claims.path"
+SOCKETS="familymon-list.socket"
 OLD_USER_UNITS="familymon-capture.service familymon-dashboard.service familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer familymon-classify.service familymon-heartbeat.service familymon-notify.service"
 
 if [ "$1" = "configure" ]; then
     if ! getent passwd familymon >/dev/null; then
         adduser --system --group --no-create-home --home /nonexistent --quiet familymon
+    fi
+    # The page with the child's own list. Not in the group familymon: it must not
+    # read what the dashboard may read.
+    if ! getent passwd familymon-list >/dev/null; then
+        adduser --system --group --no-create-home --home /nonexistent --quiet familymon-list
     fi
     # Empty by default: the parent adds their own account to it (install guide).
     if ! getent group familymon-admin >/dev/null; then
@@ -168,6 +177,10 @@ if [ "$1" = "configure" ]; then
     # The one directory the dashboard may write: routine requests, which
     # familymon-routine.path hands to root. No listing for the group.
     install -d -m 0730 -o root -g familymon /var/lib/familymon/requests
+    # Today's list for that page (root writes it), and the one directory it may
+    # write: "done, please look", which familymon-claims.path hands to root.
+    install -d -m 0750 -o root -g familymon-list /var/lib/familymon-list
+    install -d -m 0730 -o root -g familymon-list /var/lib/familymon-list/claims
     # Earlier releases left it readable for the dashboard's account.
     if [ -f /var/lib/familymon/grants.json ]; then
         chmod 0600 /var/lib/familymon/grants.json
@@ -188,7 +201,11 @@ if [ "$1" = "configure" ]; then
     done
 
     systemctl daemon-reload || true
-    systemctl enable $UNITS_LONG $TIMERS $PATHS >/dev/null 2>&1 || true
+    systemctl enable $UNITS_LONG $TIMERS $PATHS $SOCKETS >/dev/null 2>&1 || true
+    # The socket starts the page when somebody opens it, with the new code. It
+    # does not start while an old page runs.
+    systemctl stop familymon-list.service >/dev/null 2>&1 || true
+    systemctl restart $SOCKETS || true
     systemctl restart $PATHS || true
     systemctl restart $UNITS_LONG || true
     systemctl start $TIMERS || true
@@ -203,7 +220,8 @@ if [ "$1" = "remove" ]; then
     systemctl disable --now familymon-capture.service familymon-dashboard.service \
         familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer \
         familymon-enforce.timer familymon-chargeback.timer familymon-webblock.timer \
-        familymon-retention.timer familymon-routine.path >/dev/null 2>&1 || true
+        familymon-retention.timer familymon-routine.path familymon-claims.path \
+        familymon-list.socket familymon-list.service >/dev/null 2>&1 || true
 fi
 exit 0
 EOF
