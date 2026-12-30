@@ -18,11 +18,15 @@ def read_untrusted(path: Path, max_bytes: int) -> tuple[bytes, os.stat_result]:
     symlink in the last component. Raises OSError, or ValueError when it is
     not a regular file."""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    with os.fdopen(fd, "rb") as f:
-        st = os.fstat(f.fileno())
+    try:
+        st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise ValueError("not a regular file")
-        return f.read(max_bytes), st
+        # closefd: on a directory fdopen fails and would leave the descriptor open.
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            return f.read(max_bytes), st
+    finally:
+        os.close(fd)
 
 
 def discard(path: Path) -> bool:
