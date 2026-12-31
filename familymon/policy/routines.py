@@ -49,6 +49,7 @@ from typing import Any, Literal
 
 from familymon.policy.enforcement import HourWindow
 from familymon.policy.schedule import Schedule, ScheduleBlock
+from familymon.policy.study import PICK, PICKS_MAX
 from familymon.storage.untrusted import discard, read_untrusted
 
 logger = logging.getLogger(__name__)
@@ -459,33 +460,36 @@ SWITCHES = (
 )
 # About one task of the to-do list, on the day whose list the parent looked at.
 TODO_ACTIONS = {"todo-approve": "approve", "todo-send-back": "send_back"}
+# Tasks from the study app, each with exactly these fields: look what there is,
+# try what adding would do, add, and take one off the list.
+STUDY_ACTIONS = {
+    "study-look": (),
+    "study-try": ("day", "list", "picks", "opens"),
+    "study-add": ("day", "list", "picks", "opens", "counts_from"),
+    "study-remove": ("day", "task"),
+}
 
 
 @dataclass(frozen=True)
 class Request:
     id: str
-    action: str  # "start", "stop", "extra", one of SWITCHES or of TODO_ACTIONS
+    # "start", "stop", "extra", or one of SWITCHES, TODO_ACTIONS or STUDY_ACTIONS
+    action: str
     routine: str | None = None
     until: str | None = None  # "HH:MM"
     games: int | None = None  # minutes, with "extra"
-    task: str | None = None  # its id, with TODO_ACTIONS
-    day: date | None = None  # the same
+    task: str | None = None  # its id, with TODO_ACTIONS and "study-remove"
+    day: date | None = None  # the same, and with the other STUDY_ACTIONS
+    list: str | None = None  # which one the parent has seen (StudyList.name)
+    picks: tuple[str, ...] = ()  # "week:ID" or "theme:ID"
+    opens: bool | None = None
+    counts_from: date | None = None
 
 
-def write_request(
-    directory: Path,
-    action: str,
-    *,
-    routine: str | None = None,
-    until: str | None = None,
-    games: int | None = None,
-    task: str | None = None,
-    day: str | None = None,
-) -> str:
+def write_request(directory: Path, action: str, **what: Any) -> str:
     """Drop a request for root to pick up; returns its id. Runs in the
     dashboard, whose one writable directory this is."""
     rid = secrets.token_hex(8)
-    what = {"routine": routine, "until": until, "games": games, "task": task, "day": day}
     body = json.dumps({"action": action, **{k: v for k, v in what.items() if v is not None}})
     tmp = directory / f".{rid}.tmp"
     tmp.write_text(body)
@@ -502,6 +506,8 @@ def _read_request(path: Path, now: float) -> Request:
     if len(data) > REQUEST_MAX_BYTES:
         raise ValueError("too large")
     raw = json.loads(data)
+    if isinstance(raw, dict) and raw.get("action") in tuple(STUDY_ACTIONS):
+        return _read_study_request(path.stem, raw)
     if not isinstance(raw, dict) or set(raw) - {
         "action",
         "routine",
@@ -536,6 +542,31 @@ def _read_request(path: Path, now: float) -> Request:
         # Only the break's own button says what it means to stop.
         routine, until = routine if routine == BREAK else None, None
     return Request(path.stem, action, routine, until or None)
+
+
+def _read_study_request(rid: str, raw: dict[str, Any]) -> Request:
+    """Only the form of it: whether the picks are there is for ops to check."""
+    action = raw["action"]
+    if set(raw) != {"action", *STUDY_ACTIONS[action]}:
+        raise ValueError("not a study request")
+    got = {k: v for k, v in raw.items() if k != "action"}
+    for name in {"day", "list", "task", "counts_from"} & set(got):
+        if not isinstance(got[name], str) or not got[name]:
+            raise ValueError(f"{name} is no text")
+    for name in {"day", "counts_from"} & set(got):
+        got[name] = date.fromisoformat(got[name])
+    if "picks" in got:
+        picks = got["picks"]
+        if not isinstance(picks, list) or not 1 <= len(picks) <= PICKS_MAX:
+            raise ValueError(f"tick 1 to {PICKS_MAX} weeks or themes")
+        if not all(isinstance(p, str) and PICK.fullmatch(p) for p in picks):
+            raise ValueError("a pick is neither a week nor a theme")
+        if len(set(picks)) != len(picks):
+            raise ValueError("a pick is there twice")
+        got["picks"] = tuple(picks)
+        if type(got["opens"]) is not bool:
+            raise ValueError("opens is true or false")
+    return Request(rid, action, **got)
 
 
 def take_requests(directory: Path, now: float) -> list[tuple[str, Request | str]]:

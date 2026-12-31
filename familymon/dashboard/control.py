@@ -23,6 +23,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from familymon.policy.routines import RoutineStore, write_request
@@ -139,36 +140,31 @@ def submit(
     store: RoutineStore,
     action: str,
     *,
-    routine: str | None = None,
-    until: str | None = None,
-    games: int | None = None,
-    task: str | None = None,
-    day: str | None = None,
     wait_seconds: float = 12.0,
     poll_seconds: float = 0.2,
-) -> tuple[str, str]:
-    """Leave a request and wait for root's answer: its id, and "ok", "refused" (the reason
-    is in the store's last_request), "timeout" (nobody took it, nothing will
-    happen) or "pending" (root took it and is not done)."""
-    rid = write_request(
-        directory, action, routine=routine, until=until, games=games, task=task, day=day
-    )
+    **what: Any,
+) -> tuple[str, str, dict[str, Any]]:
+    """Leave a request, with the fields `what`, and wait for root's answer: its id,
+    and "ok", "refused", "timeout" (nobody took it, nothing will happen) or
+    "pending" (root took it and is not done). Last what root wrote down about it:
+    `error` when it was refused, `preview` for a "study-try"."""
+    rid = write_request(directory, action, **what)
 
-    def answer() -> str | None:
+    def answer() -> tuple[str, str, dict[str, Any]] | None:
         last = store.last_request()
         if last is None or last.get("id") != rid:
             return None
-        return "ok" if last.get("ok") else "refused"
+        return rid, "ok" if last.get("ok") else "refused", last
 
     deadline = time.monotonic() + wait_seconds
     while time.monotonic() < deadline:
-        if (outcome := answer()) is not None:
-            return rid, outcome
+        if (got := answer()) is not None:
+            return got
         time.sleep(poll_seconds)
     # Take it back, or it could act after the parent was told it did not.
     # Whoever removes the file decides (policy/routines.py, take_requests).
     try:
         (directory / f"{rid}.json").unlink()
     except FileNotFoundError:
-        return rid, answer() or "pending"
-    return rid, "timeout"
+        return answer() or (rid, "pending", {})
+    return rid, "timeout", {}

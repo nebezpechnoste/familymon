@@ -1,9 +1,10 @@
 # Tasks that are finished in the study app (policy.yaml: study). The first step
-# asks it how far the child is, and only when a task of today waits for that. It
-# is the one part of familymon that reads something from the network as root, so
-# it may write nothing but its answer. The second, outside this sandbox ("+"),
-# checks the answer again and claims or approves the task: like a parent's
-# approval that changes the list, starts the web block and tells the child.
+# asks it how far the child is, and only when a task of today waits for that. This
+# step and that of familymon-study-list.service are the only parts of familymon
+# that read something from the network as root, so they may write nothing but
+# their answer. The second, outside this sandbox ("+"), checks the answer again
+# and claims or approves the task: like a parent's approval that changes the list,
+# starts the web block and tells the child.
 # Whatever fails here, nothing opens and nothing closes.
 [Unit]
 Description=familymon numbers from the study app

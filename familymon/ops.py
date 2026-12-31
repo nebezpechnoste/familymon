@@ -40,6 +40,7 @@ from familymon.config import (
     schedule_path,
     screenshots_dir,
     state_dir,
+    study_list_path,
     study_path,
     todo_path,
 )
@@ -69,6 +70,7 @@ from familymon.policy.routines import (
     LABELS,
     LOCKING,
     SCHOOL,
+    STUDY_ACTIONS,
     TODO_ACTIONS,
     GamesOff,
     Period,
@@ -2311,6 +2313,10 @@ def routine_show(now: datetime | None = None) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+# What a parent chose from is no longer what is there.
+CHANGED = "Something changed since you looked. Please look again."
+
+
 def _every(text: str) -> tuple[int, ...]:
     """ "daily", "weekdays", "weekends" or days such as "mon,thu"."""
     groups = {"daily": range(7), "weekdays": range(5), "weekends": range(5, 7)}
@@ -2444,21 +2450,31 @@ def _task_dict(t, numbers=None, *, sent_back: bool = False) -> dict[str, Any]:
     return d
 
 
+def _todo_switches() -> tuple[bool, bool]:
+    """Is the list switched on, and does it hold a day: that needs the web block."""
+    from familymon.policy.todo import parse_todo
+    from familymon.policy.webblock import parse_web_block
+
+    try:
+        policy = load_policy(policy_path()) if policy_path().exists() else {}
+        enabled = parse_todo(policy)
+        return enabled, enabled and parse_web_block(policy).enabled
+    except (PolicyError, OSError, yaml.YAMLError) as e:
+        raise OpsError(f"cannot show the to-do list: {e}") from None
+
+
 def todo_show(day: str | date | None = None) -> dict[str, Any]:
     """The list of `day` (default today) and how each task stands. `unfinished`:
     a parent has yet to approve something that counts on that day."""
     from familymon.policy.study import load_numbers
-    from familymon.policy.todo import TodoError, TodoStore, parse_todo
-    from familymon.policy.webblock import parse_web_block
+    from familymon.policy.todo import TodoError, TodoStore
 
     when = _day(day)
     try:
         todo = TodoStore(todo_path()).load()
-        policy = load_policy(policy_path()) if policy_path().exists() else {}
-        enabled = parse_todo(policy)
-        enforced = enabled and parse_web_block(policy).enabled
-    except (TodoError, PolicyError, OSError, yaml.YAMLError) as e:
+    except (TodoError, OSError) as e:
         raise OpsError(f"cannot show the to-do list: {e}") from None
+    enabled, enforced = _todo_switches()
     due = todo.due(when)
     numbers = load_numbers(study_path())
     listed = {d.task.id for d in due}
@@ -2501,11 +2517,20 @@ def todo_add(
 
 
 def _put_on_list(
-    new, *, days=(), start: str | date | None, dry_run: bool, now: datetime, check=None
+    new,
+    *,
+    days=(),
+    start: str | date | None,
+    dry_run: bool,
+    now: datetime,
+    check=None,
+    counts_from: date | None = None,
+    source: str | None = None,
 ) -> list[dict[str, Any]]:
     """Add a task for each title and study goal (or None) of `new`: all of them in
     one change, or none. `check` sees the list just before, with nobody in between,
-    and may refuse with a TodoError."""
+    and may refuse with a TodoError. So does another first day than `counts_from`,
+    the one a parent has seen. `source` is for the log."""
     from familymon.policy.todo import TodoError, TodoStore
 
     today = now.date()
@@ -2519,6 +2544,8 @@ def _put_on_list(
             check(todo)
         opened = first == today and not school_time and not todo.holds(today)
         holds_from = today + timedelta(days=1) if opened else None
+        if counts_from not in (None, holds_from or first):
+            raise TodoError(CHANGED)
         for title, goal in new:
             todo = todo.add(title, first, days, holds_from=holds_from, study=goal)
         return todo
@@ -2531,21 +2558,29 @@ def _put_on_list(
         return [{**_task_dict(t), "id": None} for t in todo.tasks[-len(new) :]]
     tasks = [_task_dict(t) for t in _todo_change(how, now).tasks[-len(new) :]]
     for task in tasks:
-        _audit("todo_add", task)
-    _kick_web_block()
+        _audit("todo_add", {**task, "source": source} if source else task)
+    _kick_web_block(wait=source is not None)
     return tasks
+
+
+def _need_study_config():
+    """The `study` section of the policy, or an OpsError that says what is wrong."""
+    from familymon.policy.study import parse_study
+
+    try:
+        cfg = parse_study(load_policy(policy_path())) if policy_path().exists() else None
+    except (PolicyError, OSError, yaml.YAMLError) as e:
+        raise OpsError(f"cannot read the policy: {e}") from None
+    if cfg is None:
+        raise OpsError("the policy has no `study` section, which says where the study app is")
+    return cfg
 
 
 def _ask_study_app(fetch):
     """The `study` section and what there is to choose from."""
     from familymon.policy import study
 
-    try:
-        cfg = study.parse_study(load_policy(policy_path())) if policy_path().exists() else None
-    except (PolicyError, OSError, yaml.YAMLError) as e:
-        raise OpsError(f"cannot read the policy: {e}") from None
-    if cfg is None:
-        raise OpsError("the policy has no `study` section, which says where the study app is")
+    cfg = _need_study_config()
     try:
         return cfg, (fetch or study.fetch_for_new_task)(cfg)
     except study.StudyError as e:
@@ -2692,6 +2727,102 @@ def todo_add_study(
     }
 
 
+def todo_add_studies(
+    picks: Sequence[str],
+    *,
+    listed_at: str,
+    opens: bool,
+    counts_from: date | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """What a parent ticked on the dashboard: "week:ID", the week that this theme is
+    in, or "theme:ID", a task for each, all of them or none. Nothing is asked now:
+    they must be in the stored list, and it must be the one the parent has seen
+    (`listed_at`). Without `counts_from` this is the preview and saves nothing; with
+    it, it must still be the first day that counts."""
+    from familymon.policy import study
+    from familymon.policy.todo import MIN_RIGHT, Goal, TodoError
+
+    now = now or datetime.now()
+    cfg = _need_study_config()
+    enforced = _todo_switches()[1]
+    listed = study.load_list(study_list_path())
+    if (
+        listed.source != cfg.source
+        or listed.name != listed_at
+        or not listed.younger_than(study.LIST_SECONDS, now.astimezone())
+    ):
+        raise OpsError(CHANGED)
+    try:
+        chosen = study.picked(listed.themes, picks)
+        goals = [Goal(tuple(t.id for t in part), MIN_RIGHT, opens) for _, part in chosen]
+    except (TodoError, ValueError) as e:
+        raise OpsError(str(e)) from None
+    themes = [t for _, part in chosen for t in part]
+    ids = [t.id for t in themes]
+    if twice := next((t for t in themes if ids.count(t.id) > 1), None):
+        raise OpsError(f'"{twice.title}" is in two of your choices. Tick the week or the theme.')
+
+    def check(todo) -> None:
+        taken = study.on_list(todo)
+        for title, part in chosen:
+            if why := study.why_not(part, taken):
+                raise TodoError(f"{title}: {why}")
+
+    tasks = _put_on_list(
+        [(title, goal) for (title, _), goal in zip(chosen, goals, strict=True)],
+        start=None,
+        dry_run=counts_from is None,
+        now=now,
+        check=check,
+        counts_from=counts_from,
+        source="dashboard",
+    )
+    if counts_from is not None:
+        _keep_listed_numbers(cfg, themes, listed.at)
+        publish_child_list(now)
+    known = {t.id: t for t in themes}
+    far = [study.progress(goal, known) for goal in goals]
+    return {
+        "tasks": [
+            {
+                "title": task["title"],
+                "themes": len(goal.themes),
+                "total": p.total,
+                "left": p.left,
+                "right": p.best.right,
+            }
+            for task, goal, p in zip(tasks, goals, far, strict=True)
+        ],
+        "counts_from": tasks[0]["holds_from"],
+        "opens": opens,
+        "min_right": MIN_RIGHT,
+        "missing": listed.missing,
+        "blocked": _study_app_is_blocked(cfg.host),
+        "enforced": enforced,
+    }
+
+
+def _keep_listed_numbers(cfg, themes, at: datetime) -> None:
+    """The numbers of new tasks from the stored list, which is of `at`: never over
+    newer ones. What went wrong at the last look at the tasks stays."""
+    from familymon.policy.study import Numbers, change_numbers
+
+    at = at.astimezone().replace(tzinfo=None)
+
+    def how(numbers):
+        if numbers.source != cfg.source:
+            numbers = Numbers(cfg.source)
+        seen = numbers.seen
+        new = [t for t in themes if t.id not in seen or seen[t.id].at < at]
+        return numbers.updated(new, at, {*seen, *(t.id for t in new)})
+
+    try:
+        change_numbers(study_path(), how)
+    except OSError as e:
+        log.warning("the numbers of the study app were not kept: %s", e)
+
+
 def _study_app_is_blocked(host: str) -> bool:
     """Would the lesson block, which the list holds, close the study app?"""
     from familymon.policy.webblock import (
@@ -2768,13 +2899,20 @@ def study_fetch(out: Path, *, now: datetime | None = None, fetch=None) -> bool:
     now = now or datetime.now()
     if not _study_tasks(now) or (cfg := _study_config()) is None:
         return False
-    got: dict[str, Any] = {"source": cfg.source, "themes": None, "fault": None}
+    _leave_answer(out, cfg, fetch or study.fetch)
+    return True
+
+
+def _leave_answer(out: Path, cfg, ask) -> None:
+    from familymon.policy.study import StudyError
+
+    got: dict[str, Any] = {"source": cfg.source, "themes": None, "missing": None, "fault": None}
     try:
-        got["themes"] = [t.to_dict() for t in (fetch or study.fetch)(cfg).themes]
-    except study.StudyError as e:
+        answer = ask(cfg)
+        got["themes"], got["missing"] = [t.to_dict() for t in answer.themes], answer.missing
+    except StudyError as e:
         got["fault"] = [e.kind, str(e)]
     _write_atomic(out, json.dumps(got), mode=0o600)
-    return True
 
 
 def study_apply(answer: Path, *, now: datetime | None = None, tell=None) -> list[dict[str, Any]]:
@@ -2828,12 +2966,119 @@ def study_apply(answer: Path, *, now: datetime | None = None, tell=None) -> list
     return said
 
 
+# ---- the list a parent picks from on the dashboard (familymon-study-list.service)
+
+
+def keep_study_list() -> None:
+    """The minute tick: the list is there while the policy names a study app, which
+    is how the dashboard knows, and never holds what another one has said."""
+    from familymon.policy.study import change_list, parse_study
+    from familymon.policy.todo import file_lock
+
+    path = study_list_path()
+    try:
+        cfg = parse_study(load_policy(policy_path()))
+    except (PolicyError, OSError, ValueError, yaml.YAMLError) as e:
+        log.warning("the list from the study app stays as it is: %s", e)
+        return
+    if cfg is not None:
+        change_list(path, cfg.source, lambda listed: listed)
+    elif path.exists():
+        with file_lock(path):
+            path.unlink(missing_ok=True)
+
+
+def study_look(*, now: datetime | None = None) -> bool:
+    """A parent wants to see what the study app has. Starts the unit that asks it
+    and does not wait. False when a good list is fresh, or it is being asked."""
+    from familymon.policy.study import ANSWER_SECONDS, change_list
+
+    cfg = _need_study_config()
+    moment = (now or datetime.now()).astimezone().replace(microsecond=0)
+    asks = []
+
+    def how(listed):
+        good = listed.fault is None and listed.asked_at is None
+        if listed.asking(moment) or (good and listed.younger_than(ANSWER_SECONDS, moment)):
+            return listed
+        asks.append(True)
+        return replace(listed, asked_at=moment)
+
+    change_list(study_list_path(), cfg.source, how)
+    if not asks:
+        return False
+    if _production() and not _start_study_list_unit():
+        change_list(study_list_path(), cfg.source, lambda listed: replace(listed, asked_at=None))
+        raise OpsError("the laptop could not start the look at the study app, see the journal")
+    return True
+
+
+def _start_study_list_unit() -> bool:
+    argv = ["systemctl", "start", "--no-block", "familymon-study-list.service"]
+    try:
+        done = subprocess.run(argv, check=False, timeout=10, capture_output=True, text=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("the study app is not asked: %s", e)
+        return False
+    if done.returncode:
+        log.warning("the study app is not asked: %s", (done.stderr or "").strip())
+    return done.returncode == 0
+
+
+def study_list_fetch(out: Path, *, fetch=None) -> bool:
+    """Ask the study app for all it has, for `study_list_apply`. As `study_fetch`,
+    but only a parent's look starts it."""
+    from familymon.policy.study import fetch_for_new_task
+
+    if (cfg := _study_config()) is None:
+        return False
+    _leave_answer(out, cfg, fetch or fetch_for_new_task)
+    return True
+
+
+def study_list_apply(answer: Path, *, now: datetime | None = None) -> bool:
+    """Keep what `study_list_fetch` left, for the dashboard. It judges no task."""
+    from familymon.policy.study import Fault, change_list, parse_theme
+
+    moment = (now or datetime.now()).astimezone().replace(microsecond=0)
+    cfg = _study_config()
+    try:
+        got = json.loads(answer.read_text())
+    except FileNotFoundError:
+        return False
+    if cfg is None or got["source"] != cfg.source:
+        return False  # the policy has changed in between
+    if got["fault"]:
+        kind, text = map(str, got["fault"])
+        log.warning("study app: %s", text)
+        new = {"fault": Fault(kind, text, moment)}
+    else:
+        themes = tuple(map(parse_theme, got["themes"]))
+        missing = got["missing"] if type(got["missing"]) is int else None
+        new = {"at": moment, "themes": themes, "missing": missing, "fault": None}
+    change_list(study_list_path(), cfg.source, lambda old: replace(old, asked_at=None, **new))
+    return True
+
+
 def todo_remove(task_id: str, *, now: datetime | None = None) -> dict[str, Any]:
     """Take a task off the list from today on; earlier days keep it."""
-    now = now or datetime.now()
-    task = _todo_change(lambda t: t.remove(task_id, now.date()), now).task(task_id)
-    _audit("todo_remove", {"id": task.id, "title": task.title})
-    _kick_web_block()
+    return _take_off_list(task_id, now or datetime.now())
+
+
+def _take_off_list(task_id: str, now: datetime, source: str | None = None) -> dict[str, Any]:
+    """With a `source`, the dashboard, only a study task that is not finished."""
+    from familymon.policy.todo import TodoError
+
+    def how(todo):
+        there = [t.id for t in todo.unfinished() if t.study is not None]
+        if source is not None and task_id not in there:
+            raise TodoError("only an unfinished study task can be removed here")
+        return todo.remove(task_id, now.date())
+
+    task = _todo_change(how, now).task(task_id)
+    event = {"id": task.id, "title": task.title}
+    _audit("todo_remove", {**event, "source": source} if source else event)
+    _kick_web_block(wait=source is not None)
     return _task_dict(task)
 
 
@@ -2976,6 +3221,26 @@ def apply_claims(now: datetime | None = None) -> int:
     return changed
 
 
+def _study_request(req: Request, now: datetime) -> dict[str, Any] | None:
+    """One of STUDY_ACTIONS. The preview of a try, else nothing."""
+    if req.action == "study-look":
+        study_look(now=now)
+        return None
+    if req.day != now.date():
+        raise OpsError("that was the list of another day; open today's first")
+    if req.action == "study-remove":
+        _take_off_list(req.task or "", now, source="dashboard")
+        return None
+    got = todo_add_studies(
+        req.picks,
+        listed_at=req.list or "",
+        opens=req.opens is True,
+        counts_from=req.counts_from,
+        now=now,
+    )
+    return got if req.action == "study-try" else None
+
+
 def routine_requests(*, transport=None, now: datetime | None = None) -> list[dict[str, Any]]:
     """Carry out the requests the dashboard left (familymon-routine.service)
     and record how the last one went, for the dashboard to show."""
@@ -2984,6 +3249,7 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
     out = []
     for rid, req in take_requests(routine_requests_dir(), clock.time()):
         error: str | None = None
+        preview: dict[str, Any] | None = None
         notices: list[tuple[str, str, str]] = []
 
         def later(*notice: str, into=notices) -> None:
@@ -3021,6 +3287,8 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
                         entry_id=rid,
                         tell=later,
                     )
+                elif req.action in STUDY_ACTIONS:
+                    preview = _study_request(req, now or datetime.now())
                 elif req.action == "stop":
                     routine_stop(
                         only=req.routine,
@@ -3043,7 +3311,9 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
             except Exception as e:  # the page must not wait for an answer that never comes
                 log.exception("routine request %s failed", rid)
                 error = f"internal error ({type(e).__name__}), see the journal"
-        if error is None:  # before the answer: the page reads them right after it
+        about_study = isinstance(req, Request) and req.action in STUDY_ACTIONS
+        if error is None and not about_study:
+            # Before the answer: the page reads them right after it.
             publish_limits_quietly(transport=transport, now=now)
         result = {
             "id": rid,
@@ -3052,6 +3322,8 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
             "error": error,
             "at": (now or datetime.now()).isoformat(timespec="seconds"),
         }
+        if preview is not None:
+            result["preview"] = preview
         store = RoutineStore(routines_path())
         with _routines_locked():
             store.save(store.periods(), last_request=result)

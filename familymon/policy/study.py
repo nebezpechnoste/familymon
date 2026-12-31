@@ -21,9 +21,9 @@ import json
 import re
 import ssl
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -57,6 +57,9 @@ FaultKind = Literal["unreachable", "certificate", "answer", "theme"]
 _URL = re.compile(r"https://([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::([0-9]{1,5}))?/?", re.ASCII)
 # Both become part of an address, so nothing that means something there.
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", re.ASCII)
+# What the dashboard may ask for: a theme, or the week that a theme is in.
+PICK = re.compile(rf"(theme|week):({_NAME.pattern})", re.ASCII)
+PICKS_MAX = 10
 _PEM = re.compile(r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", re.DOTALL)
 
 
@@ -395,6 +398,108 @@ def change_numbers(path: Path, how) -> tuple[Numbers, Numbers]:
     return before, after
 
 
+# ---- what a parent picks from -----------------------------------------------------
+
+ANSWER_SECONDS = 60  # after that the study app did not answer
+LIST_SECONDS = 10 * 60  # tasks are added by numbers that are no older
+NO_ANSWER: Final = "The study app did not answer. Nothing was changed."
+
+
+@dataclass(frozen=True)
+class StudyList:
+    """study_list.json: what the study app had when a parent last looked, for the
+    dashboard. It is there while the policy names a study app. Times have their
+    offset; `at` is also the name of this list in a request."""
+
+    source: str = ""
+    asked_at: datetime | None = None  # a look that nobody has answered yet
+    at: datetime | None = None
+    missing: int | None = 0  # as in Answer
+    themes: tuple[Theme, ...] = ()
+    fault: Fault | None = None  # of the last look; the themes before it stay
+
+    @property
+    def name(self) -> str | None:
+        return self.at.isoformat(timespec="seconds") if self.at else None
+
+    def younger_than(self, seconds: int, now: datetime) -> bool:
+        return self.at is not None and _within(self.at, seconds, now)
+
+    def asking(self, now: datetime) -> bool:
+        return self.asked_at is not None and _within(self.asked_at, ANSWER_SECONDS, now)
+
+    def state(self, now: datetime) -> tuple[str, str | None]:
+        """never, asking, ready, old or fault, and then a text for the parent."""
+        if self.asking(now):
+            return "asking", None
+        if self.asked_at is not None:
+            return "fault", NO_ANSWER
+        if self.fault is not None:
+            text = self.fault.text
+            return "fault", f"{text[:1].upper()}{text[1:]}. Nothing was changed."
+        if self.at is None:
+            return "never", None
+        return ("ready" if self.younger_than(LIST_SECONDS, now) else "old"), None
+
+    def to_dict(self) -> dict[str, Any]:
+        fault = self.fault
+        return {
+            "version": 1,
+            "source": self.source,
+            "asked_at": self.asked_at.isoformat(timespec="seconds") if self.asked_at else None,
+            "at": self.name,
+            "missing": self.missing,
+            "themes": [t.to_dict() for t in self.themes],
+            "fault": fault and {**vars(fault), "since": fault.since.isoformat(timespec="seconds")},
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> StudyList:
+        if d["version"] != 1:
+            raise ValueError("another version")
+        fault = d["fault"]
+        if fault is not None:
+            fault = Fault(str(fault["kind"]), str(fault["text"]), _moment(fault["since"]))
+        return cls(
+            str(d["source"]),
+            _moment(d["asked_at"]) if d["asked_at"] else None,
+            _moment(d["at"]) if d["at"] else None,
+            None if d["missing"] is None else _whole(d["missing"], MAX_BYTES),
+            tuple(map(parse_theme, d["themes"])),
+            fault,
+        )
+
+
+def _moment(text: str) -> datetime:
+    at = datetime.fromisoformat(text)
+    if at.tzinfo is None:
+        raise ValueError(f"a time without its offset: {text!r}")
+    return at
+
+
+def _within(at: datetime, seconds: int, now: datetime) -> bool:
+    return timedelta(0) <= now - at < timedelta(seconds=seconds)
+
+
+def load_list(path: Path) -> StudyList:
+    """Never raises: without a list the parent looks again."""
+    try:
+        return StudyList.from_dict(json.loads(path.read_text()))
+    except OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError:
+        return StudyList()
+
+
+def change_list(path: Path, source: str, how) -> StudyList:
+    """As `how` makes it from the list of this `source`, with nobody in between."""
+    with file_lock(path):
+        before = load_list(path)
+        # Another child's, or a file that cannot be read, is no list.
+        after = how(before if before.source == source else StudyList(source))
+        if after != before or not path.exists():
+            save_json(path, after.to_dict())
+    return after
+
+
 # ---- a task ----------------------------------------------------------------------
 
 
@@ -520,6 +625,101 @@ def on_list(todo: TodoList) -> dict[str, list[Task]]:
     return out
 
 
+def why_not(part: Sequence[Theme], taken: Mapping[str, list[Task]]) -> str | None:
+    """Why a parent cannot pick this week or theme on the dashboard, or None.
+    `taken` is what `on_list` gives."""
+    there = [t for t in part if t.id in taken]
+    left = [t for t in part if t.id not in taken and not t.finished]
+    if left and not there:
+        return None
+    if left:
+        if len(there) == 1:
+            return "One theme is on the list already. Tick the others, or remove it first."
+        return (
+            f"{len(there)} themes are on the list already. Tick the others, or remove them first."
+        )
+    if not there:
+        right, total = sum(t.best.right for t in part), sum(t.total for t in part)
+        return f"finished, {right} of {total} right"
+    for task in taken[there[0].id]:
+        if task.study is not None and len(task.study.themes) > len(part):
+            return f'on the list with "{task.title}"'
+    return "already on the list"
+
+
+def picker(listed: StudyList, todo: TodoList, numbers: Numbers, now: datetime) -> dict[str, Any]:
+    """The choice as the dashboard shows it and gives it to the app. Root checks
+    every pick again (ops.todo_add_studies)."""
+    taken = on_list(todo)
+
+    def row(kind: str, part: Sequence[Theme]) -> dict[str, Any]:
+        why = why_not(part, taken)
+        return {
+            "closed": sum(t.best.closed for t in part),
+            "total": sum(t.total for t in part),
+            "right": sum(t.best.right for t in part),
+            "pick": f"{kind}:{part[0].id}" if why is None else None,
+            "why_not": why,
+        }
+
+    # Whichever numbers of a theme are newer.
+    known = {t.id: t for t in listed.themes}
+    if numbers.source == listed.source:
+        for i, s in numbers.seen.items():
+            if i not in known or listed.at is None or s.at.astimezone() > listed.at:
+                known[i] = s.theme
+    tasks = [(t, progress(t.study, known)) for t in todo.unfinished() if t.study is not None]
+    state, fault = listed.state(now)
+    return {
+        "state": state,
+        "at": listed.name,
+        "fault": fault,
+        "missing": listed.missing,
+        "weeks": [
+            {
+                "week": week,
+                "subject": subject,
+                "title": f"Week {week}",
+                **row("week", part),
+                "themes": [{"id": t.id, "title": t.title, **row("theme", [t])} for t in part],
+            }
+            for (week, subject), part in by_week(listed.themes).items()
+        ],
+        "on_list": [
+            {
+                "id": task.id,
+                "title": task.title,
+                "closed": p.best.closed if p else None,
+                "total": p.total if p else None,
+                "right": p.best.right if p else None,
+            }
+            for task, p in tasks
+        ],
+    }
+
+
+def picked(themes: Iterable[Theme], picks: Iterable[str]) -> list[tuple[str, tuple[Theme, ...]]]:
+    """A title and the themes for each pick. ValueError when one is not there."""
+    weeks = by_week(themes)
+    out = []
+    for text in picks:
+        kind, wanted = text.split(":", 1)
+        for (week, subject), part in weeks.items():
+            theme = next((t for t in part if t.id == wanted), None)
+            if theme is None:
+                continue
+            if kind == "theme":
+                out.append((theme_title(theme), (theme,)))
+            else:
+                several = sum(w == week for w, _ in weeks) > 1
+                title = f"Finish Week {week}" + (f", {subject}" if several else "")
+                out.append((_cut(title), tuple(part)))
+            break
+        else:
+            raise ValueError(f"the study app has no questions for {wanted!r}")
+    return out
+
+
 def pick(got: Answer, ids: Iterable[str]) -> tuple[Theme, ...]:
     """The themes with these ids, each once. ValueError, with the ids there are,
     when one is not there or has no questions."""
@@ -538,7 +738,10 @@ def pick(got: Answer, ids: Iterable[str]) -> tuple[Theme, ...]:
 
 def theme_title(theme: Theme) -> str:
     """The title of a task for one theme, cut when the theme's is very long."""
-    title = f"Finish: {theme.title}"
+    return _cut(f"Finish: {theme.title}")
+
+
+def _cut(title: str) -> str:
     return title if len(title) <= TITLE_MAX else title[: TITLE_MAX - 1].rstrip() + "…"
 
 

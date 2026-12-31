@@ -53,6 +53,12 @@ def study_path() -> Path:
     return state_dir() / "study.json"
 
 
+def study_list_path() -> Path:
+    """What a parent can pick from the study app on the dashboard (policy/study.py).
+    It is there when, and only when, the policy names a study app."""
+    return state_dir() / "study_list.json"
+
+
 # The page with the child's own list listens here, on the laptop only. The socket
 # unit, the menu entry and the extension's blocked page name it too.
 CHILD_LIST_PORT = 8770

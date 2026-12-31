@@ -221,7 +221,7 @@ if [ "$1" = "remove" ]; then
         familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer \
         familymon-enforce.timer familymon-chargeback.timer familymon-webblock.timer \
         familymon-retention.timer familymon-study.timer familymon-routine.path familymon-claims.path \
-        familymon-list.socket familymon-list.service >/dev/null 2>&1 || true
+        familymon-list.socket familymon-list.service familymon-study-list.service >/dev/null 2>&1 || true
 fi
 exit 0
 EOF

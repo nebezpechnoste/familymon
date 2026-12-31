@@ -1200,6 +1200,15 @@ def _publish_child_list() -> None:
     publish_child_list()
 
 
+def _keep_study_list() -> None:
+    from familymon.ops import keep_study_list
+
+    try:
+        keep_study_list()
+    except Exception as e:
+        click.echo(f"study list: {type(e).__name__}: {e}", err=True)
+
+
 def _publish_limits() -> None:
     from familymon.ops import publish_limits_quietly
 
@@ -1263,6 +1272,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         # wait for timekpr, and two for the routines' lock too. Last
         # registered, first run.
         ctx = click.get_current_context()
+        ctx.call_on_close(_keep_study_list)
         ctx.call_on_close(_publish_child_list)
         ctx.call_on_close(_publish_limits)
         ctx.call_on_close(_hold_games_off)
@@ -2110,6 +2120,24 @@ def todo_study_apply_cmd(file: Path) -> None:
     for r in _ops(study_apply, file):
         what = "approved" if r["approved"] else "waits for a parent"
         click.echo(f"{what}: {r['title']}, {r['right']} of {r['total']} right")
+
+
+@todo_grp.command("study-list-fetch", hidden=True)
+@click.argument("file", type=click.Path(dir_okay=False, path_type=Path))
+def todo_study_list_fetch_cmd(file: Path) -> None:
+    """Ask the study app what there is (familymon-study-list.service)."""
+    from familymon.ops import study_list_fetch
+
+    click.echo("asked" if _ops(study_list_fetch, file) else "nobody to ask")
+
+
+@todo_grp.command("study-list-apply", hidden=True)
+@click.argument("file", type=click.Path(dir_okay=False, path_type=Path))
+def todo_study_list_apply_cmd(file: Path) -> None:
+    """Keep that answer for the dashboard (familymon-study-list.service)."""
+    from familymon.ops import study_list_apply
+
+    click.echo("kept" if _ops(study_list_apply, file) else "nothing to keep")
 
 
 @main.command("child-list", hidden=True)

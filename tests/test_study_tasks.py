@@ -814,21 +814,30 @@ def test_a_warning_when_the_block_closes_the_study_app(app, monkeypatch):
     assert "web_block.allow_domains" in r.output
 
 
-def test_the_unit():
-    service = (UNITS / "familymon-study.service").read_text()
+@pytest.mark.parametrize(
+    ("name", "command", "seconds"),
+    [
+        ("familymon-study", "study", 120),
+        ("familymon-study-list", "study-list", 60),
+    ],
+)
+def test_the_units(name, command, seconds):
+    service = (UNITS / f"{name}.service").read_text()
     fetching, applying = (
         line for line in service.splitlines() if line.startswith(("ExecStart=", "ExecStartPost="))
     )
-    assert "todo study-fetch %t/familymon-study/answer.json" in fetching
+    assert f"todo {command}-fetch %t/{name}/answer.json" in fetching
     # Only the second step, which reads nothing from the network, is outside.
     assert not fetching.startswith("ExecStart=+")
-    assert applying.startswith("ExecStartPost=+") and "study-apply %t/" in applying
+    assert applying.startswith("ExecStartPost=+") and f"{command}-apply %t/" in applying
     for line in (
-        "TimeoutStartSec=120",
+        f"TimeoutStartSec={seconds}",
         "CapabilityBoundingSet=",
         "NoNewPrivileges=yes",
         "ProtectSystem=strict",
         "ProtectHome=yes",
+        "ProtectProc=invisible",
+        f"RuntimeDirectory={name}",
         "RuntimeDirectoryMode=0700",
         "MemoryMax=200M",
     ):
@@ -837,3 +846,6 @@ def test_the_unit():
     build = (UNITS.parents[2] / "scripts" / "build-deb.sh").read_text()
     postinst, prerm = build.split("DEBIAN/prerm", 1)
     assert 'familymon-study.timer"' in postinst and "familymon-study.timer" in prerm
+    # Only a press starts it.
+    assert "familymon-study-list" not in postinst and "familymon-study-list.service" in prerm
+    assert not (UNITS / "familymon-study-list.timer").exists()

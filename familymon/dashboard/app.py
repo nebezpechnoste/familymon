@@ -230,7 +230,7 @@ def create_app(
             raise HTTPException(status_code=403, detail=why_not)
         store = RoutineStore(routines_path())
         try:
-            rid, outcome = submit(
+            rid, outcome, last = submit(
                 routine_requests_dir(), store, action, wait_seconds=wait_seconds, **what
             )
         except OSError as e:
@@ -238,7 +238,6 @@ def create_app(
                 status_code=503, detail="this install takes no routine requests"
             ) from e
         if "application/json" in request.headers.get("accept", ""):
-            last = (store.last_request() or {}) if outcome == "refused" else {}
             return JSONResponse({"id": rid, "outcome": outcome, "error": last.get("error")})
         # 303: a reload of the page must not press the button again.
         if outcome == "ok":
