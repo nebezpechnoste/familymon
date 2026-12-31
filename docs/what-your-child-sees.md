@@ -17,7 +17,7 @@ These messages pop up on the child's screen, under the name "familymon":
 | You switch games off for the day | "Your parent switched games off for the rest of the day. They close at 16:07. Save your game now." When you allow them again, a message says so too. |
 | You block or allow YouTube for the day | "Your parent blocked YouTube for the rest of the day.", or "allowed". When you go back to the usual rules, a message says so too. |
 | You keep the laptop open longer with a button | "The laptop is open until 22:00 today." |
-| An app is closed because the to-do list is not approved, if you use the list | "Firefox isn't available until a parent has approved everything on it. You find it in the menu: My to-do list." |
+| An app is closed because the to-do list is not approved, if you use the list | "Firefox isn't available until everything on it is approved. You find it in the menu: My to-do list." |
 | You approve a task or send it back, or a task from the study app is approved by itself | "Approved: Dishwasher. 2 left on your to-do list for today.", or "Not done yet. Please have another look: Dishwasher" |
 | Private evening time begins, if you set one | Until when no pictures are taken, and that game time still counts. |
 
@@ -42,7 +42,7 @@ There is **no sign at the moment a picture is taken**. The child cannot open the
 
 "Done" beside a task asks you to have a look. It opens nothing. The dashboard and the app then show "says it is done"; no message is sent to you. School time ends when you have approved everything.
 
-A task from the study app, such as "Finish Week 3", shows how far the child is ("10 of 28 questions, as of 14:05") and a link to the questions. It has no "Done" button until all questions are answered, because the study app says when they are. If you chose that the task is approved by itself, the page says so, and how many percent must be right. The child does not see there how many were right; you do, on the dashboard.
+A task from the study app, such as "Finish Week 3", shows how far the child is ("10 of 28 questions, as of 14:05") and a link to the questions. It has no "Done" button until all questions are answered, because the study app says when they are. If you chose that the task is approved by itself, the page says so, and how many percent must be right. If everything is answered and that share was not reached, the page says that too, and to ask you. Doing a theme again does not change the share, because the study app has shown the solutions by then. The page does not show how many were right; you see it on the dashboard.
 
 The page needs no password, so anybody at the laptop, a brother or sister too, can see the tasks and press "Done". Look before you approve. It cannot be opened from another device, and it never asks for a password: if it does, it is a fake.
 

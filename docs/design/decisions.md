@@ -378,9 +378,13 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 
 **Why:** the parent wants "finish week 3 to unlock free time", and a child who finishes in the afternoon should not have to wait until a parent looks at a phone. It is no tick by the child: the study app marks the answers on its own machine.
 
-**What the check can and cannot prove:** it proves that somebody answered all questions there, and how many were right. It does not prove who: the study app has no logins. It does not prove that the child knows it: two wrong answers close a question, and so does asking for the solution. The least share of right answers (60% by default) is there against plain guessing. All finished with too few right never opens by itself; it waits for a parent, with the numbers. More in [tamper resistance](../develop/tamper-resistance.md#study-tasks).
+**What the check can and cannot prove:** it proves that somebody answered all questions there, and how many were right. It does not prove who: the study app has no logins. It does not prove that the child knows it: two wrong answers close a question, and so does asking for the solution. The least share of right answers (60% by default) is there against plain guessing. All finished with too few right does not open by itself; it waits for a parent, with the numbers. More in [tamper resistance](../develop/tamper-resistance.md#study-tasks).
 
 **Later rather than wrong:** without a good answer nothing opens. A parent's Send back ends the program's say for that task, also when it came before the program spoke. The price is that a parent who sends a task back has to approve it themselves.
+
+**A repeated theme brings no right answers.** The study app shows the solution when a question closes, and "Do this theme again" brings the same questions. So a child could ask for every solution, start again and copy them, and any share was reached in minutes. The study app now counts a question as right only by its first two tries, whatever round they were in, and by none after the solution was asked for. The price: a child who did a theme badly and then honestly learned it cannot open the day alone. The page says to ask a parent, and the parent decides.
+
+**A theme that cannot be used is left out, not the whole answer.** One theme with a week or a title outside the limits must not stop the tasks of the other weeks. A task that needs that theme is not judged, and there is a `study_fault`. Fields that were not agreed still refuse the whole answer. `todo add` warns about themes that are missing at that moment, because a task keeps the themes it was added with.
 
 **The share counts over the whole task,** not for each theme, because that is the number the parent sees. So a weak theme can hide behind a strong one.
 

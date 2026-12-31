@@ -304,7 +304,11 @@ familymon reads `<url>/api/<student>/progress`. The answer is version 1 of this:
    "closed": 10, "right": 8, "first": 6, "best": {"closed": 14, "right": 12, "first": 9}}]}
 ```
 
-`total` is the number of questions in the theme now, `closed` those answered in this round, `right` those answered right in either try, `first` those right at the first try. `best` has the same numbers for the round with the most closed questions. Any other field, a wrong type, more than 256 KB, or numbers that do not fit together, and the whole answer is refused.
+`total` is the number of questions in the theme now, `closed` those answered in this round, `right` those answered right in either try, `first` those right at the first try. `best` has the same numbers for all rounds together: a question is closed if it was closed in any round, and `right` and `first` go by its first two tries, whatever round they were in, up to the moment the solution was asked for. Tasks are judged by `best`.
+
+Missing or other fields, or more than 256 KB, and the whole answer is refused. A single theme with a value that cannot be used is left out: a `week` that is not 0 to 99, a `title` of more than 120 characters, a wrong type, or numbers that do not fit together. A task that needs this theme is not judged until it is right again.
+
+`todo add --study-week` also reads `<url>/healthz`. Each text in its `problems` that begins with `<student>/themes/` is a theme that the study app leaves out.
 
 ## 4. `schedule.yaml`
 

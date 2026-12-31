@@ -203,7 +203,7 @@ sudo familymonctl todo add --study-week 3 --dry-run
 sudo familymonctl todo add --study-week 3
 ```
 
-The first command shows the themes and how many questions are left, the second adds the task. When all questions are answered, the task waits for you, with the number of right answers beside it. With `--opens` it is approved without you, if enough are right (60% unless you say `--min-right`). [What that check can prove, and what not](../develop/tamper-resistance.md#study-tasks). Setup: [`study` in the policy](../reference/config.md#311-study).
+The first command shows the themes and how many questions are left, the second adds the task. When all questions are answered, the task waits for you, with the number of right answers beside it. With `--opens` it is approved without you, if enough are right (60% unless you say `--min-right`). If fewer are, it waits for you: doing a theme again does not count, because the solutions have been shown. [What that check can prove, and what not](../develop/tamper-resistance.md#study-tasks). Setup: [`study` in the policy](../reference/config.md#311-study).
 
 The numbers are at most a few minutes old, and their time is shown. If the study app is down, nothing opens by itself: approve the task, or press Free time.
 

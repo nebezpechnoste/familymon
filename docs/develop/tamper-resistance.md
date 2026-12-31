@@ -240,7 +240,7 @@ A [study task](../reference/cli.md#study-tasks) is claimed, or with `--opens` ap
 **What it cannot prove:**
 
 - **Who answered.** The study app has no logins. Anybody who can open it at home can answer as the child, and so can a script.
-- **That the child knows it.** Two wrong answers close a question, and so does asking for the solution, so "all answered" can be reached by guessing. The least share of right answers (`--min-right`) is the only thing against that, and with few choices per question guessing twice gives a good share too. A question that was seen in one round can be answered right in the next.
+- **That the child knows it.** Two wrong answers close a question, and so does asking for the solution, so "all answered" can be reached by guessing. The least share of right answers (`--min-right`) is the only thing against that, and with few choices per question guessing twice gives a good share too. Doing the theme again does not help: only the first two tries of a question count, whatever round they were in. That rule is in the study app, which also shows the solutions. A solution that somebody else has seen, for example in another child's copy of the same theme, can still be passed on.
 - **That the study app is honest.** Whoever controls its machine or its private key decides what it says.
 
 So `--opens` is off unless a parent chooses it for a task. Without it a parent sees how many were right, also at the first try, and decides.

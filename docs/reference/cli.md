@@ -875,6 +875,12 @@ sudo familymonctl todo add --study-week 3 --min-right 70 --opens
 
 `todo add` asks the study app at once, lists the themes of the week with the questions that are left, and keeps these themes. A theme that is put into the week later is not added to the task. It refuses a week without questions, a week with several subjects when you name none, and a week that is finished with enough right already.
 
+It warns, also with `--dry-run`, when:
+
+- all questions are answered already, with too few right: the task then goes straight to a parent,
+- the study app has a theme that cannot be used now, or it is not known whether it has. If the theme belongs to this week, the task goes without it, also after the repair. The study app's `/healthz` names the files. Repair them first, or remove the task and add it again,
+- the lesson block closes the study app.
+
 While such a task is on today's list and not approved, `familymon-study.timer` asks again every two minutes:
 
 | In the study app | `--opens` | Without it |
@@ -884,7 +890,7 @@ While such a task is on today's list and not approved, `familymon-study.timer` a
 | All answered, too few right | waits for a parent | waits for a parent |
 
 - A question is answered when it was right, was wrong twice, or the child asked for the solution. The share of right ones counts over all questions of the task together.
-- For each theme the best round counts, the one with the most answered questions. Doing a theme again cannot undo it, and can still bring the share up: a task that waits for a parent is then approved after all, if it has `--opens`.
+- All rounds of a theme count together, so doing it again cannot undo it. It cannot bring the share up either: as right counts only what was right in the first two tries, whatever round they were in, and nothing after the child asked for the solution. The study app shows the solutions, so later answers can be copied. A finished week with too few right therefore waits for a parent, also with `--opens`.
 - After **Send back** only a parent approves the task. The study app does not claim or approve it again.
 - When the study app cannot be reached, shows another certificate or sends something unexpected, nothing opens and nothing closes. The last numbers stay, with their time. There is one `study_fault` event until it works again.
 - Approve, Send back, `todo remove` and Free time work as for any task.
