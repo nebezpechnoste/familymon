@@ -25,6 +25,7 @@ The child can kill any process that runs under their own uid, and can stop or ma
 | The child's to-do list page | `familymon-list` system user, sandboxed, no network of its own; may write only `claims/` | `familymon-list.socket` and `.service` | reads `/var/lib/familymon-list/today.json` |
 | Study tasks: asking the study app | root without capabilities, sandboxed, may write only `/run/familymon-study/` | `familymon-study.timer` and `.service`, first step | none |
 | Study tasks: claiming or approving | root | the same service, second step | `todo.json`, `study.json` |
+| Study tasks: what a parent can pick | as the two steps above | `familymon-study-list.service`, started by a press only | `/run/familymon-study-list/`, then `study_list.json` |
 | "Done" on that page | root | `familymon-claims.path` and `.service` | `/var/lib/familymon-list/claims/`, `todo.json` |
 
 `/var/lib/familymon` is `root:familymon 0750`. The DB, its journal, `schedule.yaml`, `routines.json` and `limits.json` are group-readable for the dashboard (`familymon/storage/perms.py`). Everything else there, the screenshots included, is root-only. The dashboard never serves an image; only its `/api/captures` JSON route says whether a screenshot file exists. The child can't even list the directory. The one path the group can write is `requests/` (`0730 root:familymon`).
@@ -144,18 +145,22 @@ The dashboard is no longer purely read-only. The parent can press "Free time" or
 
 ### The request path
 
-The dashboard stays unprivileged and applies nothing. `POST /routine`, `POST /extra`, `POST /games`, `POST /youtube` and `POST /todo` each write a small file into `requests/`, the one directory the unit may write (`ReadWritePaths`). `familymon-routine.path` starts `familymonctl routine apply-requests` as root. No socket, no sudo (`NoNewPrivileges=yes`), no D-Bus method.
+The dashboard stays unprivileged and applies nothing. `POST /routine`, `POST /extra`, `POST /games`, `POST /youtube`, `POST /todo` and `POST /study` each write a small file into `requests/`, the one directory the unit may write (`ReadWritePaths`). `familymon-routine.path` starts `familymonctl routine apply-requests` as root. No socket, no sudo (`NoNewPrivileges=yes`), no D-Bus method.
 
 ### Validation by root
 
 Root (`policy/routines.py`) treats the directory as hostile input:
 
 - It opens each file without following symlinks, and accepts only a regular file of at most 1024 bytes and at most 60 seconds old.
-- It accepts only the fields `action`, `routine`, `until`, `games`, `task` and `day`. The action is one of these:
+- It accepts only the fields `action`, `routine`, `until`, `games`, `task` and `day`, and for the `study-` actions exactly the ones named there. The action is one of these:
   - `start` or `stop`, with one of `school`, `free`, `bedtime`, `break`, and a time;
   - `extra`, with exactly one of `games` (a whole number of minutes) or `until` (a closing time for today);
   - `games-off`, `games-on`, `youtube-block`, `youtube-allow` or `youtube-usual`, with nothing else;
-  - `todo-approve` or `todo-send-back`, with the id of a task and today's date.
+  - `todo-approve` or `todo-send-back`, with the id of a task and today's date;
+  - `study-look`, with nothing else;
+  - `study-try`, with today's date, the time of the list that the parent saw, 1 to 10 picks (`week:ID` or `theme:ID`) and `opens` (true or false);
+  - `study-add`, with the same and the first day that counts, as `study-try` gave it;
+  - `study-remove`, with the id of a task and today's date.
 - It removes every file it looked at, valid or not, renaming it out of the way first.
 - A request the dashboard has already taken back after waiting too long is not applied: whoever removes the file decides.
 
@@ -166,7 +171,16 @@ For `extra`, root also holds the limits itself (`familymon/ops.py`):
 
 `games-on` gives back only what `games-off` took on the same day.
 
-A compromised dashboard can therefore switch routines, which includes `free` and with it opening a laptop that is closed for the night, switch games off and on again, block or allow YouTube, approve tasks of today's to-do list or send them back, and give extra time within these limits. It cannot add or remove a task. It can do nothing else to policy or hours.
+For the `study-` actions root believes nothing but its own files:
+
+- **What there is to pick** is in `study_list.json`, which only root writes. The request names that list by its time. Another list, or one older than 10 minutes, is refused.
+- **Every pick is looked up there again:** it must exist, have questions, not be finished, and not be on the to-do list or in another pick. All picks are added in one change, or none.
+- **No text comes from the request.** Root makes the titles from its own list. The least share of right answers is always 60%.
+- **The first day that counts** is worked out again. If it is no longer the one in the preview, nothing is added.
+- **Only an unfinished study task can be removed,** no ordinary task.
+- **A look asks only the pinned server,** and not while it is being asked or for a minute after a good answer.
+
+A compromised dashboard can therefore switch routines, which includes `free` and with it opening a laptop that is closed for the night, switch games off and on again, block or allow YouTube, approve tasks of today's to-do list or send them back, give extra time within these limits, and add or remove study tasks. It cannot add or remove any other task. It can do nothing else to policy or hours.
 
 ### What the password opens
 
@@ -174,9 +188,10 @@ Whoever has the password and is not on the laptop can, each day:
 
 - switch any routine on or off. School time and free time open the laptop at any time, also after midnight until the hours begin;
 - add up to 120 minutes of games, which cannot be taken back;
+- approve tasks of today's to-do list, and add or remove study tasks. Removing one can open the day, which approving it does as well;
 - keep the laptop open until midnight. The parent decided against an earlier limit ([decision log](../design/decisions.md#2026-12-23--extra-time-for-today-from-the-dashboard-and-the-app)).
 
-It cannot add to a limit on the total time per day, and it cannot change anything lasting. The limit of 120 minutes is for the buttons only; `enforce grant` and the MCP `grant` tool have none.
+It cannot add to a limit on the total time per day, and, apart from the study tasks, it cannot change anything lasting. The limit of 120 minutes is for the buttons only; `enforce grant` and the MCP `grant` tool have none.
 
 ### Why the dashboard does not ask timekpr itself
 
@@ -185,7 +200,7 @@ The dashboard shows game time left, total time left and the closing time. timekp
 ### Who may press
 
 - **The dashboard password** (HTTP Basic).
-- **A port below 1024.** On any other the page is view-only and `POST /routine`, `POST /extra` and `POST /games` get 403, because any account could listen there while the service restarts and collect the password with a look-alike page. The unit has `CAP_NET_BIND_SERVICE` for this and no other capability. Setup: [port 443](../dashboard/setup.md#recommended-setup-home-network-port-443-https).
+- **A port below 1024.** On any other the page is view-only and every `POST` gets 403, because any account could listen there while the service restarts and collect the password with a look-alike page. The unit has `CAP_NET_BIND_SERVICE` for this and no other capability. Setup: [port 443](../dashboard/setup.md#recommended-setup-home-network-port-443-https).
 - **Not from this machine.** Two layers, below.
 - **A throttle.** Ten wrong passwords from one address within 15 minutes block that address. All the laptop's own addresses share one count, so guessing there does not lock the parent's phone out. It does lock out an SSH tunnel, which arrives from one of them. The count is in memory.
 - **No proxy headers.** uvicorn runs with `proxy_headers=False`. By default it trusts `X-Forwarded-For` from 127.0.0.1, which would let the child choose the client address that the "not from this machine" rule and the throttle go by.
@@ -232,8 +247,8 @@ A [study task](../reference/cli.md#study-tasks) is approved because another prog
 
 - **Only the right server is believed.** Its certificate is pinned: the bytes must be the same and the name must fit. The child can change where a name leads on a network they control, and gets a refused certificate for it. No redirect is followed and no proxy is used.
 - **The answer is data.** It is read by a strict parser with limits on size, numbers and texts (`policy/study.py`). The step that talks to the network has no capabilities and can write only its own answer. The second step reads that again with the same parser. The answer cannot name a task, a day or an action.
-- **Only for study tasks.** A task without a goal, such as the dishwasher, needs a parent's approval, always. Only a parent's command line can add a study task: the dashboard and the child's page can add nothing.
-- **The goal is fixed.** Themes, share and `--ask-parent` are written down when a parent adds the task. The study app can only fill in the numbers.
+- **Only for study tasks.** A task without a goal, such as the dishwasher, needs a parent's approval, always. A parent adds a study task, on the command line, the dashboard or in the app; the child's page can add nothing.
+- **The goal is fixed.** Themes, share and whether a parent looks first are written down when a parent adds the task. The study app can only fill in the numbers.
 - **A parent's "Send back" is final for the program.** It never claims or approves that task again.
 - **No answer opens nothing.** The child can cut the connection or switch the Wi-Fi off. The task then stays as it is, and the time of the last numbers and a `study_fault` event show it.
 - **The rest does not depend on it.** Lesson rules, Free time and a parent's approval never ask the study app.
@@ -251,5 +266,5 @@ The parent decided that a study task opens the day by itself all the same ([why]
 - New periodic work belongs in a **system** unit running as root. Never add a user unit or anything that stays running in the child's session.
 - New state goes in `state_dir()`, secured with `storage/perms.secure()`. Mark it `shared=True` only if the dashboard must read it.
 - Anything read from the child's home or session is untrusted input: parse defensively, never follow symlinks as root, and prefer remembering facts over re-deriving them from files the child can delete.
-- Never add a way for the monitored account to reach root-privileged control: no listener (socket, HTTP) for operator tools, and nobody but the parent's accounts in `familymon-admin`. The MCP server is stdio over SSH for that reason. There are exactly three exceptions. The [child's to-do list](#the-childs-to-do-list-page) can say that a task of today is done, which approves and opens nothing. The [study app](#study-tasks), which the child uses, can approve one kind of task, which only a parent can add, and not when the parent chose to look first. The third is the dashboard's button routes. `POST /routine` can request only `start` or `stop` of `school`, `free`, `bedtime` or `break` with an end time. `POST /extra` can request only, for today, 1 to 120 minutes of games (120 a day in all) or a closing time that is not earlier than the rules. `POST /games` can request only no games for the rest of today, or the end of that. `POST /youtube` can request only YouTube blocked, allowed or as usual for the rest of today. `POST /todo` can request only the approval of a task on today's to-do list, or that it is sent back. All these go through a file that root validates, and all refuse the laptop's own addresses. Do not widen any of the three (no new action, field or route that writes) without the parent's decision and a new entry in the decision log.
+- Never add a way for the monitored account to reach root-privileged control: no listener (socket, HTTP) for operator tools, and nobody but the parent's accounts in `familymon-admin`. The MCP server is stdio over SSH for that reason. There are exactly three exceptions. The [child's to-do list](#the-childs-to-do-list-page) can say that a task of today is done, which approves and opens nothing. The [study app](#study-tasks), which the child uses, can approve one kind of task, which only a parent can add, and not when the parent chose to look first. The third is the dashboard's button routes. `POST /routine` can request only `start` or `stop` of `school`, `free`, `bedtime` or `break` with an end time. `POST /extra` can request only, for today, 1 to 120 minutes of games (120 a day in all) or a closing time that is not earlier than the rules. `POST /games` can request only no games for the rest of today, or the end of that. `POST /youtube` can request only YouTube blocked, allowed or as usual for the rest of today. `POST /todo` can request only the approval of a task on today's to-do list, or that it is sent back. `POST /study` can request only a look at what the study app has, a preview, new tasks for weeks or themes that root's own list has, and that an unfinished study task is taken off. All these go through a file that root validates, and all refuse the laptop's own addresses. Do not widen any of the three (no new action, field or route that writes) without the parent's decision and a new entry in the decision log.
 - If a tick can fail because of the child, record an event. Silence must never look like "nothing happened".

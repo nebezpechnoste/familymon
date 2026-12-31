@@ -188,7 +188,7 @@ With the [to-do list](../reference/cli.md#todo) switched on (`todo.enabled` in t
 
 **On the dashboard or in the app:** press **Approve** beside the task. **Send back** takes it back. The kid is told each time.
 
-**Ask your agent:** "The dishwasher is done", "Put 'buy bananas' on the list for tomorrow." Tasks are added and removed by the agent or with a command:
+**Ask your agent:** "The dishwasher is done", "Put 'buy bananas' on the list for tomorrow." Tasks are added and removed by the agent or with a command, those from the study app also [on the dashboard](#a-task-from-the-study-app):
 
 ```bash
 sudo familymonctl todo show
@@ -203,6 +203,10 @@ Your child sees the same tasks under **My to-do list** in the start menu of the 
 **Check:** the box at the top of the dashboard no longer says "School time until the to-do list is approved".
 
 ### A task from the study app
+
+**On the dashboard:** press **Add study tasks** under the to-do list, tick weeks or themes, press **Next**, read what will happen, and press **Add** ([step by step](../dashboard/README.md#the-to-do-list)). **Remove** is on the same page. Your child gets no message; the task is on their list.
+
+**Does it count today?** Yes, if it is school time at that moment, by the timetable or because you switched it on, or if something on the list still holds the day. Otherwise today is open already and is not closed again: the task counts from tomorrow. This is also so in a long gap between two lessons and while Free time is on. To make it count today, press **School time** first.
 
 **Ask your agent:** "Finish week 3 of maths before games", "Put ratio and algebra on the list, I want to look at algebra myself." The agent, or you:
 

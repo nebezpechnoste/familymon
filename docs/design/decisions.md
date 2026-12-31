@@ -399,3 +399,25 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **Rejected:** letting the study app call familymon: that would be a listener on the laptop. A repeating study task: a week is finished once. A button "check now" for the child: another way to make root do something, to save two minutes. Asking from the web-block tick: a slow network would hold up the lesson rules.
 
 **Consequences:** `study` in `policy.yaml`, `todo study`, `todo add` with `--study-week` or `--study-theme`, `--ask-parent` and `--dry-run`, `familymon-study.timer` and `.service`, `study.json`, the event `study_fault`, `study` in the tasks of `/api/state`. The Android app shows such a task like any other, without the numbers.
+
+## 2026-12-31 · A parent picks study tasks on the dashboard and in the app
+
+**Decided:** the dashboard has "Add study tasks": the weeks and themes of the study app with a box to tick, a preview, and "Add". Unfinished study tasks can be removed in the same place. This is a new route that writes, `POST /study`, and so a change to the list of what the buttons may request ([tamper resistance](../develop/tamper-resistance.md#changing-the-code)).
+
+**This is the parent's wish:** "I want to be able to tick his [study app] assignments from his to-do list." Typing a command or asking an agent for each week was too slow for something that is done every few days.
+
+**Root decides, the page only asks.** The dashboard's account is not trusted. It sends the ids of what was ticked and the time of the list that the parent saw. Root looks each one up in its own copy, makes the titles itself, and adds all of them or none.
+
+**Only from a list that is at most 10 minutes old, and the one the parent saw.** So nobody adds something else than the preview showed. The price: when both parents look at the same time, one of them has to look again.
+
+**Root makes the preview too,** with the same function that adds. Only root knows whether today still counts, because the dashboard cannot read the policy. If that changes before "Add", for example because a lesson has ended, nothing is added and the parent looks again.
+
+**A press starts a unit of its own** that asks the study app. The dashboard gets no task on the network, the unit that carries out the buttons never waits for a slow server, and the look every two minutes stays as it is.
+
+**Stricter than the command line:** a week with one theme on the list already is refused, and so is anything that is finished, also with too few right. On the page the parent can tick the other themes instead. Another share than 60% stays on the command line.
+
+**The child gets no notification** when a task is added. It appears on their list, as a task does that an agent adds.
+
+**Rejected:** removing ordinary tasks here: a repeating task would be gone for good after one press. Scripts on the page: titles come from another program, and the page works without. Letting the dashboard ask the study app: it would need the network and the certificate.
+
+**Consequences:** `study_list.json`, `familymon-study-list.service`, `GET /study`, `GET /api/study`, `POST /study`, `study_tasks` in `/api/state`, `source` in the events `todo_add` and `todo_remove`.

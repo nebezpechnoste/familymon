@@ -45,7 +45,7 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `child_list.py` | The child's own page: today's list from `today.json`, and "Done", which leaves a claim. Imports neither the dashboard nor the database. |
 | `policy/claims.py` | A claim that a task is done: written by the page, read by root as a hostile file. It names no action. |
 | `policy/todo.py` | The to-do list: `Task`, `Entry`, `TodoList` (tasks plus an append-only log of what was said) and `TodoStore` (`todo.json`, one change at a time). `list_holds` tells the web-block tick whether the day stays in school time, and never raises. |
-| `policy/study.py` | Study tasks: the `study` section, asking the study app (`fetch`, pinned certificate), the strict reader of its answer, the last numbers (`study.json`), what can be chosen for a task (`choose`, `pick`, `on_list`), and `judge`, which turns a fresh answer into an approval, a claim or nothing. |
+| `policy/study.py` | Study tasks: the `study` section, asking the study app (`fetch`, pinned certificate), the strict reader of its answer, the last numbers (`study.json`), what can be chosen for a task (`choose`, `pick`, `on_list`), the list for the dashboard (`StudyList`, `study_list.json`) and what a parent can tick in it (`picker`, `why_not`, `picked`), and `judge`, which turns a fresh answer into an approval, a claim or nothing. |
 | `policy/routines.py` | Manual routines: `Period`, `RoutineStore` (`routines.json`), `EffectiveSchedule` (the timetable minus free-time periods), the day's count of extra game minutes, and validation of the dashboard's request files. |
 | `policy/today.py` | Today's hours, limits and time left as timekpr has them: the `limits.json` document that root writes and the dashboard reads. |
 | `policy/importers.py` | Kings InterHigh timetable JSON importer (`--format kingsinterhigh`). |
@@ -58,7 +58,7 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `policy/personal_time.py` | The parent's evening window: parses `personal_time`, computes today's window from `allowed_hours` and the active grants (`current_window`). The supervisor flags captures taken inside it; the dashboard masks them. |
 | `policy/webblock.py` | Chrome managed policy, forbidden-process sweep. |
 | `policy/crx.py` | Chrome extension CRX3 build, signing, update manifest. |
-| `dashboard/app.py`, `templates/timeline.html` | FastAPI timeline behind HTTP Basic auth, plus `GET /api/state` and `/api/day` for the app ([contract](../reference/dashboard-api.md)); read-only except `POST /routine`, `POST /extra` and `POST /games`. |
+| `dashboard/app.py`, `templates/timeline.html`, `templates/study.html` | FastAPI timeline behind HTTP Basic auth, plus `GET /api/state`, `/api/day` and `/api/study` for the app ([contract](../reference/dashboard-api.md)); read-only except for the button routes (`POST /routine`, `/extra`, `/games`, `/youtube`, `/todo` and `/study`), which leave a request for root. |
 | `dashboard/tls.py` | The self-signed certificate for `FAMILYMON_DASH_TLS=on`: makes it with `openssl`, renews it when it is about to expire, keeping the key, and derives the phone code (behind `dashboard-cert`, which the dashboard unit also runs before start). |
 | `dashboard/control.py` | Who may press the buttons (throttle, own-address and same-origin checks) and how a press reaches root. |
 | `chrome_extension/` | MV3 extension (`background.js`, `rules.js`, `blocked.html/js`, `schema.json`, `manifest.json`). |

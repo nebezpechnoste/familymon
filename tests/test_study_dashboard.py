@@ -5,6 +5,7 @@ import json
 import time as clock
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -678,6 +679,23 @@ def test_the_api(ready):
     assert "already on the list" in r["error"]
     assert _post(ready, study="remove", day=TODAY, task=week["id"]).json()["outcome"] == "ok"
     assert len(ready.get("/api/study", auth=AUTH).json()["on_list"]) == 1
+
+
+def _shape(value):
+    if isinstance(value, dict):
+        return {k: _shape(v) for k, v in value.items()}
+    return [_shape(v) for v in value[:1]] if isinstance(value, list) else None
+
+
+def test_the_examples_in_the_docs(ready):
+    page = (Path(__file__).parent.parent / "docs/reference/dashboard-api.md").read_text()
+    name = ready.look()
+    preview = _add(name, "theme:next")
+    _add(name, "theme:ratio", counts_from=TODAY)
+    example = json.loads(page.split("## GET /api/study\n")[1].split("```json")[1].split("```")[0])
+    assert _shape(example) == _shape(ready.get("/api/study", auth=AUTH).json())
+    example = json.loads(page.split("also has `preview`")[1].split("```json")[1].split("```")[0])
+    assert _shape(example) == _shape(preview)
 
 
 def test_forms_that_are_wrong(ready):

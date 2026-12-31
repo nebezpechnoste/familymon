@@ -366,7 +366,7 @@ familymonctl dashboard [--bind TEXT] [--port INTEGER]
 - Root: no, and in production it deliberately does not run as root: the unit runs it as the `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`. Class: TOUCHES-PROCESSES (long-running network server). It serves the state dir's DB (opened read-only) and `schedule.yaml`. The banner reads the newest heartbeat event and a red line summarises the day's `capture_failed` and `capture_tamper` events.
 - Auth: HTTP Basic (realm `familymon`), one shared user and password from the two env vars. The app raises `RuntimeError` at startup if either is unset or empty. After 10 wrong passwords from one address within 15 minutes that address gets 429, even with the right password.
 - `FAMILYMON_DASH_TLS=on` (also `1`, `true`, `yes`, any letter case) serves HTTPS with the certificate of [`dashboard-cert`](#dashboard-cert). `off`, `0`, `false`, `no`, empty or unset serves HTTP. Without a certificate, or with any other value, the command exits 1; it never falls back to HTTP.
-- Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `GET /api/state`, `GET /api/day?day=`, `POST /routine`, `POST /extra`, `POST /games`. Metadata only; no screenshot bytes are served. There is no `/openapi.json`. The routes of the phone app are described in [Dashboard API](dashboard-api.md). With HTTPS, the foot of the page shows the phone code of [`dashboard-cert`](#dashboard-cert).
+- Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `GET /api/state`, `GET /api/day?day=`, `GET /study`, `GET /api/study`, `POST /routine`, `POST /extra`, `POST /games`, `POST /youtube`, `POST /todo`, `POST /study`. Metadata only; no screenshot bytes are served. There is no `/openapi.json`. The routes of the phone app are described in [Dashboard API](dashboard-api.md). With HTTPS, the foot of the page shows the phone code of [`dashboard-cert`](#dashboard-cert).
 - Buttons (today's page: [routines](../dashboard/README.md#switch-a-routine) and [extra time](../dashboard/README.md#extra-time-today) and [no games](../dashboard/README.md#no-games-today)): the three `POST` routes only leave a request file in `requests/`; root validates and applies it (`familymon-routine.path`). They need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
 - uvicorn runs with `proxy_headers=False`: `X-Forwarded-For` is ignored.
 - Prints `familymon dashboard binding SCHEME://HOST:PORT`, then runs uvicorn.
@@ -816,7 +816,7 @@ With `todo: {enabled: true}` in the policy (it needs `web_block.enabled`), the d
 - A list that cannot be read holds the day, and never stops the lesson rules. `enforce web-block` prints a warning, `routine show --json` has it in `todo_error`.
 - The last approval opens the day at once.
 
-The child sees today's tasks on a page of their own, [My to-do list](../what-your-child-sees.md#the-childs-to-do-list), and can say there that one is done (`claimed`). Some commands exist only for the [units](files-and-units.md) and are not in `--help`: `child-list` serves the page, `todo apply-claims` takes what the child marked, `todo study-fetch` and `todo study-apply` look after [study tasks](#study-tasks). A parent approves the tasks; only a study task can be approved without one.
+The child sees today's tasks on a page of their own, [My to-do list](../what-your-child-sees.md#the-childs-to-do-list), and can say there that one is done (`claimed`). Some commands exist only for the [units](files-and-units.md) and are not in `--help`: `child-list` serves the page, `todo apply-claims` takes what the child marked, `todo study-fetch` and `todo study-apply` look after [study tasks](#study-tasks), `todo study-list-fetch` and `todo study-list-apply` get what a parent can pick on the dashboard. A parent approves the tasks; only a study task can be approved without one.
 
 ### todo show
 
@@ -891,7 +891,9 @@ sudo familymonctl todo add --study-theme ratio --study-theme next --ask-parent
 
 A whole week is one task. Themes are one task each, and the list can have both. `todo add` asks the study app at once, lists the themes with the questions that are left, and keeps these themes. A theme that is put into the week later is not added to the task.
 
-It refuses, and then adds nothing at all:
+A parent can also pick them [on the dashboard](../dashboard/README.md#the-to-do-list), always with 60%. The dashboard is stricter: it refuses everything that is finished, and a week with a theme that is on the list already.
+
+`todo add` refuses, and then adds nothing at all:
 
 - a week without questions, and a week with several subjects when you name none,
 - a theme that the study app does not have, or that has no questions. The message lists the ids there are,

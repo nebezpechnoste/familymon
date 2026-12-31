@@ -65,9 +65,9 @@ What holds now, and today's totals. Contains no app names and no window titles.
 | `extra` | `games_minutes_given` counts the game minutes given today with the buttons; `games_minutes_max` is the most they give in a day. `open_until` is the end of today's extra hours, from a button, the command line or an agent; `null` when they do not go past the normal closing time, or when `limits` is `null` |
 | `games` | `off`: the parent switched games off for the rest of the day; `from` is when they close, up to two minutes ahead. `failing`: games may still run, because the laptop has not seen for three minutes that no game time is left. `games_left_seconds` is then 0 and `block` says nothing about it, because it is no lesson block. Missing on a laptop whose familymon cannot do it: show no button |
 | `youtube` | `by_hand`: `block` or `allow` when the parent switched YouTube for the rest of the day, else `null`. `blocked`: whether Chrome blocks it now, for whatever reason; it follows a press by a few seconds. `failing`: three minutes after the press Chrome's policy still says something else. For one button: offer `usual` when `by_hand` is set, else `allow` when `blocked` is true, else `block`. A block by hand outside school time is not in `block`, because it is no lesson block. Missing on a laptop whose familymon cannot do it: show no button |
-| `todo` | Today's [to-do list](../operate/today.md#approve-the-to-do-list). `holds`: the unfinished list, and nothing else, keeps the laptop in school time, as Chrome has it; it follows a press by a few seconds. `block` is then up with the subject "To-do list" and no `until`. `error`: a sentence when the list cannot be read; `tasks` is then empty. In a task, `state` is `open`, `claimed` (the child says it is done) or `approved`. `counts`: it is not approved and counts today; false also for one added after the day had opened, which counts from the next day. `every`: the days on which it comes back, or `null` for a one-off task. `study`: for a [study task](cli.md#study-tasks) an object with `closed` of `total` questions answered, `right` and `first` (right at the first try), `min_right` (percent), `opens`, `finished`, `enough`, `at` (when the study app said so), `fault` (a sentence, or `null`), `themes` and `next`; the numbers and `at` are `null` while there are none. `null` for any other task, and missing in an older familymon. Titles are plain text, never markup. Missing on a laptop whose familymon cannot do it: show no list |
+| `todo` | Today's [to-do list](../operate/today.md#approve-the-to-do-list). `holds`: the unfinished list, and nothing else, keeps the laptop in school time, as Chrome has it; it follows a press by a few seconds. `block` is then up with the subject "To-do list" and no `until`. `error`: a sentence when the list cannot be read; `tasks` is then empty. In a task, `state` is `open`, `claimed` (the child says it is done) or `approved`. `counts`: it is not approved and counts today; false also for one added after the day had opened, which counts from the next day. `every`: the days on which it comes back, or `null` for a one-off task. `study`: for a [study task](cli.md#study-tasks) an object with `closed` of `total` questions answered, `right` and `first` (right at the first try), `min_right` (percent), `opens`, `finished`, `enough`, `at` (when the study app said so), `fault` (a sentence, or `null`), `themes` and `next`; the numbers and `at` are `null` while there are none. `null` for any other task, and missing in an older familymon. Titles are plain text, never markup. `study_tasks`: study tasks can be added, so offer it ([below](#get-apistudy)); missing in an older familymon. The whole object is missing on a laptop whose familymon cannot do it: show no list |
 | `control` | Whether this client may press buttons, and if not, a sentence that says why. `opens_laptop`: `school` and `free` open a closed laptop; missing in an older familymon, where they do not |
-| `last_request` | How the last press went, or `null`. `id` is that of the press, as its answer gave it. `action` is `start`, `stop`, `extra`, `games-off`, `games-on`, `youtube-block`, `youtube-allow`, `youtube-usual`, `todo-approve` or `todo-send-back`, or `null` for a request that could not be read |
+| `last_request` | How the last press went, or `null`. `id` is that of the press, as its answer gave it. `action` is `start`, `stop`, `extra`, `games-off`, `games-on`, `youtube-block`, `youtube-allow`, `youtube-usual`, `todo-approve`, `todo-send-back`, `study-look`, `study-try`, `study-add` or `study-remove`, or `null` for a request that could not be read |
 | `heartbeat.status` | `ok`, `stale`, `dead`, `never`, `idle` (nobody logged in) or `watcher_down`; see [Is it recording?](../dashboard/README.md#is-it-recording). `session`, `age_seconds` and `last_capture_at` can be `null` |
 | `seconds_per_category`, `conflicts`, `capture_problems`, `school_break` | Today, as on the page |
 
@@ -77,7 +77,43 @@ What holds now, and today's totals. Contains no app names and no window titles.
 
 Titles come from the child's screen. Show them as plain text, never as a link or as markup.
 
-## POST /routine, POST /extra, POST /games, POST /youtube and POST /todo
+## GET /api/study
+
+What a parent can pick from the study app for the [to-do list](../operate/today.md#a-task-from-the-study-app). Only when `study_tasks` in `/api/state` is true. It reads what root has kept and asks nobody: for new numbers send `study=look`.
+
+```json
+{
+  "state": "ready",
+  "at": "2027-01-04T18:05:00+01:00",
+  "fault": null,
+  "missing": 0,
+  "weeks": [
+    {
+      "week": 3, "subject": "maths", "title": "Week 3",
+      "closed": 24, "total": 28, "right": 18,
+      "pick": null, "why_not": "One theme is on the list already. Tick the others, or remove it first.",
+      "themes": [
+        {"id": "algebra", "title": "Algebraic manipulation", "closed": 10, "total": 14, "right": 8, "pick": "theme:algebra", "why_not": null},
+        {"id": "ratio", "title": "Ratio and proportion", "closed": 14, "total": 14, "right": 10, "pick": null, "why_not": "already on the list"}
+      ]
+    }
+  ],
+  "on_list": [{"id": "3f9c2a1b5d7e8064", "title": "Finish: Ratio and proportion", "closed": 14, "total": 14, "right": 10}]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `never`: nobody has looked yet. `asking`: the study app is being asked, for 60 seconds at most; read again every 2 or 3 seconds. `ready`: pick. `old`: the numbers are older than 10 minutes, look again before adding. `fault`: the last look failed, and `fault` says why |
+| `at` | When the numbers were fetched, or `null`. Send it back unchanged as `list` |
+| `fault` | A sentence for the parent when `state` is `fault`, else `null`. `weeks` can still have the numbers of `at` |
+| `missing` | How many themes the study app has that cannot be used now, `null` when that is not known. If one belongs to a week that is added, the task stays without it |
+| `weeks` | Each week of a subject with its `themes`; `closed` of `total` questions answered, and `right`. Exactly one of `pick` and `why_not` is `null`: the value to send, or a text why it cannot be picked. Themes without questions are left out |
+| `on_list` | The unfinished study tasks, which can be removed. The three numbers are `null` while there are none |
+
+Titles, subjects and `why_not` can hold text from the study app: plain text, never markup.
+
+## POST /routine, POST /extra, POST /games, POST /youtube, POST /todo and POST /study
 
 The buttons. The body is a form (`application/x-www-form-urlencoded`).
 
@@ -92,11 +128,26 @@ The buttons. The body is a form (`application/x-www-form-urlencoded`).
 | `/todo` | `todo` | `approve`, or `send-back`: not done after all, which also takes an approval back |
 | | `task` | the `id` of the task |
 | | `day` | the `date` of the state in which the parent saw it. Another day than today is refused, so that a page left open overnight cannot approve the new day's task |
+| `/study` | `study` | `look`: ask the study app; the answer comes at once, the numbers later in `/api/study`. `try`: what adding would do, saves nothing. `add`: add. `remove`: take a study task off the list, which can open the day |
+| | `day` | for `try`, `add` and `remove`: today, as for `/todo` |
+| | `list` | for `try` and `add`: `at` of the list that the parent saw |
+| | `picks` | for `try` and `add`: 1 to 10 values of `pick`, with commas between them or the field repeated |
+| | `opens` | for `try` and `add`: `1` approved by itself with enough right, `0` a parent looks first |
+| | `counts_from` | for `add`: as the preview gave it |
+| | `task` | for `remove`: the `id` from `on_list` |
 
 `/extra` takes one of the two fields. What is refused, such as a closing time earlier than the rules or more than the day's game minutes: [extra time](../operate/today.md#one-more-hour-tonight) and [game time](../operate/today.md#more-game-time-today). Game minutes are refused while games are off.
 
 - Send `Origin: https://<host>`, with exactly the value of `Host`: without `:443`, with any other port. Without it, or with `http://` on an HTTPS dashboard, the answer is 403.
 - With `Accept: application/json` the answer is `{"id": "9f1c…", "outcome": "ok", "error": null}`. Other clients get the redirect that the page uses.
+- After `study=try` the answer also has `preview`, `null` unless the outcome is `ok`:
+
+  ```json
+  {"tasks": [{"title": "Finish Week 3", "themes": 2, "total": 28, "left": 18, "right": 8}],
+   "counts_from": "2027-01-04", "opens": true, "min_right": 60, "missing": 0, "blocked": false, "enforced": true}
+  ```
+
+  `themes` is a number here. `counts_from` is today or tomorrow. `blocked`: the lesson block closes the study app, so the child cannot do the task in school time. `enforced`: false when the to-do list is switched off and holds no day.
 - The answer can take 12 seconds. Use a read timeout of 20.
 - **Never repeat a press by yourself**, also not after a timeout. Read `/api/state` and let the parent decide.
 
@@ -107,6 +158,6 @@ The buttons. The body is a form (`application/x-www-form-urlencoded`).
 | `timeout` | The laptop did not pick it up, and it will not happen |
 | `pending` | Picked up, not finished. The result comes in `last_request`: only when its `id` is the one of this answer. Until then it is about an earlier press |
 
-A time that is no time is `refused` too. Other answers: 400 for an unknown routine, for `games` out of range or, at `/games`, neither `off` nor `on`, for any other value at `/youtube` or `/todo`, for a missing `task` or a `day` that is no date, and for none or both of the fields of `/extra`, 403 when this client may not press (the laptop itself, a port from 1024 up, a missing `Origin`), 503 when the install takes no requests. The reason is in `detail`.
+A time that is no time is `refused` too. Other answers: 400 for an unknown routine, for `games` out of range or, at `/games`, neither `off` nor `on`, for any other value at `/youtube`, `/todo` or `/study`, for a missing `task` or a `day` that is no date, for a missing or wrong field of `/study`, and for none or both of the fields of `/extra`, 413 for a form that is too large (1 KB, at `/study` 4 KB), 403 when this client may not press (the laptop itself, a port from 1024 up, a missing `Origin`), 503 when the install takes no requests. The reason is in `detail`.
 
 What the buttons can do, and who may press them: [tamper resistance](../develop/tamper-resistance.md#who-may-press).

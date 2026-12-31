@@ -91,6 +91,17 @@ When the child has a [to-do list](../operate/today.md#approve-the-to-do-list), t
 - A task from the study app has a second line: how many questions are answered, how many of them were right (and right at the first try), how many percent you asked for, and when the study app said so. Only the first two tries of a question count as right, not the answers in a repeated theme. "finished, waits for you": all are answered.
 - "does not count today": it was added after today had opened, so it does not close today again. It counts from the next day on which it is due.
 
+**Add study tasks** is there when a [study app](../reference/config.md#311-study) is set up, also with an empty list:
+
+1. Press it. The laptop asks the study app, which takes a few seconds.
+2. Tick a week, or open it and tick single themes. Ten at most in one go. What is finished or on the list has no box, and says why.
+3. Choose **Opens by itself** (approved when all is answered and at least 60% are right) or **I look first**, and press **Next**.
+4. Read what will happen: how many questions are left, and whether it counts today or from tomorrow. Press **Add**.
+
+The same page lists the study tasks that are not finished, with **Remove**. It asks first: if nothing else on the list is open, the day opens. Other tasks are removed by your agent.
+
+"Something changed since you looked": the numbers are older than ten minutes, somebody else has looked, or a lesson has begun or ended. Nothing was added; look again.
+
 "School time until the to-do list is approved" means that nothing but the list keeps the laptop in school time. The last **Approve** ends that within a few seconds, and so does **Free time**, for today.
 
 ## Read the day
