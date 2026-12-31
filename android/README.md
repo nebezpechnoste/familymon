@@ -6,12 +6,13 @@ The app talks straight to the [dashboard](../docs/dashboard/README.md) of each l
 
 - **A card per laptop:** what holds now, whether it is recording, game time left, closing time, the to-do list of today, today by category, distractions during lessons. Read every 10 seconds while the app is open, never in the background.
 - **Buttons:** school time, free time, break, bedtime, back to schedule; more game time, no games, YouTube blocked or allowed, and a later closing time for today. Every question names the laptop.
-- **To-do list:** the laptop stays in school time until every task of the day is approved. You approve them; a task from the study app can be approved by itself. A task that your child says is done stands out. **Approve** it, or **Send back** what is not done; Send back also undoes an approval. The app cannot add tasks.
+- **To-do list:** the laptop stays in school time until every task of the day is approved. You approve them; a task from the study app can be approved by itself. A task that your child says is done stands out. **Approve** it, or **Send back** what is not done; Send back also undoes an approval. From here you can also [add study tasks](#add-study-tasks). Other tasks, such as the dishwasher, are added by your agent or on the command line.
 - **Timeline:** any day, as on the dashboard.
 - **A laptop that does not answer** says so, and its last known state is greyed. It is never shown as fine.
 
 - [Put it on a phone](#put-it-on-a-phone), [on a second one too](#a-second-phone)
 - [Pair a laptop](#pair-a-laptop)
+- [Add study tasks](#add-study-tasks)
 - [Update the app](#update-the-app), [remove it](#remove-it)
 - [A phone is lost](#a-phone-is-lost)
 - [What the app says when something is wrong](#what-the-app-says-when-something-is-wrong)
@@ -78,6 +79,20 @@ You need the dashboard set up [on port 443 with HTTPS and a password](../docs/da
 
 When the laptop's address or the password changes, press **Change** on its card; pairing stays. When the laptop gets a new key (`dashboard-cert --new-key`), the app refuses to talk to it until you pair again.
 
+## Add study tasks
+
+A [study task](../docs/reference/cli.md#study-tasks) is a week or a theme of questions in the study app, such as "Finish Week 3".
+
+1. Press **Add study tasks** under the to-do list. The laptop asks the study app how far your child is. That takes a few seconds, at most a minute.
+2. Tick whole weeks, or press **Themes** and tick single ones, at most ten at once. A week becomes one task, and so does each single theme. What cannot be ticked says why, for example "already on the list".
+3. Under the weeks, choose what happens when a task is finished: it is approved by itself, or you look first.
+4. Press **Next**. You see what would be added, how many questions are left, and whether it counts today or from tomorrow. Nothing is added yet.
+5. Press **Add**. The laptop's card says whether it worked.
+
+**Take one off again:** the same screen lists the unfinished study tasks under "On the list already". Press **Remove** and confirm. If nothing else on the list is open, the day opens. Other tasks cannot be removed in the app.
+
+There is no such button when the study app is not set up on the laptop, or when its familymon is too old for it. Your child gets no notification; the task appears on their list.
+
 ## Update the app
 
 The app updates itself, without a cable. When you open it, it looks for a newer version, at most every six hours; **Check for updates** at the foot of the list looks at once. When there is one, a box at the top says so:
@@ -134,6 +149,10 @@ adb -s SERIAL install -r --user 0 app/build/outputs/apk/release/app-release.apk
 | "It is not known whether it worked" | The connection broke off. Look at the card before you press again. |
 | "Game time and closing time are not known right now." | [Figures are missing](../docs/dashboard/troubleshoot.md#figures-or-game-buttons-are-missing) |
 | "Recording is behind", "Not recording" | [Is it recording?](../docs/dashboard/README.md#is-it-recording) |
+| "The study app did not answer", or another reason under "Nothing was changed" | The laptop is fine, but it got no numbers. Is the computer with the study app on? Then press **Look again**. You can still remove study tasks. |
+| "These numbers are from …. Look again to add tasks." | The list is too old to add from. Press **Look again**. |
+| "The laptop blocks the study app in school time" | A task that keeps the laptop in school time could then not be done there. Ask your agent to allow the study app's address. |
+| "The to-do list is switched off on this laptop" | You can add tasks, but the laptop does not wait for them. Ask your agent to switch the list on. |
 | "familymon on this laptop is too old for the app" | [Update familymon](../docs/operate/install.md#update-familymon). |
 | "The update did not work" | Try again. If it repeats, the phone may be short of space or offline. The installed app is as it was. |
 | "This app is too old for the laptop" | [Update the app](#update-the-app). |
@@ -152,7 +171,8 @@ adb -s SERIAL install -r --user 0 app/build/outputs/apk/release/app-release.apk
 - Addresses, user names, passwords and keys are encrypted with a key in the phone's key store and left out of backups. After moving to a new phone, pair again.
 - It stops asking at the first refused password, because ten of them shut the phone out for 15 minutes.
 - It never repeats a press by itself. When the answer is lost, it says so and shows what the laptop says now.
-- Titles come from the child's screen and are shown as plain text.
+- Titles come from the child's screen or the study app and are shown as plain text.
+- It never talks to the study app itself. The laptop does, and checks again everything you add.
 - Whoever holds your unlocked phone can press the buttons. The app has no lock of its own.
 
 ## Test
@@ -169,7 +189,7 @@ export ANDROID_SERIAL=emulator-5554
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-In the app their addresses are `10.0.2.2:8441` and `10.0.2.2:8442`. The head of the script says how to make them refuse, hang or break.
+In the app their addresses are `10.0.2.2:8441` and `10.0.2.2:8442`. The head of the script says how to make them refuse, hang or break, and the study app slow, silent or old.
 
 | File in `app/src/main/kotlin` | What is in it |
 |---|---|
@@ -178,7 +198,7 @@ In the app their addresses are `10.0.2.2:8441` and `10.0.2.2:8442`. The head of 
 | `Store.kt` | The encrypted file |
 | `Update.kt` | Looking for a new version of the app and installing it |
 | `AppModel.kt` | When to read, what a press came to, pairing |
-| `Home.kt`, `Question.kt`, `Timeline.kt`, `Edit.kt`, `Theme.kt` | The screens |
+| `Home.kt`, `Question.kt`, `Study.kt`, `Timeline.kt`, `Edit.kt`, `Theme.kt` | The screens |
 | `MainActivity.kt` | Start, permission, reading only while visible |
 
 ## Not there yet
