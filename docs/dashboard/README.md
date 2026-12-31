@@ -88,6 +88,7 @@ When the child has a [to-do list](../operate/today.md#approve-the-to-do-list), t
 
 - **Approve** says that a task is done. "says it is done" marks the ones that wait for you.
 - **Send back** says that it is not, also after you approved it by mistake.
+- A task from the study app has a second line: how many questions are answered, how many of them were right (and right at the first try), how many percent you asked for, and when the study app said so. "finished, waits for you": all are answered.
 - "does not count today": it was added after today had opened, so it does not close today again. It counts from the next day on which it is due.
 
 "School time until the to-do list is approved" means that nothing but the list keeps the laptop in school time. The last **Approve** ends that within a few seconds, and so does **Free time**, for today.

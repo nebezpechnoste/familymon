@@ -119,3 +119,11 @@ retention:
 # web_block.enabled. Off without this section.
 # todo:
 #   enabled: true
+
+# The study app, for tasks such as "finish week 3" (familymonctl todo add
+# --study-week 3). `certificate` is the app's own certificate: no other server is
+# believed. Off without this section.
+# study:
+#   url: https://study.example
+#   student: kid
+#   certificate: /etc/familymon/study-app.crt

@@ -92,6 +92,7 @@ Not conffiles:
 | `policy.yaml`: `retention.screenshots_days` | Next run of `familymon-retention.timer` (daily; catches up after boot). Preview: `sudo familymonctl retention --dry-run`. No `enforce apply`. |
 | `policy.yaml`: `personal_time` | Live: the capture supervisor and the notify tick re-read it every minute, with the active grants. Preview: `sudo familymonctl personal-time`. No `enforce apply`. |
 | `policy.yaml`: `todo` | Next `familymon-webblock.timer` tick (every minute). No `enforce apply`. |
+| `policy.yaml`: `study` | Next `familymon-study.timer` run (every two minutes, while a study task is unfinished). No `enforce apply`. |
 | `schedule.yaml` | Live. Every consumer re-reads it each run (notify-tick every minute, web-block every minute, `classify` every 5 minutes, dashboard per request). The capture loop does not read it. |
 | `schedule_extras.yaml` | Not live. Run `sudo familymonctl schedule refresh` (or `schedule import`). |
 | `messaging_apps.yaml` | Next tick: every capture probe is a new process and loads the list when it starts. |
@@ -103,7 +104,7 @@ Not conffiles:
 
 Policy files are re-read by every command on every run. No process caches `policy.yaml`.
 
-`familymonctl policy set` (and the `policy_set` MCP tool) applies nothing to timekpr. Hours, limits, lockout and game budgets need `enforce plan` then `enforce apply`. `user`, `personal_time`, `web_block`, `todo` and `retention` are read by their own timers and act within minutes (`retention` irreversibly: it deletes screenshots). The result says, for each changed top-level key, what makes it take effect (`takes_effect`); `unknown key` means familymon ignores it, usually a typo. `familymonctl config set` (and `config_set`) reports the same kind of `takes effect` text for the file it wrote.
+`familymonctl policy set` (and the `policy_set` MCP tool) applies nothing to timekpr. Hours, limits, lockout and game budgets need `enforce plan` then `enforce apply`. `user`, `personal_time`, `web_block`, `todo`, `study` and `retention` are read by their own timers and act within minutes (`retention` irreversibly: it deletes screenshots). The result says, for each changed top-level key, what makes it take effect (`takes_effect`); `unknown key` means familymon ignores it, usually a typo. `familymonctl config set` (and `config_set`) reports the same kind of `takes effect` text for the file it wrote.
 
 ## 3. `policy.yaml`
 
@@ -114,7 +115,7 @@ Loading:
 - Must be a YAML mapping. An empty file or non-mapping raises `PolicyError("policy file is not a mapping: ...")`.
 - A missing file gives `no policy at ...` from `enforce apply|plan`, `chargeback` and `web-block`.
 - Unknown top-level keys are silently ignored. `policy validate` does not flag them either; `policy set` reports a changed unknown key as `unknown key`.
-- `familymonctl policy validate` runs every parser that reads the file (enforcement, `games.charge_browser_games_when`, `personal_time`, `web_block`, `todo`, `retention`) and reports one error per failing section.
+- `familymonctl policy validate` runs every parser that reads the file (enforcement, `games.charge_browser_games_when`, `personal_time`, `web_block`, `todo`, `study`, `retention`) and reports one error per failing section.
 
 ### 3.1 Top-level keys
 
@@ -129,6 +130,7 @@ Loading:
 | `retention` | mapping | Optional. `screenshots_days`: whole number, absent = 90, `0` = keep forever. See 3.9. | Screenshot retention. | `retention` |
 | `personal_time` | per-day map of `{from, until}` | Optional. Absent or `off` = none. See 3.10. | Evening window with no screenshots and no titles on the dashboard; game time still counts. | capture supervisor, dashboard, `schedule notify-tick` |
 | `todo` | mapping | Optional. `enabled`: `true` or `false`, absent = `false`. No other keys. `true` needs `web_block.enabled: true`. | The day stays in school time until the [to-do list](cli.md#todo) is approved. | `enforce web-block` |
+| `study` | mapping | Optional, absent = off. `url`, `student`, `certificate`, all three. See 3.11. | Tasks that are finished in the study app. | `todo add --study-week`, `familymon-study.service` |
 
 Parent decides: `lockout`, hours, limits, which categories to block. Safety: `terminate`, `kill` and `shutdown` end the session abruptly.
 
@@ -261,6 +263,48 @@ Per-day map (3.2) of `{from: "HH:MM"}` or `{from: "HH:MM", until: "HH:MM"}`; a d
 While the window is in effect, every tick: the probe takes no screenshot (skip reason `personal_time`; a locked or inactive session keeps its own reason and still classifies as `idle`), window class and title are recorded as usual, and the capture row is flagged `personal_time`. The classifier and `enforce chargeback` treat the row like any other, so browser-game minutes keep counting. The dashboard and `/api/captures` return the category and the time span but `null` for app, title, evidence and skip reason, and tag the span "personal time"; `/api/stats` counts the categories normally. `familymonctl personal-time` shows the day's window and the hidden counts. The kid gets one desktop notice per day while the window is in effect (`schedule notify-tick`).
 
 Live: the capture supervisor and the notify tick re-read the key every minute. No `enforce apply`. An unusable section is logged by the supervisor (`personal time: policy unusable`), reported by `personal-time`, and monitoring continues in full. Not masked: `familymonctl conflicts` and the live lesson warning, and lessons inside the window are still blocked. The window is meant for the evening, after lessons.
+
+### 3.11 `study`
+
+Where the study app is, for [study tasks](cli.md#study-tasks). Without this section there are none.
+
+```yaml
+study:
+  url: https://study.example
+  student: kid
+  certificate: /etc/familymon/study-app.crt
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `url` | text | `https://name` or `https://name:port`, in small letters. No `http`, path, user or password. |
+| `student` | text | The child's name in the study app's addresses. Letters, digits, `.`, `_`, `-`. |
+| `certificate` | whole path | A file with exactly one certificate (PEM), the study app's own. |
+
+All three are required and no other key is allowed.
+
+**The certificate is pinned.** Only a server that shows exactly this certificate is asked, and its name must fit `url`. Certificates of the system do not count, and one that the pinned certificate has issued does not either. After the study app gets a new certificate, put the new one in the file. Until then the tasks show `the study app's certificate is refused` or `shows another certificate`.
+
+Copy the file from the study app's machine. If you fetch it over the network instead, compare the fingerprint with the one there:
+
+```bash
+openssl s_client -connect study.example:443 -servername study.example </dev/null | sudo openssl x509 -out /etc/familymon/study-app.crt
+openssl x509 -in /etc/familymon/study-app.crt -noout -fingerprint -sha256
+```
+
+Keep it in `/etc/familymon`, owned by root. The service cannot read home directories.
+
+**The study app must stay open in school time,** or the child cannot do the task that holds the day. The lesson block closes only the sites on its lists, and an address in the home network is on none of them. `todo add --study-week` prints a warning when the block would close it; then add its name to `web_block.allow_domains`. The child's Chrome must also accept the study app's certificate: that is set up in Chrome or on the laptop, not here.
+
+familymon reads `<url>/api/<student>/progress`. The answer is version 1 of this:
+
+```json
+{"version": 1, "now": 1791800000000, "themes": [
+  {"id": "ratio", "title": "Ratio", "subject": "maths", "week": 3, "total": 14,
+   "closed": 10, "right": 8, "first": 6, "best": {"closed": 14, "right": 12, "first": 9}}]}
+```
+
+`total` is the number of questions in the theme now, `closed` those answered in this round, `right` those answered right in either try, `first` those right at the first try. `best` has the same numbers for the round with the most closed questions. Any other field, a wrong type, more than 256 KB, or numbers that do not fit together, and the whole answer is refused.
 
 ## 4. `schedule.yaml`
 

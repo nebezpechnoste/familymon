@@ -369,3 +369,23 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **Rejected:** a page of the dashboard: it has the password and the wrong account, and it refuses the laptop's own buttons on purpose. A window with check boxes (`kdialog`) run as the child: root would read the child's bytes directly, and it shows "waiting" and "approved" badly. A message to the parent for each "done": put off until there is a way that does not depend on the home network.
 
 **Consequences:** `familymon-list.socket` and `.service`, `familymon-claims.path` and `.service`, the system account `familymon-list`, `/var/lib/familymon-list/`, the event `todo_claim`. The extension's blocked page links to the list while the list holds the day.
+
+## 2026-12-31 · A task can be finished in the study app, and may open the day by itself
+
+**Decided:** a task on the to-do list can name a school week of the study app, a separate program with questions by theme. Root asks that program every two minutes how many questions are answered. When all are, the task waits for a parent. **For each task a parent can choose that it is approved without them (`--opens`), if enough answers are right.**
+
+**This is a new exception.** The entry of 2026-12-30 says that only a parent's approval counts. With `--opens` a program's word counts too. It is off by default, it is chosen by a parent for one task at a time, and it is no setting in the policy that could be forgotten there. Everything else on the list still needs a parent.
+
+**Why:** the parent wants "finish week 3 to unlock free time", and a child who finishes in the afternoon should not have to wait until a parent looks at a phone. It is no tick by the child: the study app marks the answers on its own machine.
+
+**What the check can and cannot prove:** it proves that somebody answered all questions there, and how many were right. It does not prove who: the study app has no logins. It does not prove that the child knows it: two wrong answers close a question, and so does asking for the solution. The least share of right answers (60% by default) is there against plain guessing. All finished with too few right never opens by itself; it waits for a parent, with the numbers. More in [tamper resistance](../develop/tamper-resistance.md#study-tasks).
+
+**Later rather than wrong:** without a good answer nothing opens. A parent's Send back ends the program's say for that task, also when it came before the program spoke. The price is that a parent who sends a task back has to approve it themselves.
+
+**The share counts over the whole task,** not for each theme, because that is the number the parent sees. So a weak theme can hide behind a strong one.
+
+**The goal is kept as an entry in the log** that an older familymon reads as "sent back", on a task that nobody has approved, which changes nothing. A new field in the task would be cleaner, but the older version refuses fields that it does not know, and a list that cannot be read holds every day. A package without this feature can reach a laptop by accident. Then the week is an ordinary task that a parent approves, and it is a study task again after the next update. A second file for the goals was the other way; then a task and its goal could get apart.
+
+**Rejected:** letting the study app call familymon: that would be a listener on the laptop. A repeating study task: a week is finished once. A button "check now" for the child: another way to make root do something, to save two minutes. Asking from the web-block tick: a slow network would hold up the lesson rules.
+
+**Consequences:** `study` in `policy.yaml`, `todo add --study-week` with `--dry-run`, `familymon-study.timer` and `.service`, `study.json`, the event `study_fault`, `study` in the tasks of `/api/state`. The Android app shows such a task like any other, without the numbers.

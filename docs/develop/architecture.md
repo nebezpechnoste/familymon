@@ -45,6 +45,7 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `child_list.py` | The child's own page: today's list from `today.json`, and "Done", which leaves a claim. Imports neither the dashboard nor the database. |
 | `policy/claims.py` | A claim that a task is done: written by the page, read by root as a hostile file. It names no action. |
 | `policy/todo.py` | The to-do list: `Task`, `Entry`, `TodoList` (tasks plus an append-only log of what was said) and `TodoStore` (`todo.json`, one change at a time). `list_holds` tells the web-block tick whether the day stays in school time, and never raises. |
+| `policy/study.py` | Study tasks: the `study` section, asking the study app (`fetch`, pinned certificate), the strict reader of its answer, the last numbers (`study.json`), and `judge`, which turns a fresh answer into an approval, a claim or nothing. |
 | `policy/routines.py` | Manual routines: `Period`, `RoutineStore` (`routines.json`), `EffectiveSchedule` (the timetable minus free-time periods), the day's count of extra game minutes, and validation of the dashboard's request files. |
 | `policy/today.py` | Today's hours, limits and time left as timekpr has them: the `limits.json` document that root writes and the dashboard reads. |
 | `policy/importers.py` | Kings InterHigh timetable JSON importer (`--format kingsinterhigh`). |

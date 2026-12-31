@@ -816,7 +816,7 @@ With `todo: {enabled: true}` in the policy (it needs `web_block.enabled`), the d
 - A list that cannot be read holds the day, and never stops the lesson rules. `enforce web-block` prints a warning, `routine show --json` has it in `todo_error`.
 - The last approval opens the day at once.
 
-The child sees today's tasks on a page of their own, [My to-do list](../what-your-child-sees.md#the-childs-to-do-list), and can say there that one is done (`claimed`). Two commands exist only for its [units](files-and-units.md) and are not in `--help`: `child-list` serves the page, `todo apply-claims` takes what the child marked.
+The child sees today's tasks on a page of their own, [My to-do list](../what-your-child-sees.md#the-childs-to-do-list), and can say there that one is done (`claimed`). Some commands exist only for the [units](files-and-units.md) and are not in `--help`: `child-list` serves the page, `todo apply-claims` takes what the child marked, `todo study-fetch` and `todo study-apply` look after [study tasks](#study-tasks).
 
 ### todo show
 
@@ -825,18 +825,25 @@ familymonctl todo show [--day YYYY-MM-DD] [--json]
 ```
 
 - Prints the tasks of a day (default today) with their id and state: `open`, `claimed` (the child says it is done) or `approved`. Tasks for other days follow.
-- `--json` keys: `day`, `tasks` (`id`, `title`, `every` (day names, or null for a one-off task), `start`, `holds_from`, `state`, `counts`), `other_tasks`, `unfinished` (a task that counts on that day is not approved), `enabled` (`todo.enabled` in the policy), `enforced` (`enabled`, and `web_block` is on).
+- `--json` keys: `day`, `tasks` (`id`, `title`, `every` (day names, or null for a one-off task), `start`, `holds_from`, `state`, `counts`, and for a [study task](#study-tasks) `study`), `other_tasks`, `unfinished` (a task that counts on that day is not approved), `enabled` (`todo.enabled` in the policy), `enforced` (`enabled`, and `web_block` is on).
 
 ### todo add
 
 ```
-familymonctl todo add TITLE [--every DAYS] [--start YYYY-MM-DD]
+familymonctl todo add TITLE [--every DAYS] [--start YYYY-MM-DD] [--dry-run]
+familymonctl todo add --study-week N [--study-subject S] [--min-right P] [--opens]
+                      [--start YYYY-MM-DD] [--dry-run] [TITLE]
 ```
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `--every` | `daily`, `weekdays`, `weekends`, or days such as `mon,thu` | once | The days on which the task comes back. A one-off task stays on the list until it is approved. |
 | `--start` | date | today | First day, today or later. |
+| `--study-week` | 0 to 99 | | A [study task](#study-tasks): finish the questions of this school week. TITLE is then "Finish Week N" unless you give one. Not with `--every`: a week is finished once. |
+| `--study-subject` | text | | Which subject. Needed only when the week has several. |
+| `--min-right` | 0 to 100 | 60 | How many percent of the questions must be right. |
+| `--opens` | flag | off | Finished with enough right **approves the task without a parent**. |
+| `--dry-run` | flag | off | Shows what would be added and saves nothing. |
 
 A task for today counts today when it is school time at that moment or the list is still unfinished. Otherwise the day has opened already: the task is shown at once and counts from the next day (`holds_from`).
 
@@ -856,6 +863,33 @@ familymonctl todo remove TASK_ID
 ```
 
 Takes the task off the list from today on. Earlier days keep it.
+
+### Study tasks
+
+A study task is finished in the study app: a separate program on the home network, where the child answers questions by theme and school week. Where it is stands in the policy, in [`study`](config.md#311-study).
+
+```bash
+sudo familymonctl todo add --study-week 3 --dry-run
+sudo familymonctl todo add --study-week 3 --min-right 70 --opens
+```
+
+`todo add` asks the study app at once, lists the themes of the week with the questions that are left, and keeps these themes. A theme that is put into the week later is not added to the task. It refuses a week without questions, a week with several subjects when you name none, and a week that is finished with enough right already.
+
+While such a task is on today's list and not approved, `familymon-study.timer` asks again every two minutes:
+
+| In the study app | `--opens` | Without it |
+|---|---|---|
+| Not all questions are answered | nothing | nothing |
+| All answered, enough right | approved by "study app" | waits for a parent (`claimed`) |
+| All answered, too few right | waits for a parent | waits for a parent |
+
+- A question is answered when it was right, was wrong twice, or the child asked for the solution. The share of right ones counts over all questions of the task together.
+- For each theme the best round counts, the one with the most answered questions. Doing a theme again cannot undo it, and can still bring the share up: a task that waits for a parent is then approved after all, if it has `--opens`.
+- After **Send back** only a parent approves the task. The study app does not claim or approve it again.
+- When the study app cannot be reached, shows another certificate or sends something unexpected, nothing opens and nothing closes. The last numbers stay, with their time. There is one `study_fault` event until it works again.
+- Approve, Send back, `todo remove` and Free time work as for any task.
+
+`study` in the JSON: `themes` (their ids), `min_right`, `opens` (false once a parent has sent the task back), `total`, `closed`, `right`, `first` (right at the first try), `finished`, `enough`, `next` (the first unfinished theme), `at` (when the study app said so) and `fault`. The numbers and `at` are null while there are none.
 
 All of them: a list that cannot be read is reported and left as it is, never replaced by an empty one. Each change writes an event (`todo_add`, `todo_approve`, `todo_send_back`, `todo_remove`).
 

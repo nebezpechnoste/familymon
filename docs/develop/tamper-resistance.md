@@ -23,6 +23,8 @@ The child can kill any process that runs under their own uid, and can stop or ma
 | Dashboard | `familymon` system user, sandboxed; read-only except `requests/` | `familymon-dashboard.service` | reads the DB, the schedule, `routines.json` and `limits.json` through group `familymon` |
 | Requests from the buttons | root | `familymon-routine.path` and `.service` | `requests/`, `routines.json`, `grants.json` |
 | The child's to-do list page | `familymon-list` system user, sandboxed, no network of its own; may write only `claims/` | `familymon-list.socket` and `.service` | reads `/var/lib/familymon-list/today.json` |
+| Study tasks: asking the study app | root without capabilities, sandboxed, may write only `/run/familymon-study/` | `familymon-study.timer` and `.service`, first step | none |
+| Study tasks: claiming or approving | root | the same service, second step | `todo.json`, `study.json` |
 | "Done" on that page | root | `familymon-claims.path` and `.service` | `/var/lib/familymon-list/claims/`, `todo.json` |
 
 `/var/lib/familymon` is `root:familymon 0750`. The DB, its journal, `schedule.yaml`, `routines.json` and `limits.json` are group-readable for the dashboard (`familymon/storage/perms.py`). Everything else there, the screenshots included, is root-only. The dashboard never serves an image; only its `/api/captures` JSON route says whether a screenshot file exists. The child can't even list the directory. The one path the group can write is `requests/` (`0730 root:familymon`).
@@ -216,16 +218,37 @@ Without the drop-in the app's check can be beaten by a child who has the passwor
 `http://127.0.0.1:8770/` answers whoever sits at the laptop, without a password. What keeps that harmless:
 
 - **It can say one thing.** A request holds the id of a task and today's date, and no action. Root (`policy/claims.py`, `ops.todo_claim`) takes every file from `claims/` as "done, please look" or refuses it. The reader is not the one for the dashboard's requests, which can start free time and approve tasks. Do not merge them.
-- **It has nothing to give away.** Its account, `familymon-list`, is not in the group `familymon`, and cannot enter `/var/lib/familymon` or `/etc/familymon`. It gets a copy of today's list from root, with the id, title and state of each task. So a bug in the page does not reach the records, the dashboard's password or key, or `requests/`.
+- **It has nothing to give away.** Its account, `familymon-list`, is not in the group `familymon`, and cannot enter `/var/lib/familymon` or `/etc/familymon`. It gets a copy of today's list from root, with the id, title and state of each task, and for a study task how far it is and a link. Root refuses to take a study task as done before it is finished. So a bug in the page does not reach the records, the dashboard's password or key, or `requests/`.
 - **Other web pages cannot use it.** The `Host` header must be `127.0.0.1` or `localhost` with the port, on every request: a foreign name that is pointed at this address is refused. A form must carry the page's own `Origin`.
 - **Repeating adds nothing.** There is one file per task, and a task that is claimed or approved already changes nothing in `todo.json` and records no event.
 
 What remains: anybody at the laptop can press "Done", a script of the child's too, so a parent looks before approving. The child can keep the page busy, which stops only their own list. systemd holds the port. If the socket is down, the child could show a page of their own there; it gains them nothing, because this page never asks for a password. Keep it that way.
+
+## Study tasks
+
+A [study task](../reference/cli.md#study-tasks) is claimed, or with `--opens` approved, because another program says that the child has answered its questions. That program is the study app, on another machine.
+
+**What holds:**
+
+- **Only the right server is believed.** Its certificate is pinned: the bytes must be the same and the name must fit. The child can change where a name leads on a network they control, and gets a refused certificate for it. No redirect is followed and no proxy is used.
+- **The answer is data.** It is read by a strict parser with limits on size, numbers and texts (`policy/study.py`). The step that talks to the network has no capabilities and can write only its own answer. The second step reads that again with the same parser. The answer cannot name a task, a day or an action.
+- **The goal is fixed.** Themes, share and `--opens` are written down when a parent adds the task. The study app can only fill in the numbers.
+- **A parent's "Send back" is final for the program.** It never claims or approves that task again.
+- **No answer opens nothing.** The child can cut the connection or switch the Wi-Fi off. The task then stays as it is, and the time of the last numbers and a `study_fault` event show it.
+- **The rest does not depend on it.** Lesson rules, Free time and a parent's approval never ask the study app.
+
+**What it cannot prove:**
+
+- **Who answered.** The study app has no logins. Anybody who can open it at home can answer as the child, and so can a script.
+- **That the child knows it.** Two wrong answers close a question, and so does asking for the solution, so "all answered" can be reached by guessing. The least share of right answers (`--min-right`) is the only thing against that, and with few choices per question guessing twice gives a good share too. A question that was seen in one round can be answered right in the next.
+- **That the study app is honest.** Whoever controls its machine or its private key decides what it says.
+
+So `--opens` is off unless a parent chooses it for a task. Without it a parent sees how many were right, also at the first try, and decides.
 
 ## Changing the code
 
 - New periodic work belongs in a **system** unit running as root. Never add a user unit or anything that stays running in the child's session.
 - New state goes in `state_dir()`, secured with `storage/perms.secure()`. Mark it `shared=True` only if the dashboard must read it.
 - Anything read from the child's home or session is untrusted input: parse defensively, never follow symlinks as root, and prefer remembering facts over re-deriving them from files the child can delete.
-- Never add a way for the monitored account to reach root-privileged control: no listener (socket, HTTP) for operator tools, and nobody but the parent's accounts in `familymon-admin`. The MCP server is stdio over SSH for that reason. There are exactly two exceptions. The [child's to-do list](#the-childs-to-do-list-page) can say that a task of today is done, which approves and opens nothing. The other is the dashboard's button routes. `POST /routine` can request only `start` or `stop` of `school`, `free`, `bedtime` or `break` with an end time. `POST /extra` can request only, for today, 1 to 120 minutes of games (120 a day in all) or a closing time that is not earlier than the rules. `POST /games` can request only no games for the rest of today, or the end of that. `POST /youtube` can request only YouTube blocked, allowed or as usual for the rest of today. `POST /todo` can request only the approval of a task on today's to-do list, or that it is sent back. All go through a file that root validates, and all refuse the laptop's own addresses. Do not widen either (no new action, field or route that writes) without the parent's decision and a new entry in the decision log.
+- Never add a way for the monitored account to reach root-privileged control: no listener (socket, HTTP) for operator tools, and nobody but the parent's accounts in `familymon-admin`. The MCP server is stdio over SSH for that reason. There are exactly three exceptions. The [child's to-do list](#the-childs-to-do-list-page) can say that a task of today is done, which approves and opens nothing. The [study app](#study-tasks), which the child uses, can approve one kind of task, if a parent chose that when adding it. The third is the dashboard's button routes. `POST /routine` can request only `start` or `stop` of `school`, `free`, `bedtime` or `break` with an end time. `POST /extra` can request only, for today, 1 to 120 minutes of games (120 a day in all) or a closing time that is not earlier than the rules. `POST /games` can request only no games for the rest of today, or the end of that. `POST /youtube` can request only YouTube blocked, allowed or as usual for the rest of today. `POST /todo` can request only the approval of a task on today's to-do list, or that it is sent back. All these go through a file that root validates, and all refuse the laptop's own addresses. Do not widen any of the three (no new action, field or route that writes) without the parent's decision and a new entry in the decision log.
 - If a tick can fail because of the child, record an event. Silence must never look like "nothing happened".

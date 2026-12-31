@@ -196,6 +196,17 @@ sudo familymonctl todo add "Buy bananas"
 sudo familymonctl todo approve 3f9c2a1b5d7e8064
 ```
 
+**A week in the study app:** "Finish week 3 of maths before games." The agent, or you:
+
+```bash
+sudo familymonctl todo add --study-week 3 --dry-run
+sudo familymonctl todo add --study-week 3
+```
+
+The first command shows the themes and how many questions are left, the second adds the task. When all questions are answered, the task waits for you, with the number of right answers beside it. With `--opens` it is approved without you, if enough are right (60% unless you say `--min-right`). [What that check can prove, and what not](../develop/tamper-resistance.md#study-tasks). Setup: [`study` in the policy](../reference/config.md#311-study).
+
+The numbers are at most a few minutes old, and their time is shown. If the study app is down, nothing opens by itself: approve the task, or press Free time.
+
 **Let the day open without it:** press **Free time**. The list stays as it is.
 
 Your child sees the same tasks under **My to-do list** in the start menu of the laptop and can press "Done" there. That only asks you to look ([more](../what-your-child-sees.md#the-childs-to-do-list)).
