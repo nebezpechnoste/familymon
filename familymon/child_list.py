@@ -5,13 +5,16 @@ because of what is missing here. The page runs as an account of its own, sees a
 copy of today's list that root wrote (ops.publish_child_list) and can leave one
 kind of file: a claim that a task is done (policy/claims.py). A parent approves,
 elsewhere. Do not import the dashboard, the database or the policy here.
+
+A study task has no button until its questions are answered: the study app says
+when they are (policy/study.py). Until then there is a link to them.
 """
 
 import asyncio
 import json
 import os
 import socket
-from datetime import date
+from datetime import date, datetime
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -61,6 +64,7 @@ li {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: spac
 form {{ margin: 0; }}
 button {{ font: inherit; font-weight: 600; color: #fff; background: #1d4ed8; border: 0;
   border-radius: 8px; padding: 8px 20px; min-height: 44px; cursor: pointer; }}
+a {{ color: light-dark(#1d4ed8, #93c5fd); }}
 button:focus-visible {{ outline: 3px solid light-dark(#1f2937, #fff); outline-offset: 2px; }}
 </style>
 </head>
@@ -81,8 +85,30 @@ def read_today(directory: Path, today: date) -> dict[str, Any] | None:
     return got if isinstance(got, dict) and got.get("day") == today.isoformat() else None
 
 
+def _claimable(t: dict[str, Any]) -> bool:
+    study = t.get("study")
+    return t["state"] == "open" and (study is None or study["finished"])
+
+
+def _study(study: dict[str, Any], day: str) -> str:
+    """How far a study task is, how old that is, and what happens at the end."""
+    if study["total"] is None:
+        say = "No numbers from the study app yet"
+    else:
+        at = datetime.fromisoformat(study["at"])
+        when = f"{at:%H:%M}" if at.date().isoformat() == day else f"{at:%d.%m. %H:%M}"
+        say = f"{study['closed']} of {study['total']} questions, as of {when}"
+    notes = [say]
+    if study["opens"] and not study["finished"]:
+        notes.append(
+            f"Approved by itself when all are answered, at least {study['min_right']}% right"
+        )
+    return "".join(f'<span class="note">{escape(n)}</span>' for n in notes)
+
+
 def _task(t: dict[str, Any], day: str) -> str:
     note = ""
+    study = t.get("study")
     if t["state"] == "approved":
         right = '<span class="approved">Approved</span>'
     elif t["state"] == "claimed":
@@ -90,6 +116,13 @@ def _task(t: dict[str, Any], day: str) -> str:
     else:
         if not t["counts"]:
             note = '<span class="note">Does not count today</span>'
+        right = ""
+        if study is not None and study["link"]:
+            name = escape(f"Open the questions: {t['title']}")
+            right = f'<a href="{escape(study["link"])}" aria-label="{name}">Open the questions</a>'
+    if study is not None and t["state"] != "approved":
+        note = _study(study, day) + note
+    if _claimable(t):
         right = (
             '<form method="post" action="/done">'
             f'<input type="hidden" name="task" value="{escape(t["id"])}">'
@@ -108,12 +141,13 @@ def render(got: dict[str, Any] | None, say: str = "", kind: str = "sorry") -> st
     elif not got["tasks"]:
         parts.append("<p>Nothing on your list today.</p>")
     else:
+        alone = any((t.get("study") or {}).get("opens") for t in got["tasks"])
+        who = "a parent or the study app has" if alone else "a parent has"
         if got["holds"]:
-            parts.append("<p>Free time starts when a parent has approved everything.</p>")
+            parts.append(f"<p>Free time starts when {who} approved everything.</p>")
         parts.append(f"<ul>{''.join(_task(t, got['day']) for t in got['tasks'])}</ul>")
-        parts.append(
-            '<p class="muted">"Done" asks a parent to have a look. Only a parent can approve.</p>'
-        )
+        only = "" if alone else " Only a parent can approve."
+        parts.append(f'<p class="muted">"Done" asks a parent to have a look.{only}</p>')
     return PAGE.format(body="\n".join(parts))
 
 
@@ -138,7 +172,7 @@ async def _fields(request: Request) -> dict[str, str] | None:
 
 
 def _open(got: dict[str, Any] | None, task: str) -> bool:
-    return got is not None and any(t["id"] == task and t["state"] == "open" for t in got["tasks"])
+    return got is not None and any(t["id"] == task and _claimable(t) for t in got["tasks"])
 
 
 def create_app(

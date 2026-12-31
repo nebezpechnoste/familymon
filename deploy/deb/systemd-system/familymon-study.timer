@@ -1,0 +1,14 @@
+# Every two minutes: so long a child who has finished waits for the free time.
+# Without an unfinished study task a run ends before it asks anybody. Between the
+# minute ticks, so that they do not all start at once.
+# Enable:  systemctl enable --now familymon-study.timer
+[Unit]
+Description=familymon periodic look at the study app
+
+[Timer]
+OnCalendar=*-*-* *:0/2:30
+AccuracySec=10s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

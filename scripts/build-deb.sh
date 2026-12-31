@@ -148,7 +148,7 @@ cat > "$STAGING/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 UNITS_LONG="familymon-capture.service familymon-dashboard.service"
-TIMERS="familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer familymon-enforce.timer familymon-chargeback.timer familymon-webblock.timer familymon-retention.timer"
+TIMERS="familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer familymon-enforce.timer familymon-chargeback.timer familymon-webblock.timer familymon-retention.timer familymon-study.timer"
 PATHS="familymon-routine.path familymon-claims.path"
 SOCKETS="familymon-list.socket"
 OLD_USER_UNITS="familymon-capture.service familymon-dashboard.service familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer familymon-classify.service familymon-heartbeat.service familymon-notify.service"
@@ -220,7 +220,7 @@ if [ "$1" = "remove" ]; then
     systemctl disable --now familymon-capture.service familymon-dashboard.service \
         familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer \
         familymon-enforce.timer familymon-chargeback.timer familymon-webblock.timer \
-        familymon-retention.timer familymon-routine.path familymon-claims.path \
+        familymon-retention.timer familymon-study.timer familymon-routine.path familymon-claims.path \
         familymon-list.socket familymon-list.service >/dev/null 2>&1 || true
 fi
 exit 0

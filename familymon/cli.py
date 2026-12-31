@@ -3,6 +3,7 @@ import contextlib
 import dataclasses
 import logging
 import os
+from pathlib import Path
 
 import click
 
@@ -1863,7 +1864,10 @@ def todo_grp() -> None:
 @_JSON_FLAG
 def todo_show_cmd(day: str | None, as_json: bool) -> None:
     """The list of a day and how each task stands."""
+    from datetime import date
+
     from familymon.ops import to_json, todo_show
+    from familymon.policy.study import describe
 
     r = _ops(todo_show, day)
     if as_json:
@@ -1875,6 +1879,8 @@ def todo_show_cmd(day: str | None, as_json: bool) -> None:
             "" if t["counts"] or t["state"] == "approved" else f"  (counts from {t['holds_from']})"
         )
         click.echo(f"  {t['state']:<9} {_todo_text(t)}{later}")
+        if "study" in t:
+            click.echo(f"{'':<12}{describe(t['study'], date.today())}")
     if r["other_tasks"]:
         click.echo("on other days:")
     for t in r["other_tasks"]:
@@ -1887,19 +1893,86 @@ def todo_show_cmd(day: str | None, as_json: bool) -> None:
 
 def _todo_text(t: dict) -> str:
     every = f"every {', '.join(d[:3] for d in t['every'])}" if t["every"] else "once"
-    return f"{t['id']}  {t['title']}, {every}"
+    name = f"{t['id']}  {t['title']}" if t["id"] else t["title"]  # none yet in a dry run
+    return f"{name}, {every}"
 
 
 @todo_grp.command("add")
-@click.argument("title")
+@click.argument("title", required=False)
 @click.option("--every", default=None, help="daily, weekdays, weekends or mon,thu (default: once).")
 @click.option("--start", default=None, help="First day, YYYY-MM-DD (default: today).")
-def todo_add_cmd(title: str, every: str | None, start: str | None) -> None:
-    """Put TITLE on the list."""
-    from familymon.ops import todo_add
+@click.option(
+    "--study-week",
+    type=click.IntRange(0, 99),
+    default=None,
+    help="Finish the questions of this school week in the study app (policy: study).",
+)
+@click.option("--study-subject", default=None, help="Which subject, if the week has several.")
+@click.option(
+    "--min-right",
+    type=click.IntRange(0, 100),
+    default=None,
+    help="Percent of the questions that must be right (default: 60).",
+)
+@click.option(
+    "--opens",
+    is_flag=True,
+    help="Finished with enough right approves the task, without a parent.",
+)
+@click.option("--dry-run", is_flag=True, help="Show what would be added; save nothing.")
+def todo_add_cmd(
+    title: str | None,
+    every: str | None,
+    start: str | None,
+    study_week: int | None,
+    study_subject: str | None,
+    min_right: int | None,
+    opens: bool,
+    dry_run: bool,
+) -> None:
+    """Put TITLE on the list. With --study-week it is finished in the study app,
+    and TITLE is "Finish Week N" unless you give one."""
+    from familymon.ops import todo_add, todo_add_study
 
-    t = _ops(todo_add, title, every=every, start=start)
-    click.echo(f"added {_todo_text(t)}, counts from {t['holds_from']}")
+    verb = "would add" if dry_run else "added"
+    if study_week is None:
+        if study_subject is not None or min_right is not None or opens:
+            raise click.UsageError("--study-subject, --min-right and --opens need --study-week")
+        if title is None:
+            raise click.UsageError("give a TITLE, or --study-week")
+        t = _ops(todo_add, title, every=every, start=start, dry_run=dry_run)
+        click.echo(f"{verb} {_todo_text(t)}, counts from {t['holds_from']}")
+        return
+    if every is not None:
+        raise click.UsageError("--every does not go with --study-week: a week is finished once")
+    t = _ops(
+        todo_add_study,
+        study_week,
+        subject=study_subject,
+        title=title,
+        min_right=min_right,
+        opens=opens,
+        start=start,
+        dry_run=dry_run,
+    )
+    click.echo(f"{verb} {_todo_text(t)}, counts from {t['holds_from']}")
+    for theme in t["themes"]:
+        click.echo(
+            f"  {theme['title']} ({theme['subject']}): {theme['left']} of {theme['total']} "
+            f"questions left, {theme['right']} right so far"
+        )
+    goal = t["study"]
+    end = (
+        f"approved by itself if {goal['min_right']}% or more are right, else a parent looks"
+        if goal["opens"]
+        else f"a parent looks, {goal['min_right']}% should be right"
+    )
+    click.echo(f"  {t['left']} of {t['total']} questions left; when all are answered: {end}")
+    if t["blocked"]:
+        click.echo(
+            f"warning: the lesson block closes {t['host']}, so the task cannot be done in school "
+            "time: add it to web_block.allow_domains"
+        )
 
 
 @todo_grp.command("remove")
@@ -1937,6 +2010,26 @@ def todo_apply_claims_cmd() -> None:
     from familymon.ops import apply_claims
 
     click.echo(f"{_ops(apply_claims)} more task(s) wait for a parent")
+
+
+@todo_grp.command("study-fetch", hidden=True)
+@click.argument("file", type=click.Path(dir_okay=False, path_type=Path))
+def todo_study_fetch_cmd(file: Path) -> None:
+    """Ask the study app, if a task of today waits for it (familymon-study.service)."""
+    from familymon.ops import study_fetch
+
+    click.echo("asked" if _ops(study_fetch, file) else "nothing to ask")
+
+
+@todo_grp.command("study-apply", hidden=True)
+@click.argument("file", type=click.Path(dir_okay=False, path_type=Path))
+def todo_study_apply_cmd(file: Path) -> None:
+    """Judge the study tasks by that answer (familymon-study.service)."""
+    from familymon.ops import study_apply
+
+    for r in _ops(study_apply, file):
+        what = "approved" if r["approved"] else "waits for a parent"
+        click.echo(f"{what}: {r['title']}, {r['right']} of {r['total']} right")
 
 
 @main.command("child-list", hidden=True)

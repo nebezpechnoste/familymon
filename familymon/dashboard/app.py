@@ -49,6 +49,7 @@ from familymon.config import (
     limits_path,
     routine_requests_dir,
     routines_path,
+    study_path,
     todo_path,
 )
 from familymon.dashboard.control import (
@@ -70,6 +71,7 @@ from familymon.policy.routines import (
     Period,
     RoutineStore,
 )
+from familymon.policy.study import describe, load_numbers, summary
 from familymon.policy.todo import TodoError, TodoStore
 from familymon.policy.webblock import (
     CHROME_POLICY_DIR,
@@ -488,6 +490,7 @@ def _todo(day: date, *, holds: bool) -> dict[str, Any]:
     except (TodoError, OSError) as e:
         log.warning("to-do list: %s", e)
         error = "The to-do list cannot be read. Ask your agent to look at it."
+    numbers = load_numbers(study_path())
     return {
         "holds": holds,
         "error": error,
@@ -498,6 +501,11 @@ def _todo(day: date, *, holds: bool) -> dict[str, Any]:
                 "state": d.state,
                 "counts": d.holds,
                 "every": [DAY_NAMES[i] for i in d.task.weekdays] or None,
+                "study": (
+                    summary(d.task.study, numbers, sent_back=d.sent_back)
+                    if d.task.study is not None
+                    else None
+                ),
             }
             for d in due
         ],
@@ -561,6 +569,9 @@ def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) ->
         "then": _period_text(under) if under else None,
         "block": got["block"],
         "todo": got["todo"],
+        "study": {
+            t["id"]: describe(t["study"], now.date()) for t in got["todo"]["tasks"] if t["study"]
+        },
         "limits": limits,
         "extra": got["extra"],
         "games_off_from": off_from[11:16] if (off_from := got["games"]["from"]) else None,

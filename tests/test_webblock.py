@@ -410,7 +410,7 @@ def test_the_break_waits_until_the_block_is_up(tmp_path, monkeypatch):
 
 def test_every_unit_that_waits_for_somebody_has_a_time_limit():
     units = Path(__file__).parent.parent / "deploy" / "deb" / "systemd-system"
-    for name in ("enforce", "webblock", "routine", "claims"):
+    for name in ("enforce", "webblock", "routine", "claims", "study"):
         assert "\nTimeoutStartSec=120\n" in (units / f"familymon-{name}.service").read_text()
 
 

@@ -39,6 +39,7 @@ from familymon.config import (
     schedule_path,
     screenshots_dir,
     state_dir,
+    study_path,
     todo_path,
 )
 from familymon.policy.enforcement import (
@@ -420,6 +421,7 @@ def validate_policy(text: str) -> dict[str, Any]:
     is the resolved meaning of the sections that parsed, in the words the
     parent uses (per-day windows, "unlimited", ...)."""
     from familymon.policy.personal_time import parse_personal_time
+    from familymon.policy.study import parse_study
     from familymon.policy.todo import parse_todo
     from familymon.policy.webblock import parse_web_block
     from familymon.storage.retention import screenshot_days
@@ -504,6 +506,15 @@ def validate_policy(text: str) -> dict[str, Any]:
     except PolicyError as e:
         errors.append(str(e))
     try:
+        study = parse_study(policy)
+        summary["study"] = (
+            {"url": study.url, "student": study.student, "certificate": str(study.certificate)}
+            if study is not None
+            else None
+        )
+    except PolicyError as e:
+        errors.append(str(e))
+    try:
         summary["retention_screenshot_days"] = screenshot_days(policy)
     except ValueError as e:
         errors.append(f"retention: {e}")
@@ -532,6 +543,8 @@ _POLICY_EFFECTS = {
     "retention": "next retention run (daily); preview with retention --dry-run",
     "personal_time": "live within a minute (capture and notify re-read it every tick)",
     "todo": "live at the next web-block tick (every minute)",
+    "study": "live at the next look at the study app (every two minutes, while a study task "
+    "is unfinished)",
 }
 
 
@@ -2343,9 +2356,32 @@ def publish_child_list(now: datetime | None = None) -> None:
         log.warning("the child's list was not written: %s: %s", type(e).__name__, e)
 
 
+def _child_study(due, numbers, cfg) -> dict[str, Any]:
+    """What the child's page shows of a study task. How many were right is for the
+    parent."""
+    from familymon.policy.study import summary
+
+    got = summary(due.task.study, numbers, sent_back=due.sent_back)
+    link = cfg.theme_url(got["next"]) if cfg is not None and got["next"] else None
+    shown = ("closed", "total", "finished", "at", "opens", "min_right")
+    return {**{k: got[k] for k in shown}, "link": link}
+
+
+def _study_config():
+    """The `study` section, or None: also when the policy cannot be used, which
+    others report."""
+    from familymon.policy.study import parse_study
+
+    try:
+        return parse_study(load_policy(policy_path()))
+    except PolicyError, OSError, ValueError, yaml.YAMLError:
+        return None
+
+
 def _write_child_list(path: Path, now: datetime) -> None:
     import fcntl
 
+    from familymon.policy.study import load_numbers
     from familymon.policy.todo import TodoError, TodoStore
 
     try:
@@ -2361,10 +2397,16 @@ def _write_child_list(path: Path, now: datetime) -> None:
     with os.fdopen(fd, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
+            due = TodoStore(todo_path()).load().due(now.date())
             got["tasks"] = [
                 {"id": d.task.id, "title": d.task.title, "state": d.state, "counts": d.holds}
-                for d in TodoStore(todo_path()).load().due(now.date())
+                for d in due
             ]
+            if any(d.task.study is not None for d in due):
+                numbers, cfg = load_numbers(study_path()), _study_config()
+                for d, shown in zip(due, got["tasks"], strict=True):
+                    if d.task.study is not None:
+                        shown["study"] = _child_study(d, numbers, cfg)
         except TodoError, OSError:
             got["error"] = True
         got["holds"] = holds and any(t["counts"] for t in got["tasks"])
@@ -2380,19 +2422,27 @@ def _write_child_list(path: Path, now: datetime) -> None:
             tmp.unlink(missing_ok=True)
 
 
-def _task_dict(t) -> dict[str, Any]:
-    return {
+def _task_dict(t, numbers=None, *, sent_back: bool = False) -> dict[str, Any]:
+    from familymon.policy.study import summary
+
+    d = {
         "id": t.id,
         "title": t.title,
         "every": [DAY_NAMES[i] for i in t.weekdays] or None,
         "start": t.start.isoformat(),
         "holds_from": t.holds_from.isoformat(),
     }
+    if t.study is not None:
+        d["study"] = (
+            t.study.to_dict() if numbers is None else summary(t.study, numbers, sent_back=sent_back)
+        )
+    return d
 
 
 def todo_show(day: str | date | None = None) -> dict[str, Any]:
     """The list of `day` (default today) and how each task stands. `unfinished`:
     a parent has yet to approve something that counts on that day."""
+    from familymon.policy.study import load_numbers
     from familymon.policy.todo import TodoError, TodoStore, parse_todo
     from familymon.policy.webblock import parse_web_block
 
@@ -2405,12 +2455,20 @@ def todo_show(day: str | date | None = None) -> dict[str, Any]:
     except (TodoError, PolicyError, OSError, yaml.YAMLError) as e:
         raise OpsError(f"cannot show the to-do list: {e}") from None
     due = todo.due(when)
+    numbers = load_numbers(study_path())
     listed = {d.task.id for d in due}
     return {
         "day": when.isoformat(),
-        "tasks": [{**_task_dict(d.task), "state": d.state, "counts": d.holds} for d in due],
+        "tasks": [
+            {
+                **_task_dict(d.task, numbers, sent_back=d.sent_back),
+                "state": d.state,
+                "counts": d.holds,
+            }
+            for d in due
+        ],
         "other_tasks": [
-            _task_dict(t)
+            _task_dict(t, numbers)
             for t in todo.tasks
             if t.id not in listed and t.ended is None and (t.repeats or t.start > when)
         ],
@@ -2425,10 +2483,15 @@ def todo_add(
     *,
     every: str | None = None,
     start: str | date | None = None,
+    study=None,
+    dry_run: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Put a task on the list: one-off, or repeating with `every`. On a day that
-    has opened already it is shown at once and counts from the next day."""
+    has opened already it is shown at once and counts from the next day. `study`
+    is its goal in the study app (todo_add_study). A dry run saves nothing."""
+    from familymon.policy.todo import TodoError, TodoStore
+
     now = now or datetime.now()
     today = now.date()
     first = today if start is None else _day(start)
@@ -2440,13 +2503,215 @@ def todo_add(
     def how(todo):
         opened = first == today and not school_time and not todo.holds(today)
         return todo.add(
-            title, first, days, holds_from=today + timedelta(days=1) if opened else None
+            title,
+            first,
+            days,
+            holds_from=today + timedelta(days=1) if opened else None,
+            study=study,
         )
 
+    if dry_run:
+        try:
+            return {**_task_dict(how(TodoStore(todo_path()).load()).tasks[-1]), "id": None}
+        except TodoError as e:
+            raise OpsError(str(e)) from None
     task = _task_dict(_todo_change(how, now).tasks[-1])
     _audit("todo_add", task)
     _kick_web_block()
     return task
+
+
+def todo_add_study(
+    week: int,
+    *,
+    subject: str | None = None,
+    title: str | None = None,
+    min_right: int | None = None,
+    opens: bool = False,
+    start: str | date | None = None,
+    dry_run: bool = False,
+    now: datetime | None = None,
+    fetch=None,
+) -> dict[str, Any]:
+    """Put "finish this week" on the list. Its themes are read from the study app
+    now and stay as they are. The result is the task and, in `themes` and `left`,
+    what there is to do; `blocked` when the web block closes the study app."""
+    from familymon.policy import study
+    from familymon.policy.todo import MIN_RIGHT, Goal, TodoError
+
+    now = now or datetime.now()
+    try:
+        cfg = study.parse_study(load_policy(policy_path())) if policy_path().exists() else None
+    except (PolicyError, OSError, yaml.YAMLError) as e:
+        raise OpsError(f"cannot read the policy: {e}") from None
+    if cfg is None:
+        raise OpsError("the policy has no `study` section, which says where the study app is")
+    try:
+        themes = (fetch or study.fetch)(cfg)
+        chosen = study.choose(themes, week, subject)
+        goal = Goal(
+            tuple(t.id for t in chosen), MIN_RIGHT if min_right is None else min_right, opens
+        )
+    except (study.StudyError, TodoError, ValueError) as e:
+        raise OpsError(str(e)) from None
+    p = study.progress(goal, {t.id: t for t in chosen})
+    assert p is not None
+    if p.finished and p.enough:
+        raise OpsError(f"week {week} is finished already, {p.best.right} of {p.total} right")
+    task = todo_add(
+        title or f"Finish Week {week}", start=start, study=goal, dry_run=dry_run, now=now
+    )
+    if not dry_run:
+        _keep_numbers(cfg, themes, now)
+        publish_child_list(now)
+    return {
+        **task,
+        "themes": [
+            {
+                "id": t.id,
+                "title": t.title,
+                "subject": t.subject,
+                "total": t.total,
+                "left": t.total - t.best.closed,
+                "right": t.best.right,
+            }
+            for t in chosen
+        ],
+        "total": p.total,
+        "left": p.left,
+        "blocked": _study_app_is_blocked(cfg.host),
+        "host": cfg.host,
+    }
+
+
+def _study_app_is_blocked(host: str) -> bool:
+    """Would the lesson block, which the list holds, close the study app?"""
+    from familymon.policy.webblock import (
+        blocks_host,
+        build_blocklist,
+        load_domain_table,
+        parse_web_block,
+    )
+
+    try:
+        block = parse_web_block(load_policy(policy_path()))
+        blocked, allowed = build_blocklist(
+            block, load_domain_table(config_file("domains_starter.yaml"))
+        )
+    except PolicyError, OSError, yaml.YAMLError:
+        return False
+    return block.enabled and blocks_host({"URLBlocklist": blocked, "URLAllowlist": allowed}, host)
+
+
+def _keep_numbers(cfg, themes, now: datetime, fault: tuple[str, str] | None = None) -> bool:
+    """Write down what the study app said: the numbers of every theme that a task
+    names, or, with `themes` None, only the fault. True when this fault is new."""
+    from dataclasses import replace as changed
+
+    from familymon.policy.study import Fault, Numbers, change_numbers
+    from familymon.policy.todo import TodoError, TodoStore
+
+    try:
+        tasks = TodoStore(todo_path()).load().tasks
+    except TodoError:
+        return False  # nobody knows which ones; the web-block tick reports the list
+    wanted = {i for t in tasks if t.study is not None for i in t.study.themes}
+
+    def how(numbers):
+        if numbers.source != cfg.source:
+            numbers = Numbers(cfg.source)  # another child's must not stand in for them
+        if themes is not None:
+            numbers = numbers.updated(themes, now, wanted)
+        if fault is None:
+            return changed(numbers, fault=None)
+        kind, text = fault
+        same = numbers.fault is not None and numbers.fault.kind == kind
+        since = numbers.fault.since if same else now
+        return changed(numbers, fault=Fault(kind, text, since))
+
+    before, after = change_numbers(study_path(), how)
+    return after.fault is not None and (
+        before.fault is None or before.fault.kind != after.fault.kind
+    )
+
+
+def _study_tasks(now: datetime) -> list:
+    """The unfinished study tasks of today; none when the list cannot be read."""
+    from familymon.policy.todo import APPROVED, TodoError, TodoStore
+
+    try:
+        due = TodoStore(todo_path()).load().due(now.date())
+    except TodoError:
+        return []
+    return [d.task for d in due if d.task.study is not None and d.state != APPROVED]
+
+
+def study_fetch(out: Path, *, now: datetime | None = None, fetch=None) -> bool:
+    """Ask the study app, if a task of today waits for it, and leave the answer or
+    the fault in `out` for `study_apply`. This half talks to the network, so its
+    unit lets it write nothing else (familymon-study.service)."""
+    from familymon.policy import study
+
+    now = now or datetime.now()
+    if not _study_tasks(now) or (cfg := _study_config()) is None:
+        return False
+    got: dict[str, Any] = {"source": cfg.source, "themes": None, "fault": None}
+    try:
+        got["themes"] = [t.to_dict() for t in (fetch or study.fetch)(cfg)]
+    except study.StudyError as e:
+        got["fault"] = [e.kind, str(e)]
+    _write_atomic(out, json.dumps(got), mode=0o600)
+    return True
+
+
+def study_apply(answer: Path, *, now: datetime | None = None, tell=None) -> list[dict[str, Any]]:
+    """Judge today's study tasks by what `study_fetch` left, and say what changed."""
+    from familymon.policy import study
+    from familymon.policy.todo import APPROVE
+
+    now = now or datetime.now()
+    cfg = _study_config()
+    try:
+        got = json.loads(answer.read_text())
+    except FileNotFoundError:
+        return []
+    if cfg is None or got["source"] != cfg.source:
+        return []  # the policy has changed in between
+    tasks = _study_tasks(now)
+    themes, fault = None, tuple(got["fault"]) if got["fault"] else None
+    if fault is None:
+        themes = {t.id: t for t in map(study.parse_theme, got["themes"])}
+        gone = sorted({i for t in tasks for i in t.study.themes} - set(themes))
+        if gone:
+            fault = ("theme", f"the study app has no theme {', '.join(gone)[:100]}")
+    if _keep_numbers(cfg, themes.values() if themes is not None else None, now, fault):
+        assert fault is not None
+        _audit("study_fault", {"fault": fault[0], "detail": fault[1]})
+        log.warning("study app: %s", fault[1])
+    said = []
+    for task in tasks if themes is not None else ():
+        before: list = []
+
+        def how(todo, task=task, before=before):
+            before.append(todo)
+            return study.judge(todo, task, themes, now)
+
+        try:
+            todo = _todo_change(how, now)
+        except OpsError as e:
+            log.warning("study task not judged: %s", e)
+            continue
+        if todo is before[0]:
+            continue
+        entry = todo.log[-1]
+        p = study.progress(task.study, themes)
+        numbers = {"total": p.total, "closed": p.best.closed, "right": p.best.right}
+        _after_saying(
+            todo, entry.said, task.id, entry.day, entry.by, now, numbers=numbers, tell=tell
+        )
+        said.append({"title": task.title, "approved": entry.said == APPROVE, **numbers})
+    publish_child_list(now)
+    return said
 
 
 def todo_remove(task_id: str, *, now: datetime | None = None) -> dict[str, Any]:
@@ -2477,16 +2742,31 @@ def _todo_say(
     entry_id: str | None = None,
     tell=None,
 ) -> dict[str, Any]:
-    from html import escape
-
     now = now or datetime.now()
     when = now.date() if day is None else _day(day)
 
     todo = _todo_change(
         lambda t: t.say(said, task_id, when, now=now, by=by, entry_id=entry_id), now
     )
+    _after_saying(todo, said, task_id, when, by, now, tell=tell)
+    return {
+        **_task_dict(todo.task(task_id)),
+        "day": when.isoformat(),
+        "unfinished": todo.holds(when),
+    }
+
+
+def _after_saying(
+    todo, said, task_id: str, when: date, by: str, now: datetime, *, numbers=None, tell=None
+) -> None:
+    """What follows once it is saved: the event, the block and the notice."""
+    from html import escape
+
     task = todo.task(task_id)
-    _audit(f"todo_{said}", {"id": task.id, "title": task.title, "day": when.isoformat(), "by": by})
+    event = {"id": task.id, "title": task.title, "day": when.isoformat(), "by": by}
+    _audit(f"todo_{said}", {**event, **(numbers or {})})
+    if said == "claim":
+        return  # it opens nothing
     # A page that waits takes its next labels from Chrome's policy.
     _kick_web_block(wait=tell is not None)
     if when == now.date() and (child := _child()) is not None:
@@ -2502,7 +2782,6 @@ def _todo_say(
         else:
             notice = (f"Approved: {task.title}", "Everything on today's to-do list is approved.")
         (tell or _tell_child)(child, *notice)
-    return {**_task_dict(task), "day": when.isoformat(), "unfinished": todo.holds(when)}
 
 
 def todo_approve(
@@ -2539,20 +2818,25 @@ def todo_claim(
     and no notice. False when the task stood like that already or is approved;
     then nothing is written down, however often it is said. A sender that may
     send twice gives an `entry_id`, and has to bound how often it calls."""
+    from familymon.policy.study import load_numbers, summary
+
     now = now or datetime.now()
     if day != now.date():
         raise OpsError("that was the list of another day")
     before = []
+    numbers = load_numbers(study_path())
 
     def how(todo):
         before.append(todo)
+        goal = next((t.study for t in todo.tasks if t.id == task_id), None)
+        if goal is not None and not summary(goal, numbers)["finished"]:
+            raise OpsError("the study app says when this task is done")
         return todo.say("claim", task_id, day, now=now, by=by, entry_id=entry_id)
 
     todo = _todo_change(how, now)
     if todo is before[0]:
         return False
-    task = todo.task(task_id)
-    _audit("todo_claim", {"id": task.id, "title": task.title, "day": day.isoformat(), "by": by})
+    _after_saying(todo, "claim", task_id, day, by, now)
     return True
 
 

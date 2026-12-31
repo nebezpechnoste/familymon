@@ -344,8 +344,13 @@ def build_blocklist(
 
 
 def blocks_youtube(document: dict) -> bool:
-    """Does Chrome with this policy block YouTube's own page? As Chrome decides
-    it: the longest pattern that covers the host wins, and a tie allows."""
+    """Does Chrome with this policy block YouTube's own page?"""
+    return blocks_host(document, "www.youtube.com")
+
+
+def blocks_host(document: dict, name: str) -> bool:
+    """As Chrome decides it: the longest pattern that covers the host wins, and a
+    tie allows."""
 
     def longest(key: str) -> int:
         """-1 for none, 0 for "*"."""
@@ -353,7 +358,7 @@ def blocks_youtube(document: dict) -> bool:
         for pattern in document.get(key) or ():
             host, _, path = pattern.rpartition("://")[2].partition("/")
             host = host.lstrip(".")
-            if not path.strip("*") and (host == "*" or _under("www.youtube.com", (host,))):
+            if not path.strip("*") and (host == "*" or _under(name, (host,))):
                 found.append(0 if host == "*" else len(host))
         return max(found)
 

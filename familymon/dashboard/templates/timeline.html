@@ -63,6 +63,7 @@
   .routine ul.todo .what { flex: 1 1 12rem; overflow-wrap: anywhere; }
   .routine ul.todo small { color: var(--muted); }
   .routine ul.todo .claimed small { color: #6e5300; font-weight: 600; }
+  .routine ul.todo small.study { display: block; }
   .routine ul.todo .approved .what { color: var(--muted); }
   .routine button.approve { background: #1b6e3a; border-color: #1b6e3a; color: #fff; }
   .routine .note { color: var(--muted); font-size: 0.85rem; margin-top: 0.5rem; }
@@ -189,7 +190,8 @@
     {% for t in routine.todo.tasks %}
     <li class="{{ t.state }}">
       <span class="what">{{ t.title }}
-        <small>{% if t.state == 'approved' %}✓ approved{% elif t.state == 'claimed' %}says it is done{% else %}not done yet{% endif %}{% if t.state != 'approved' and not t.counts %}, does not count today{% endif %}</small></span>
+        <small>{% if t.state == 'approved' %}✓ approved{% elif t.state == 'claimed' %}{% if t.study and t.study.finished %}finished, waits for you{% else %}says it is done{% endif %}{% else %}not done yet{% endif %}{% if t.state != 'approved' and not t.counts %}, does not count today{% endif %}</small>
+        {% if t.study %}<small class="study">{{ routine.study[t.id] }}</small>{% endif %}</span>
       {% if routine.enabled %}
       <form method="post" action="/todo">
         <input type="hidden" name="task" value="{{ t.id }}">
