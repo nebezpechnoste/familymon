@@ -151,8 +151,8 @@ def submit(
     rid = write_request(directory, action, **what)
 
     def answer() -> tuple[str, str, dict[str, Any]] | None:
-        last = store.last_request()
-        if last is None or last.get("id") != rid:
+        last = store.answer(rid)
+        if last is None:
             return None
         return rid, "ok" if last.get("ok") else "refused", last
 

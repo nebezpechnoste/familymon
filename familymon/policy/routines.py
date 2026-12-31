@@ -266,8 +266,20 @@ class RoutineStore:
         return out
 
     def last_request(self) -> dict[str, Any] | None:
+        """How the last press went that was to change something."""
         got = self._raw().get("last_request")
         return got if isinstance(got, dict) else None
+
+    def last_look(self) -> dict[str, Any] | None:
+        """The same for LOOKS. Kept apart: a press that is still being carried out
+        has its answer in `last_request` only, and a look must not replace it."""
+        got = self._raw().get("last_look")
+        return got if isinstance(got, dict) else None
+
+    def answer(self, rid: str) -> dict[str, Any] | None:
+        """What root wrote down about the request `rid`, while it is the last one."""
+        both = (self.last_request(), self.last_look())
+        return next((got for got in both if got is not None and got.get("id") == rid), None)
 
     def break_pending(self) -> bool:
         """A break was started and timekpr is not known to be back in order
@@ -326,6 +338,7 @@ class RoutineStore:
         periods: Sequence[Period],
         *,
         last_request: dict[str, Any] | None = None,
+        last_look: dict[str, Any] | None = None,
         break_pending: bool | None = None,
         extra_games: tuple[date, int] | None = None,
         games_off: GamesOff | Literal[False] | None = None,
@@ -339,6 +352,9 @@ class RoutineStore:
         kept = last_request if last_request is not None else self.last_request()
         if kept is not None:
             payload["last_request"] = kept
+        looked = last_look if last_look is not None else self.last_look()
+        if looked is not None:
+            payload["last_look"] = looked
         if self.break_pending() if break_pending is None else break_pending:
             payload["break_pending"] = True
         if extra_games is not None:
@@ -468,6 +484,8 @@ STUDY_ACTIONS = {
     "study-add": ("day", "list", "picks", "opens", "counts_from"),
     "study-remove": ("day", "task"),
 }
+# Those that change nothing: see RoutineStore.last_look.
+LOOKS = ("study-look", "study-try")
 
 
 @dataclass(frozen=True)

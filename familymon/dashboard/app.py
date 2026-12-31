@@ -334,7 +334,9 @@ def create_app(
     def study_page(request: Request, status_code: int = 200, **more: Any) -> HTMLResponse:
         now = datetime.now()
         got = _study(now)
-        last = RoutineStore(routines_path()).last_request()
+        store = RoutineStore(routines_path())
+        both = [got for got in (store.last_request(), store.last_look()) if got is not None]
+        last = max(both, key=lambda got: str(got.get("at")), default=None)
         why_not = _controls(now, request.state.why_not)["control"]["why_not"]
         context = {
             "today": now.date().isoformat(),

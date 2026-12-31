@@ -236,7 +236,9 @@ class Laptop:
                 if what == "add":
                     preview = None
             last = {"id": rid, "action": f"study-{what}", "ok": outcome != "refused", "error": error, "at": stamp(now)}
-            if outcome == "pending":
+            if what in ("look", "try"):
+                pass  # they change nothing and do not show in the state
+            elif outcome == "pending":
                 threading.Timer(15, self.state.update, [{"last_request": last}]).start()
             elif outcome != "timeout":
                 self.state["last_request"] = last

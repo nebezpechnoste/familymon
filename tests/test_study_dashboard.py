@@ -557,7 +557,7 @@ def test_root_carries_them_out(app, tmp_path):  # noqa: F811
     what = {"day": TODAY, "list": name, "picks": ["week:ratio"], "opens": True}
     done = _ask("study-try", **what)
     assert done["ok"] and done["preview"]["counts_from"] == TODAY
-    assert RoutineStore(routines_path()).last_request() == done
+    assert RoutineStore(routines_path()).last_look() == done
     assert _tasks() == ()
     done = _ask("study-add", **what, counts_from=TODAY)
     assert done["ok"] and "preview" not in done
@@ -567,6 +567,18 @@ def test_root_carries_them_out(app, tmp_path):  # noqa: F811
     assert not again["ok"] and "already on the list" in again["error"]
     assert _ask("study-remove", day=TODAY, task=task.id)["ok"]
     assert _tasks() == ()
+
+
+def test_a_look_does_not_replace_the_answer_to_a_press(app):  # noqa: F811
+    """The app waits for it when root needs longer than the page does."""
+    store = RoutineStore(routines_path())
+    press = _ask("study-remove", day=TODAY, task="gone")
+    look = _ask("study-look")
+    assert (store.last_request(), store.last_look()) == (press, look)
+    assert (store.answer(press["id"]), store.answer(look["id"])) == (press, look)
+    assert store.answer("other") is None
+    ops.routine_start("free", until=None)  # writes the file as well
+    assert (store.last_request(), store.last_look()) == (press, look)
 
 
 def test_another_day_is_refused(app, tmp_path):  # noqa: F811

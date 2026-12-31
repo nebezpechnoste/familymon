@@ -69,6 +69,7 @@ from familymon.policy.routines import (
     EXTRA_GAMES_MAX,
     LABELS,
     LOCKING,
+    LOOKS,
     SCHOOL,
     STUDY_ACTIONS,
     TODO_ACTIONS,
@@ -3331,8 +3332,9 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
         if preview is not None:
             result["preview"] = preview
         store = RoutineStore(routines_path())
+        kept_as = "last_look" if result["action"] in LOOKS else "last_request"
         with _routines_locked():
-            store.save(store.periods(), last_request=result)
+            store.save(store.periods(), **{kept_as: result})
         # Only now: the page is waiting, and this can be slow.
         for notice in notices:
             _tell_child(*notice)
