@@ -15,11 +15,32 @@ val STATE = State(
     secondsPerCategory = mapOf("homework" to 5400.0, "games" to 3900.0),
 )
 
+private val RATIO = StudyTheme("Ratio and proportion", 0, 14, 0, "theme:ratio")
+private val ALGEBRA = StudyTheme("Algebraic manipulation", 10, 14, 8, "theme:algebra")
+
+val STUDY = StudyList(
+    READY,
+    "2027-01-11T16:20:00+01:00",
+    missing = 0,
+    weeks = listOf(
+        StudyWeek("Week 2", "maths", 28, 28, 24, whyNot = "finished, 24 of 28 right"),
+        StudyWeek("Week 3", "maths", 10, 28, 8, "week:ratio", themes = listOf(ALGEBRA, RATIO)),
+        StudyWeek("Week 4", "maths", 0, 14, 0, "week:sets", themes = listOf(StudyTheme("Sets", 0, 14, 0, "theme:sets"))),
+    ),
+    onList = listOf(StudyTask("ab12", "Finish Week 1", 5, 28, 4)),
+)
+
+val PREVIEW = Preview(
+    listOf(NewTask("Finish Week 3", 2, 28, 18, 8)), "2027-01-11", opens = true, minRight = 60, missing = 0,
+)
+
 /** A laptop that answers what the test tells it to. */
 class FakeDashboard(var state: Reply<State> = Reply.Ok(STATE)) : Dashboard {
     var reads = 0
     val presses = mutableListOf<Press>()
     var onPress: suspend () -> Reply<Outcome> = { Reply.Ok(Outcome("ok")) }
+    var studies = 0
+    var study: Reply<StudyList> = Reply.Ok(STUDY)
     var day: Reply<Day> = Reply.Ok(Day("2027-01-11"))
 
     override suspend fun state(): Reply<State> {
@@ -28,6 +49,11 @@ class FakeDashboard(var state: Reply<State> = Reply.Ok(STATE)) : Dashboard {
     }
 
     override suspend fun day(day: LocalDate?) = this.day
+
+    override suspend fun study(): Reply<StudyList> {
+        studies++
+        return study
+    }
 
     override suspend fun press(press: Press): Reply<Outcome> {
         presses += press

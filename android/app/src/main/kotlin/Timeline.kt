@@ -95,18 +95,7 @@ private fun Head(at: Screen.Timeline, today: LocalDate, onDay: (LocalDate?) -> U
     }
     val day = at.day
     if (day == null) {
-        Warning(
-            stringResource(
-                when (at.trouble) {
-                    Trouble.WRONG_KEY -> R.string.wrong_key_text
-                    Trouble.WRONG_PASSWORD -> R.string.wrong_password_text
-                    Trouble.TOO_MANY_TRIES -> R.string.too_many_tries_text
-                    Trouble.TOO_OLD -> R.string.too_old
-                    Trouble.NO_ANSWER -> R.string.day_no_answer
-                    else -> R.string.odd_answer
-                }
-            )
-        ) {
+        Warning(troubleText(at.trouble)) {
             if (at.trouble != Trouble.WRONG_PASSWORD) {
                 TextButton({ onDay(at.date) }) { Text(stringResource(R.string.try_again)) }
             }
@@ -131,6 +120,19 @@ private fun Head(at: Screen.Timeline, today: LocalDate, onDay: (LocalDate?) -> U
         ) { totals.forEach { (name, seconds) -> Pill(name, duration(seconds)) } }
     }
 }
+
+/** The trouble on a screen that is not the card, which has more room for it. */
+@Composable
+fun troubleText(trouble: Trouble?): String = stringResource(
+    when (trouble) {
+        Trouble.WRONG_KEY -> R.string.wrong_key_text
+        Trouble.WRONG_PASSWORD -> R.string.wrong_password_text
+        Trouble.TOO_MANY_TRIES -> R.string.too_many_tries_text
+        Trouble.TOO_OLD -> R.string.too_old
+        Trouble.NO_ANSWER -> R.string.day_no_answer
+        else -> R.string.odd_answer
+    }
+)
 
 @Composable
 private fun Entry(block: TimeBlock, modifier: Modifier) =

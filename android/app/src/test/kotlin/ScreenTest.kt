@@ -1,5 +1,6 @@
 package io.github.nebezpechnoste.familymon
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,8 +8,12 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,10 +22,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import java.io.File
+import java.io.OutputStream
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -334,6 +345,247 @@ class ScreenTest {
         card = card(state = STATE.copy(todo = Todo()))
         screen.waitForIdle()
         screen.onNodeWithText("To-do list").assertDoesNotExist()
+    }
+
+    @Test
+    fun `study tasks can be added, also to an empty list, unless the laptop is too old`() {
+        val add = "Add study tasks"
+        var card by mutableStateOf(card(state = held))
+        val asked = mutableListOf<String>()
+        screen.setContent { FamilymonTheme { Home(listOf(card), Network.ALLOWED, onStudy = { asked += it }) } }
+        screen.onNodeWithText(add).assertDoesNotExist()
+        card = card(state = STATE.copy(todo = Todo(studyTasks = true)))
+        screen.waitForIdle()
+        screen.onNodeWithText("To-do list").assertIsDisplayed()
+        screen.onNodeWithText(add).performClick()
+        assertEquals(listOf(KID.id), asked)
+        card = card.copy(pressing = true, press = Press.StudyRemove(STUDY.onList[0], "2027-01-11"))
+        screen.waitForIdle()
+        screen.onNodeWithText(add).assertIsNotEnabled()
+        screen.onAllNodesWithText("Sending to the laptop…").assertCountEquals(1)
+        card = card.copy(pressing = false, trouble = Trouble.NO_ANSWER, troubleSince = at)
+        screen.waitForIdle()
+        screen.onNodeWithText(add).assertDoesNotExist()
+        card = card(state = STATE.copy(todo = Todo(studyTasks = true), control = Control(false, "no")))
+        screen.waitForIdle()
+        screen.onNodeWithText(add).assertDoesNotExist()
+        screen.onNodeWithText("To-do list").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a study task shows how far it is`() {
+        val open = Task("a", "Finish Week 3", study = Progress(10, 28, 8))
+        val full = Task("b", "Finish Week 2", CLAIMED, study = Progress(28, 28, 12, finished = true))
+        val unknown = Task("c", "Finish Week 4", study = Progress())
+        show(card(state = held.copy(todo = Todo(tasks = listOf(open, full, unknown)))))
+        screen.onNode(hasText("Finish Week 3") and hasText("10 of 28 questions, 8 right") and hasText("not done yet"))
+            .assertIsDisplayed()
+        screen.onNode(hasText("Finish Week 2") and hasText("finished, waits for you")).assertIsDisplayed()
+        screen.onNodeWithText("says it is done").assertDoesNotExist()
+        screen.onAllNodesWithText("questions", substring = true).assertCountEquals(2)
+    }
+
+    private val picking = Screen.Study(KID.id, "2027-01-11", STUDY)
+
+    @Test
+    fun `weeks and themes are ticked, and what cannot be says why`() {
+        var at by mutableStateOf(picking)
+        val done = mutableListOf<String>()
+        screen.setContent {
+            FamilymonTheme {
+                Study(
+                    at, card(),
+                    onTick = { at = at.copy(ticked = at.list!!.tick(at.ticked, it)) },
+                    onOpens = { at = at.copy(opens = it) },
+                    onPreview = { done += "preview" },
+                    onRemove = { done += "remove ${it.id}" },
+                )
+            }
+        }
+        screen.onNodeWithText("Kid: study tasks").assertIsDisplayed()
+        screen.onNodeWithText("Numbers from 16:20.").assertIsDisplayed()
+        screen.onNodeWithText("Tick weeks or themes").assertIsNotEnabled()
+        screen.onAllNodes(isToggleable()).assertCountEquals(2) // Week 2 is finished
+        screen.onNodeWithText("finished, 24 of 28 right").assertIsDisplayed()
+        screen.onNodeWithText("28 of 28 questions", substring = true).assertDoesNotExist()
+        screen.onNodeWithText("Ratio and proportion").assertDoesNotExist()
+        screen.onNodeWithContentDescription("Show the themes of Week 3").performClick()
+        val ratio = screen.onNode(hasText("Ratio and proportion") and isToggleable())
+        val week = screen.onNode(hasText("Week 3") and isToggleable())
+        ratio.performClick()
+        ratio.assertIsOn()
+        week.assertIsOff()
+        week.performClick()
+        ratio.assertIsOn().assertIsNotEnabled() // it comes with its week
+        screen.onNode(hasText("Week 4") and isToggleable()).performClick()
+        assertEquals(setOf("week:ratio", "week:sets"), at.ticked)
+        screen.onNodeWithText("I look first").performClick()
+        assertFalse(at.opens)
+        screen.onNodeWithText("Next: 2 tasks").performClick()
+        screen.onNodeWithContentDescription("Remove: Finish Week 1").performClick()
+        screen.onNodeWithText("Kid: remove “Finish Week 1”?").assertIsDisplayed()
+        screen.onNodeWithText("the day opens", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Cancel").performClick()
+        assertEquals(listOf("preview"), done)
+        screen.onNodeWithContentDescription("Remove: Finish Week 1").performClick()
+        screen.onAllNodesWithText("Remove")[1].performClick()
+        assertEquals(listOf("preview", "remove ab12"), done)
+        at = at.copy(trying = true)
+        screen.waitForIdle()
+        week.assertIsNotEnabled()
+        screen.onNodeWithText("Asking the laptop…").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `only a list that is ready can be added from`() {
+        var at by mutableStateOf(picking.copy(list = STUDY.copy(state = "asking"), looking = true))
+        var looks = 0
+        screen.setContent { FamilymonTheme { Study(at, card(), onLook = { looks++ }) } }
+        fun assertOnlyToRead(weeks: Boolean = true) {
+            screen.waitForIdle()
+            screen.onAllNodes(isToggleable()).assertCountEquals(0)
+            screen.onNodeWithText("Tick weeks or themes").assertDoesNotExist()
+            screen.onAllNodesWithText("Week 3").assertCountEquals(if (weeks) 1 else 0)
+            screen.onNodeWithText("Finish Week 1").assertIsDisplayed() // can still be removed
+        }
+        screen.onNodeWithText("Asking the study app…").assertIsDisplayed()
+        screen.onNodeWithText("Look again").assertDoesNotExist()
+        assertOnlyToRead(weeks = false)
+        at = at.copy(looking = false)
+        assertOnlyToRead()
+        screen.onNodeWithText("The study app did not answer.").assertIsDisplayed()
+        at = at.copy(list = STUDY.copy(state = FAULT, fault = "the certificate is another one"))
+        assertOnlyToRead()
+        screen.onNodeWithText("the certificate is another one").assertIsDisplayed()
+        screen.onNodeWithText("Nothing was changed.").assertIsDisplayed()
+        at = at.copy(list = STUDY.copy(state = "old"))
+        assertOnlyToRead()
+        screen.onNodeWithText("Nothing was changed.").assertDoesNotExist()
+        screen.onNodeWithText("These numbers are from 16:20. Look again to add tasks.").assertIsDisplayed()
+        screen.onNodeWithText("Look again").performClick()
+        assertEquals(1, looks)
+        at = picking.copy(trouble = Trouble.WRONG_PASSWORD)
+        assertOnlyToRead()
+        screen.onNodeWithText("Look again").assertDoesNotExist()
+        at = picking.copy(refused = Notice.Refused("something changed since you looked"))
+        screen.waitForIdle()
+        screen.onNodeWithText("Not done: something changed since you looked").assertIsDisplayed()
+        screen.onNodeWithText("Tick weeks or themes").assertIsDisplayed()
+        at = Screen.Study(KID.id, "2027-01-11", StudyList(READY, STUDY.at, missing = 2))
+        screen.waitForIdle()
+        screen.onNodeWithText("The study app has nothing to choose from.").assertIsDisplayed()
+        screen.onNodeWithText("2 themes are not shown", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `at most ten at once`() {
+        val weeks = List(MOST_PICKS + 1) { StudyWeek("Week $it", total = 14, pick = "week:$it") }
+        show(picking.copy(list = STUDY.copy(weeks = weeks), ticked = List(MOST_PICKS) { "week:$it" }.toSet()))
+        screen.onNodeWithText("At most 10 at once. Add these first.").assertIsDisplayed()
+        screen.onNode(hasText("Week 0") and isToggleable()).assertIsEnabled()
+        screen.onNode(hasText("Week 10") and isToggleable()).assertIsNotEnabled()
+    }
+
+    private fun show(at: Screen.Study) = screen.setContent { FamilymonTheme { Study(at, card()) } }
+
+    @Test
+    fun `the preview says what adding does, with every warning`() {
+        val tried = Press.StudyTry("2027-01-11", STUDY.at!!, listOf("week:ratio"), opens = true)
+        var preview by mutableStateOf(PREVIEW)
+        var card by mutableStateOf(card())
+        var added = 0
+        screen.setContent {
+            FamilymonTheme {
+                Study(picking.copy(offer = Press.StudyAdd(tried, preview)), card, onAdd = { added++ })
+            }
+        }
+        screen.onNodeWithText("Kid: add this?").assertIsDisplayed()
+        screen.onNode(
+            hasText("Finish Week 3") and hasText("2 themes") and hasText("18 of 28 questions left, 8 right so far")
+        ).assertIsDisplayed()
+        screen.onNodeWithText("Counts today", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("at least 60 % are right", substring = true).assertIsDisplayed()
+        for (warning in listOf("switched off", "blocks the study app", "could not be read", "not known")) {
+            screen.onNodeWithText(warning, substring = true).assertDoesNotExist()
+        }
+        screen.onNodeWithText("Add").performClick()
+        assertEquals(1, added)
+        preview = PREVIEW.copy(countsFrom = "2027-01-12", opens = false, blocked = true, missing = 1)
+        card = card.copy(pressing = true)
+        screen.waitForIdle()
+        screen.onNodeWithText("Today is open already, so it counts from tomorrow.").assertIsDisplayed()
+        screen.onNodeWithText("it waits for you to approve it", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("blocks the study app", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("1 theme could not be read.", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Add").assertIsNotEnabled()
+        preview = PREVIEW.copy(enforced = false, missing = null)
+        screen.waitForIdle()
+        screen.onNodeWithText("switched off on this laptop", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Counts today", substring = true).assertDoesNotExist()
+        screen.onNodeWithText("It is not known", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp", fontScale = 1.5f)
+    fun `study tasks fit on a small phone with large text, and trouble comes into view`() {
+        val long = StudyWeek("Week 9 " + "and more ".repeat(12), "maths", 0, 14, 0, "week:x", themes = STUDY.weeks[1].themes)
+        val list = STUDY.copy(weeks = List(12) { long.copy(title = "Week $it " + "and more ".repeat(12)) })
+        var at by mutableStateOf(picking.copy(list = list, ticked = setOf("week:x")))
+        screen.setContent { FamilymonTheme { Study(at, card()) } }
+        val width = screen.onRoot().fetchSemanticsNode().boundsInRoot.width
+        screen.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("I look first"))
+        screen.onNodeWithText("I look first").assertIsDisplayed()
+        screen.onNodeWithText("Next: 1 task").assertIsDisplayed()
+        for (node in screen.onAllNodes(hasClickAction()).fetchSemanticsNodes()) {
+            assertTrue("${node.boundsInRoot}", node.boundsInRoot.right <= width && node.boundsInRoot.width > 0)
+        }
+        at = at.copy(refused = Notice.Refused("why"))
+        screen.waitForIdle()
+        screen.onNodeWithText("Not done: why").assertIsDisplayed()
+    }
+
+    @Test
+    fun `titles of the study app are plain text`() {
+        val odd = "<b>Ratio</b>\u202E\n &amp; more"
+        show(picking.copy(list = STUDY.copy(weeks = listOf(StudyWeek(odd, pick = "week:x")))))
+        screen.onNodeWithText("<b>Ratio</b> &amp; more").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h600dp")
+    fun `from the second laptop to the study app and back to its card`() {
+        val sister = FakeDashboard(Reply.Ok(held.copy(todo = todo.copy(studyTasks = true))))
+        val file = File.createTempFile("laptops", null).apply { delete(); deleteOnExit() }
+        val store = testStore(file)
+        store.save(listOf(KID, SISTER))
+        val model = AppModel(
+            store, connect = { _, l -> if (l.id == SISTER.id) sister else FakeDashboard() },
+            io = Dispatchers.Main,
+        )
+        val updates = UpdateModel(Updates(""), object : Installer {
+            override suspend fun install(asking: () -> Unit, write: suspend (OutputStream) -> Unit) = false
+        })
+        screen.setContent {
+            val cards by model.cards.collectAsState()
+            FamilymonTheme { App(model, updates, cards, Network.ALLOWED) {} }
+        }
+        screen.waitUntil { model.cards.value?.size == 2 }
+        model.refresh()
+        screen.waitUntil { model.cards.value!!.all { it.fresh } }
+        screen.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Add study tasks"))
+        screen.onNodeWithText("Add study tasks").performScrollTo().performClick()
+        screen.onNodeWithText("Sister: study tasks").assertIsDisplayed()
+        screen.onNode(hasText("Week 3") and isToggleable()).performClick()
+        sister.onPress = { Reply.Ok(Outcome("ok", preview = PREVIEW)) }
+        screen.onNodeWithText("Next: 1 task").performClick()
+        screen.onNodeWithText("Sister: add this?").assertIsDisplayed()
+        val answer = CompletableDeferred<Reply<Outcome>>()
+        sister.onPress = { answer.await() }
+        screen.onNodeWithText("Add").performClick()
+        screen.onNodeWithText("Sending to the laptop…").assertIsDisplayed()
+        answer.complete(Reply.Ok(Outcome("refused", "something changed since you looked")))
+        screen.onNodeWithText("Not done: something changed since you looked").assertIsDisplayed()
+        assertEquals(listOf("look", "try", "add"), sister.presses.map { it.fields["study"] })
     }
 
     @Test

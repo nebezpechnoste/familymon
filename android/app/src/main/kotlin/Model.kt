@@ -136,12 +136,15 @@ data class Todo(
     val holds: Boolean = false,
     val error: String? = null,
     val tasks: List<Task> = emptyList(),
+    /** Can tasks from the study app be added? An older familymon does not say, and cannot. */
+    val studyTasks: Boolean = false,
 )
 
 /**
  * `state`: [CLAIMED], when the child says it is done, or [APPROVED]; anything else is open.
  * `counts`: today waits for it. An approved one does not count, nor one added too late for today.
  * `every`: the days it comes back on, in English; null for a task that comes once.
+ * `study`: how far a task from the study app is; null for any other.
  */
 @Serializable
 data class Task(
@@ -150,11 +153,22 @@ data class Task(
     val state: String = "open",
     val counts: Boolean = true,
     val every: List<String>? = null,
+    val study: Progress? = null,
 ) {
     /** Is it on the list of the day after `day` too, if nobody approves it? */
     fun staysAfter(day: String): Boolean =
         every == null || parseDate(day)?.plusDays(1)?.dayOfWeek?.name?.lowercase(Locale.ROOT) in every
 }
+
+/** Questions answered, and how many of them right. Null while there are no numbers yet. */
+@Serializable
+data class Progress(
+    val closed: Int? = null,
+    val total: Int? = null,
+    val right: Int? = null,
+    /** All are answered. */
+    val finished: Boolean = false,
+)
 
 @Serializable
 data class Control(
@@ -212,10 +226,107 @@ data class TimeBlock(
     val conflictSubject: String? = null,
 )
 
-// --- the buttons -------------------------------------------------------------
+// --- GET /api/study ----------------------------------------------------------
+
+const val READY = "ready"
+const val FAULT = "fault"
+
+/**
+ * What the study app has to choose from. `state`: only a [READY] list can be added from; [FAULT],
+ * "asking", "old" and "never" are the others. `at` goes back to the laptop as it came.
+ * `missing`: how many themes the study app has that cannot be read; null when that is not known.
+ * `onList`: the unfinished tasks from it, which can be removed.
+ */
+@Serializable
+data class StudyList(
+    val state: String = "",
+    val at: String? = null,
+    val fault: String? = null,
+    val missing: Int? = null,
+    val weeks: List<StudyWeek> = emptyList(),
+    val onList: List<StudyTask> = emptyList(),
+) {
+    val picks get() = weeks.flatMap { w -> w.themes.mapNotNull { it.pick } + listOfNotNull(w.pick) }
+
+    /** `ticked` after a tap on `pick`. A week holds its themes, so theirs go out for it. */
+    fun tick(ticked: Set<String>, pick: String): Set<String> {
+        if (pick in ticked) return ticked - pick
+        val within = weeks.find { it.pick == pick }?.themes.orEmpty().mapNotNull { it.pick }
+        val more = ticked - within.toSet() + pick
+        return if (more.size > MOST_PICKS) ticked else more
+    }
+}
+
+/** The laptop takes no more at once. */
+const val MOST_PICKS = 10
+
+/** `pick`: what to send to add it. Null when that cannot be done, and `whyNot` says why. */
+@Serializable
+data class StudyWeek(
+    val title: String = "",
+    val subject: String = "",
+    val closed: Int = 0,
+    val total: Int = 0,
+    val right: Int = 0,
+    val pick: String? = null,
+    val whyNot: String? = null,
+    val themes: List<StudyTheme> = emptyList(),
+)
 
 @Serializable
-data class Outcome(val outcome: String = "", val error: String? = null, val id: String? = null)
+data class StudyTheme(
+    val title: String = "",
+    val closed: Int = 0,
+    val total: Int = 0,
+    val right: Int = 0,
+    val pick: String? = null,
+    val whyNot: String? = null,
+)
+
+@Serializable
+data class StudyTask(
+    val id: String = "",
+    val title: String = "",
+    val closed: Int? = null,
+    val total: Int? = null,
+    val right: Int? = null,
+)
+
+/**
+ * What adding would do. `countsFrom`: the first day that waits for the tasks. `missing`: as in
+ * [StudyList]. `blocked`: the lesson block closes the study app. `enforced`: false when the to-do
+ * list is switched off on the laptop and holds nothing.
+ */
+@Serializable
+data class Preview(
+    val tasks: List<NewTask> = emptyList(),
+    val countsFrom: String = "",
+    val opens: Boolean = true,
+    val minRight: Int = 0,
+    val missing: Int? = null,
+    val blocked: Boolean = false,
+    val enforced: Boolean = true,
+)
+
+@Serializable
+data class NewTask(
+    val title: String = "",
+    val themes: Int = 0,
+    val total: Int = 0,
+    val left: Int = 0,
+    val right: Int = 0,
+)
+
+// --- the buttons -------------------------------------------------------------
+
+/** `preview`: only the answer to [Press.StudyTry] has one. */
+@Serializable
+data class Outcome(
+    val outcome: String = "",
+    val error: String? = null,
+    val id: String? = null,
+    val preview: Preview? = null,
+)
 
 @Serializable
 data class Detail(val detail: String? = null)
@@ -261,6 +372,43 @@ sealed interface Press {
             "task" to task.id,
             "day" to day,
         )
+    }
+
+    /** Has the laptop ask the study app what there is to choose from. */
+    data object StudyLook : Press {
+        override val path = "study"
+        override val fields = mapOf("study" to "look")
+    }
+
+    /**
+     * What adding `picks` would do; nothing is changed. `list` is the [StudyList.at] of the list
+     * the parent ticked them in. `opens`: a finished task is approved by itself.
+     */
+    data class StudyTry(
+        val day: String,
+        val list: String,
+        val picks: List<String>,
+        val opens: Boolean,
+    ) : Press {
+        override val path = "study"
+        override val fields = mapOf(
+            "study" to "try",
+            "day" to day,
+            "list" to list,
+            "picks" to picks.joinToString(","),
+            "opens" to if (opens) "1" else "0",
+        )
+    }
+
+    /** Adds what was tried. The laptop refuses it when that would no longer do what `preview` says. */
+    data class StudyAdd(val tried: StudyTry, val preview: Preview) : Press {
+        override val path = "study"
+        override val fields = tried.fields + mapOf("study" to "add", "counts_from" to preview.countsFrom)
+    }
+
+    data class StudyRemove(val task: StudyTask, val day: String) : Press {
+        override val path = "study"
+        override val fields = mapOf("study" to "remove", "day" to day, "task" to task.id)
     }
 
     data class OpenUntil(val until: LocalTime) : Press {

@@ -60,6 +60,15 @@ fun Question(card: Card, question: String, onDismiss: () -> Unit, onPress: (Pres
     }
 }
 
+/** Asks before a task from the study app goes off the list. */
+@Composable
+fun AskRemove(name: String, task: StudyTask, onDismiss: () -> Unit, onYes: () -> Unit) = Ask(
+    stringResource(R.string.ask_study_remove, name, childText(task.title)),
+    stringResource(R.string.remove_do),
+    onDismiss,
+    onYes,
+) { Text(stringResource(R.string.ask_study_remove_text)) }
+
 @Composable
 private fun Ask(
     title: String,
@@ -169,7 +178,7 @@ private fun Opens(state: State?, end: LocalTime?) {
 }
 
 @Composable
-private fun Choice(text: String, chosen: Boolean, onChoose: () -> Unit) = Row(
+fun Choice(text: String, chosen: Boolean, onChoose: () -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp)
         .selectable(chosen, role = Role.RadioButton, onClick = onChoose),
     Arrangement.spacedBy(12.dp),

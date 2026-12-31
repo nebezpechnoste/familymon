@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 
 /** Why a card has nothing fresh to show. */
@@ -74,6 +75,25 @@ sealed interface Screen {
         val trouble: Trouble? = null,
         val loading: Boolean = true,
     ) : Screen
+
+    /** Adding tasks from the study app. `day` is the laptop's, as the parent saw it. */
+    data class Study(
+        val id: String,
+        val day: String,
+        val list: StudyList? = null,
+        val ticked: Set<String> = emptySet(),
+        val opens: Boolean = true,
+        /** Waiting for the study app. */
+        val looking: Boolean = false,
+        /** Waiting for the preview. */
+        val trying: Boolean = false,
+        /** What the parent is asked to add, and what that would do. */
+        val offer: Press.StudyAdd? = null,
+        val refused: Notice.Refused? = null,
+        val trouble: Trouble? = null,
+    ) : Screen {
+        val busy get() = looking || trying
+    }
 
     data class Edit(val draft: Draft) : Screen
 }
@@ -135,6 +155,7 @@ class AppModel(
     private val dashboards = mutableMapOf<String, Pair<Laptop, Dashboard?>>()
     private val reading = mutableMapOf<String, Mutex>()
     private var timelineJob: Job? = null
+    private var studyJob: Job? = null
     private var draftJob: Job? = null
 
     init {
@@ -232,21 +253,8 @@ class AppModel(
         change(id) { it.copy(pressing = true, press = press, notice = null) }
         viewModelScope.launch {
             val reply = dashboard(card.laptop)?.press(press) ?: Reply.NoAnswer(sent = false)
-            val notice = when (reply) {
-                is Reply.Ok -> when (reply.value.outcome) {
-                    "ok" -> Notice.Done(press)
-                    "refused" -> Notice.Refused(reply.value.error)
-                    "timeout" -> Notice.NothingHappened
-                    "pending" -> Notice.StillWorking(press, reply.value.id)
-                    else -> Notice.NotKnown
-                }
-                is Reply.NoAnswer -> if (reply.sent) Notice.NotKnown else Notice.NothingHappened
-                is Reply.Refused -> Notice.Refused(reply.reason)
-                else -> {
-                    change(id) { it.copy(trouble = reply.trouble(), troubleSince = now()) }
-                    Notice.NothingHappened
-                }
-            }
+            val notice = reply.notice(press)
+            cardTrouble(id, reply)
             read(id)
             change(id) { it.copy(pressing = false, notice = notice).settled() }
             if (notice.good) {
@@ -256,6 +264,25 @@ class AppModel(
                 fade(id, notice)
             }
         }
+    }
+
+    private fun Reply<Outcome>.notice(press: Press): Notice = when (this) {
+        is Reply.Ok -> when (value.outcome) {
+            "ok" -> Notice.Done(press)
+            "refused" -> Notice.Refused(value.error)
+            "timeout" -> Notice.NothingHappened
+            "pending" -> Notice.StillWorking(press, value.id)
+            else -> Notice.NotKnown
+        }
+        is Reply.NoAnswer -> if (sent) Notice.NotKnown else Notice.NothingHappened
+        is Reply.Refused -> Notice.Refused(reason)
+        else -> Notice.NothingHappened
+    }
+
+    /** What stands in the way of every request is shown on the card, and stops its reading. */
+    private fun cardTrouble(id: String, reply: Reply<*>) {
+        if (reply is Reply.Ok || reply is Reply.NoAnswer || reply is Reply.Refused) return
+        change(id) { it.copy(trouble = reply.trouble(), troubleSince = now()) }
     }
 
     private suspend fun fade(id: String, notice: Notice) {
@@ -269,8 +296,14 @@ class AppModel(
 
     fun home() {
         timelineJob?.cancel()
+        studyJob?.cancel()
         draftJob?.cancel()
         screen = Screen.Home
+    }
+
+    fun back() {
+        val at = screen as? Screen.Study
+        if (at?.offer != null) screen = at.copy(offer = null) else home()
     }
 
     /** `date` null: today, as the laptop has it. */
@@ -292,6 +325,101 @@ class AppModel(
                 loading = false,
             )
         }
+    }
+
+    // --- tasks from the study app --------------------------------------------
+
+    fun study(id: String) {
+        screen = Screen.Study(id, card(id)?.state?.date ?: return)
+        look()
+    }
+
+    private fun onStudy(how: (Screen.Study) -> Screen.Study) {
+        screen = how(screen as? Screen.Study ?: return)
+    }
+
+    /** Has the laptop ask the study app, once, and then reads until the list is there. */
+    fun look() {
+        val at = screen as? Screen.Study ?: return
+        val card = card(at.id) ?: return
+        if (at.busy) return
+        screen = at.copy(
+            day = card.state?.date ?: at.day, looking = true, offer = null, refused = null, trouble = null,
+        )
+        studyJob = viewModelScope.launch {
+            val laptop = dashboard(card.laptop)
+            val reply = laptop?.press(Press.StudyLook) ?: Reply.NoAnswer(sent = false)
+            val notice = reply.notice(Press.StudyLook)
+            when {
+                notice is Notice.Refused -> onStudy { it.copy(refused = notice) }
+                notice == Notice.NothingHappened -> studyTrouble(at.id, reply)
+            }
+            if (laptop != null && notice != Notice.NothingHappened) withTimeoutOrNull(STUDY_WAIT) {
+                // Until the laptop has begun, it still tells of the time before.
+                if (!notice.good && notice !is Notice.Refused) delay(STUDY_POLL)
+                while (readStudy(at.id, laptop) && notice !is Notice.Refused) delay(STUDY_POLL)
+            }
+            onStudy { it.copy(looking = false) }
+        }
+    }
+
+    /** Is there more to wait for? */
+    private suspend fun readStudy(id: String, laptop: Dashboard): Boolean {
+        val reply = laptop.study()
+        if (reply !is Reply.Ok) {
+            studyTrouble(id, reply)
+            return false
+        }
+        val list = reply.value
+        onStudy { it.copy(list = list, ticked = it.ticked intersect list.picks.toSet()) }
+        return list.state != READY && list.state != FAULT
+    }
+
+    private fun studyTrouble(id: String, reply: Reply<*>) {
+        cardTrouble(id, reply)
+        onStudy { it.copy(trouble = reply.trouble() ?: Trouble.NO_ANSWER) }
+    }
+
+    fun tick(pick: String) = onStudy {
+        if (it.busy || it.offer != null || it.list == null) it
+        else it.copy(ticked = it.list.tick(it.ticked, pick))
+    }
+
+    fun opens(on: Boolean) = onStudy { if (it.busy || it.offer != null) it else it.copy(opens = on) }
+
+    /** Asks the laptop what adding would do. It changes nothing there. */
+    fun preview() {
+        val at = screen as? Screen.Study ?: return
+        val laptop = card(at.id)?.laptop ?: return
+        val list = at.list?.at ?: return
+        if (at.busy || at.offer != null || at.ticked.isEmpty()) return
+        val press = Press.StudyTry(at.day, list, at.ticked.toList(), at.opens)
+        screen = at.copy(trying = true, refused = null, trouble = null)
+        studyJob = viewModelScope.launch {
+            val reply = dashboard(laptop)?.press(press) ?: Reply.NoAnswer(sent = false)
+            val notice = reply.notice(press)
+            val preview = (reply as? Reply.Ok)?.value?.preview
+            when {
+                notice is Notice.Refused -> onStudy { it.copy(refused = notice) }
+                !notice.good -> studyTrouble(at.id, reply)
+                preview == null -> onStudy { it.copy(trouble = Trouble.ODD_ANSWER) }
+                else -> onStudy { it.copy(offer = Press.StudyAdd(press, preview)) }
+            }
+            onStudy { it.copy(trying = false) }
+        }
+    }
+
+    fun addStudy() = pressStudy { it.offer }
+
+    fun removeStudy(task: StudyTask) = pressStudy { Press.StudyRemove(task, it.day) }
+
+    /** Goes home, where the card says what came of it. */
+    private fun pressStudy(which: (Screen.Study) -> Press?) {
+        val at = screen as? Screen.Study ?: return
+        val press = which(at) ?: return
+        if (card(at.id)?.pressing != false) return
+        press(at.id, press)
+        home()
     }
 
     fun add() {
@@ -440,6 +568,8 @@ class AppModel(
 
     private companion object {
         val POLL = 10.seconds
+        val STUDY_POLL = 2.seconds
+        val STUDY_WAIT = 60.seconds
         const val WAIT_SECONDS = 60L
     }
 }

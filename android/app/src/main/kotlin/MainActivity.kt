@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 // Android stops asking after the second no; from then on only the settings help.
                 refused = !it && !shouldShowRequestPermissionRationale(PERMISSION)
             }
-            BackHandler(model.screen != Screen.Home) { model.home() }
+            BackHandler(model.screen != Screen.Home) { model.back() }
             FamilymonTheme {
                 App(
                     model = model,

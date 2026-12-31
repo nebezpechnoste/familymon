@@ -144,6 +144,45 @@ class ClientTest {
     }
 
     @Test
+    fun `what there is to choose from`() = runBlocking {
+        answer(body = STUDY_CONTRACT)
+        val list = (client().study() as Reply.Ok).value
+        assertEquals("/api/study", server.takeRequest().target)
+        assertEquals("2027-01-04T18:05:00+01:00", list.at)
+        assertEquals(0, list.missing)
+        val theme = StudyTheme("Ratio and proportion", 0, 14, 0, whyNot = "already on the list")
+        assertEquals(StudyWeek("Week 3", "maths", 10, 28, 8, "week:ratio", themes = listOf(theme)), list.weeks.single())
+        assertEquals(StudyTask("ab12", "Finish Week 3", 10, 28, 8), list.onList.single())
+        answer(404)
+        assertEquals(Reply.TooOld, client().study())
+    }
+
+    @Test
+    fun `the four presses for study tasks`() = runBlocking {
+        fun sent() = server.takeRequest().let { it.target to it.body?.utf8() }
+        answer()
+        client().press(Press.StudyLook)
+        assertEquals("/study" to "study=look", sent())
+        answer(
+            body = """{"id": "9f1c", "outcome": "ok", "error": null, "preview": {"tasks": [
+                {"title": "Finish Week 3", "themes": 2, "total": 28, "left": 18, "right": 8}],
+                "counts_from": "2027-01-04", "opens": true, "min_right": 60, "missing": 0,
+                "blocked": false, "enforced": true}}"""
+        )
+        val tried = Press.StudyTry("2027-01-04", "2027-01-04T18:05:00+01:00", listOf("week:ratio", "theme:sets"), true)
+        val preview = (client().press(tried) as Reply.Ok).value.preview!!
+        assertEquals(PREVIEW.copy(countsFrom = "2027-01-04"), preview)
+        val fields = "day=2027-01-04&list=2027-01-04T18%3A05%3A00%2B01%3A00&picks=week%3Aratio%2Ctheme%3Asets"
+        assertEquals("/study" to "study=try&$fields&opens=1", sent())
+        answer()
+        client().press(Press.StudyAdd(tried.copy(opens = false), preview))
+        assertEquals("/study" to "study=add&$fields&opens=0&counts_from=2027-01-04", sent())
+        answer()
+        client().press(Press.StudyRemove(StudyTask("ab12"), "2027-01-04"))
+        assertEquals("/study" to "study=remove&day=2027-01-04&task=ab12", sent())
+    }
+
+    @Test
     fun `a press whose answer is lost is sent once and reported as not known`() = runBlocking {
         repeat(2) {
             server.enqueue(
@@ -178,6 +217,14 @@ class ClientTest {
     }
 
     private companion object {
+        /** The answer of GET /api/study as agreed, with a field from the future. */
+        const val STUDY_CONTRACT = """{"state": "ready", "at": "2027-01-04T18:05:00+01:00", "fault": null,
+  "missing": 0, "tomorrow": 1, "weeks": [{"week": 3, "subject": "maths", "title": "Week 3",
+    "closed": 10, "total": 28, "right": 8, "pick": "week:ratio", "why_not": null,
+    "themes": [{"id": "ratio", "title": "Ratio and proportion", "closed": 0, "total": 14, "right": 0,
+      "pick": null, "why_not": "already on the list"}]}],
+  "on_list": [{"id": "ab12", "title": "Finish Week 3", "closed": 10, "total": 28, "right": 8}]}"""
+
         /** The example of docs/reference/dashboard-api.md, with a field from the future. */
         const val CONTRACT = """{
   "api": 1, "tomorrow": {"x": 1},

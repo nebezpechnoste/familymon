@@ -86,6 +86,7 @@
     <string name="todo">To-do list</string>
     <string name="todo_open">not done yet</string>
     <string name="todo_claimed">says it is done</string>
+    <string name="todo_finished">finished, waits for you</string>
     <string name="todo_approved">✓ approved</string>
     <string name="todo_tomorrow">counts from tomorrow</string>
     <string name="todo_not_today">does not count today</string>
@@ -180,12 +181,70 @@
     <string name="done_games_on">Games are allowed again.</string>
     <string name="done_approve">Approved: %1$s</string>
     <string name="done_send_back">Sent back: %1$s</string>
+    <string name="done_study_add">Added: %1$s</string>
+    <string name="done_study_adds">%1$d tasks added.</string>
+    <string name="done_study_remove">Removed: %1$s</string>
     <string name="done_open">The laptop stays open until %1$s today.</string>
     <string name="refused">Not done: %1$s</string>
     <string name="refused_no_reason">Not done. The laptop gave no reason.</string>
     <string name="still_working">The laptop is still working on it. The result follows here.</string>
     <string name="nothing_happened">Nothing was changed: the laptop did not take the request.</string>
     <string name="not_known">The connection broke off. It is not known whether it worked, so look at what the laptop shows now before you press again.</string>
+
+    <!-- tasks from the study app; %1$s in a title is the laptop's name -->
+    <string name="study_add_tasks">Add study tasks</string>
+    <string name="study_title">%1$s: study tasks</string>
+    <string name="study_ask">%1$s: add this?</string>
+    <string name="study_asking">Asking the study app…</string>
+    <string name="study_nothing">Nothing was changed.</string>
+    <string name="study_no_answer">The study app did not answer.</string>
+    <string name="study_as_of">Numbers from %1$s.</string>
+    <string name="study_old">These numbers are from %1$s. Look again to add tasks.</string>
+    <string name="study_empty">The study app has nothing to choose from.</string>
+    <plurals name="study_missing">
+        <item quantity="one">%1$d theme is not shown, because the study app could not read it.</item>
+        <item quantity="other">%1$d themes are not shown, because the study app could not read them.</item>
+    </plurals>
+    <string name="study_missing_unknown">It is not known whether the study app has more themes than these.</string>
+    <string name="study_look">Look again</string>
+    <string name="study_on_list">On the list already</string>
+    <string name="study_remove_spoken">Remove: %1$s</string>
+    <string name="study_choose">What to add</string>
+    <string name="study_questions">%1$d of %2$d questions, %3$d right</string>
+    <string name="study_themes">Themes</string>
+    <string name="study_themes_spoken">Show the themes of %1$s</string>
+    <string name="study_hide">Hide</string>
+    <string name="study_hide_spoken">Hide the themes of %1$s</string>
+    <string name="study_when_done">When a task is finished</string>
+    <string name="study_opens">It is approved by itself</string>
+    <string name="study_i_look">I look first</string>
+    <string name="study_tick">Tick weeks or themes</string>
+    <plurals name="study_next">
+        <item quantity="one">Next: %1$d task</item>
+        <item quantity="other">Next: %1$d tasks</item>
+    </plurals>
+    <string name="study_most">At most %1$d at once. Add these first.</string>
+    <string name="study_trying">Asking the laptop…</string>
+    <plurals name="study_theme_count">
+        <item quantity="one">%1$d theme</item>
+        <item quantity="other">%1$d themes</item>
+    </plurals>
+    <string name="study_left">%1$d of %2$d questions left, %3$d right so far</string>
+    <string name="study_counts_today">Counts today: the laptop stays in school time until it is done.</string>
+    <string name="study_counts_tomorrow">Today is open already, so it counts from tomorrow.</string>
+    <string name="study_not_enforced">The to-do list is switched off on this laptop. The task appears on it, but the laptop does not wait for it.</string>
+    <string name="study_opens_text">Approved by itself when all questions are answered and at least %1$d %% are right. With fewer right, it waits for you.</string>
+    <string name="study_i_look_text">When all questions are answered, it waits for you to approve it.</string>
+    <string name="study_blocked">The laptop blocks the study app in school time, so the questions cannot be answered there then. Ask your agent to allow its address.</string>
+    <plurals name="study_add_missing">
+        <item quantity="one">%1$d theme could not be read. If it belongs to a week you add here, the task stays without it.</item>
+        <item quantity="other">%1$d themes could not be read. If they belong to a week you add here, the task stays without them.</item>
+    </plurals>
+    <string name="study_add_missing_unknown">It is not known whether the study app has more themes. A week you add here may stay without some of them.</string>
+    <string name="study_add">Add</string>
+    <string name="study_back">Back to the choice</string>
+    <string name="ask_study_remove">%1$s: remove “%2$s”?</string>
+    <string name="ask_study_remove_text">If nothing else on the list is open, the day opens.</string>
 
     <!-- timeline -->
     <string name="day_before">Previous day</string>

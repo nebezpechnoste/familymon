@@ -235,6 +235,203 @@ class ModelTest {
         assertEquals(0, kid.reads)
     }
 
+    private val AppModel.study get() = screen as Screen.Study
+
+    /** The screen of the study tasks, with a list to choose from. */
+    private fun TestScope.studying(vararg laptops: Laptop = arrayOf(KID)): AppModel {
+        val model = model(*laptops)
+        model.refresh()
+        runCurrent()
+        model.study(KID.id)
+        runCurrent()
+        return model
+    }
+
+    @Test
+    fun `the study app is asked once, and the list is read until it is there`() = test {
+        val model = model()
+        model.study(KID.id)
+        assertEquals(Screen.Home, model.screen) // the day of the laptop is not known yet
+        kid.study = Reply.Ok(StudyList("asking"))
+        model.refresh()
+        runCurrent()
+        model.study(KID.id)
+        advanceTimeBy(5_000)
+        assertTrue(model.study.looking)
+        model.look()
+        model.preview()
+        kid.study = Reply.Ok(STUDY)
+        advanceTimeBy(1_500)
+        assertFalse(model.study.looking)
+        assertEquals(STUDY, model.study.list)
+        val reads = kid.studies
+        advanceTimeBy(60_000)
+        assertEquals(reads, kid.studies)
+        assertEquals(listOf<Press>(Press.StudyLook), kid.presses)
+        assertEquals(0, sister.studies)
+    }
+
+    @Test
+    fun `an answer that never comes is waited for a minute, and not after Back`() = test {
+        kid.study = Reply.Ok(StudyList("asking", onList = STUDY.onList))
+        val model = studying()
+        advanceTimeBy(59_000)
+        assertTrue(model.study.looking)
+        advanceTimeBy(2_000)
+        assertFalse(model.study.looking)
+        val reads = kid.studies
+        advanceTimeBy(20_000)
+        assertEquals(reads, kid.studies)
+        model.look()
+        advanceTimeBy(3_000)
+        model.back()
+        val more = kid.studies
+        advanceTimeBy(20_000)
+        assertEquals(more, kid.studies)
+        assertEquals(Screen.Home, model.screen)
+        assertEquals(listOf<Press>(Press.StudyLook, Press.StudyLook), kid.presses)
+    }
+
+    @Test
+    fun `a laptop that begins late is read later, and a refusal still shows the old list`() = test {
+        kid.onPress = { Reply.Ok(Outcome("pending", id = "a")) }
+        val model = studying()
+        assertEquals(0, kid.studies)
+        advanceTimeBy(2_100)
+        assertEquals(READY, model.study.list?.state)
+        kid.onPress = { Reply.Ok(Outcome("refused", "why")) }
+        kid.study = Reply.Ok(STUDY.copy(state = "old"))
+        model.look()
+        advanceTimeBy(10_000)
+        assertEquals(Notice.Refused("why"), model.study.refused)
+        assertEquals("old", model.study.list?.state)
+        assertEquals(2, kid.studies)
+        assertFalse(model.study.looking)
+    }
+
+    @Test
+    fun `trouble on the way to the study tasks`() = test {
+        val cases = listOf(
+            Reply.NoAnswer(sent = false) to Trouble.NO_ANSWER,
+            Reply.TooOld to Trouble.TOO_OLD,
+            Reply.WrongKey to Trouble.WRONG_KEY,
+            Reply.WrongPassword to Trouble.WRONG_PASSWORD,
+        )
+        val model = studying()
+        model.tick("week:ratio")
+        for ((reply, trouble) in cases) {
+            val reads = kid.studies
+            kid.onPress = { reply }
+            model.look()
+            advanceTimeBy(5_000)
+            assertEquals(trouble, model.study.trouble)
+            assertFalse(model.study.looking)
+            assertEquals(reads, kid.studies)
+        }
+        assertEquals(Trouble.WRONG_PASSWORD, model.card().trouble) // so the card asks no more either
+        assertEquals(setOf("week:ratio"), model.study.ticked)
+        kid.onPress = { Reply.Ok(Outcome("ok")) }
+        kid.study = Reply.NoAnswer(sent = true)
+        model.look()
+        advanceTimeBy(5_000)
+        assertEquals(Trouble.NO_ANSWER, model.study.trouble)
+    }
+
+    @Test
+    fun `tick, look at the preview and add, each sent once`() = test {
+        val model = studying(KID, SISTER)
+        model.preview() // nothing is ticked
+        model.tick("theme:sets")
+        model.tick("week:ratio")
+        model.opens(false)
+        val answer = CompletableDeferred<Reply<Outcome>>()
+        kid.onPress = { answer.await() }
+        model.preview()
+        model.preview()
+        runCurrent()
+        assertTrue(model.study.trying)
+        model.tick("theme:sets") // too late: the preview is about what was ticked
+        answer.complete(Reply.Ok(Outcome("ok", preview = PREVIEW)))
+        runCurrent()
+        val tried = Press.StudyTry("2027-01-11", STUDY.at!!, listOf("theme:sets", "week:ratio"), opens = false)
+        assertEquals(Press.StudyAdd(tried, PREVIEW), model.study.offer)
+        model.back()
+        assertNull(model.study.offer)
+        assertEquals(setOf("theme:sets", "week:ratio"), model.study.ticked)
+        model.preview()
+        runCurrent()
+        kid.onPress = { Reply.Ok(Outcome("ok")) }
+        model.addStudy()
+        model.addStudy()
+        assertEquals(Screen.Home, model.screen)
+        assertTrue(model.card().pressing)
+        runCurrent()
+        assertEquals(Notice.Done(Press.StudyAdd(tried, PREVIEW)), model.card().notice)
+        assertEquals(listOf(Press.StudyLook, tried, tried, Press.StudyAdd(tried, PREVIEW)), kid.presses)
+        assertTrue(sister.presses.isEmpty())
+    }
+
+    @Test
+    fun `a preview that does not come adds nothing`() = test {
+        val model = studying()
+        model.tick("theme:ratio")
+        val cases = listOf(
+            Reply.Ok(Outcome("refused", "why")) to null,
+            Reply.Ok(Outcome("ok")) to Trouble.ODD_ANSWER,
+            Reply.Ok(Outcome("pending", id = "a")) to Trouble.NO_ANSWER,
+            Reply.NoAnswer(sent = true) to Trouble.NO_ANSWER,
+        )
+        for ((reply, trouble) in cases) {
+            kid.onPress = { reply }
+            model.preview()
+            advanceTimeBy(30_000)
+            assertEquals(trouble, model.study.trouble)
+            assertEquals(Notice.Refused("why").takeIf { trouble == null }, model.study.refused)
+            assertNull(model.study.offer)
+            assertFalse(model.study.busy)
+            model.addStudy()
+        }
+        assertEquals(1 + cases.size, kid.presses.size)
+    }
+
+    @Test
+    fun `removing is one press, and only when no other is on its way`() = test {
+        val model = studying()
+        val answer = CompletableDeferred<Reply<Outcome>>()
+        val task = STUDY.onList.single()
+        kid.onPress = { answer.await() }
+        model.press(KID.id, Press.Games(15))
+        model.removeStudy(task)
+        assertTrue(model.screen is Screen.Study)
+        answer.complete(Reply.Ok(Outcome("ok")))
+        runCurrent()
+        model.removeStudy(task)
+        runCurrent()
+        assertEquals(Screen.Home, model.screen)
+        assertEquals(Press.StudyRemove(task, "2027-01-11"), kid.presses.last())
+        assertEquals(3, kid.presses.size)
+    }
+
+    @Test
+    fun `a new list keeps only the ticks it still has`() = test {
+        val model = studying()
+        model.tick("week:ratio")
+        model.tick("theme:sets")
+        kid.study = Reply.Ok(STUDY.copy(weeks = STUDY.weeks.drop(2)))
+        model.look()
+        runCurrent()
+        assertEquals(setOf("theme:sets"), model.study.ticked)
+    }
+
+    @Test
+    fun `a week takes the place of its themes, and ten are the most`() {
+        assertEquals(setOf("theme:sets", "week:ratio"), STUDY.tick(setOf("theme:sets", "theme:ratio"), "week:ratio"))
+        assertEquals(setOf("theme:sets"), STUDY.tick(setOf("theme:sets", "week:ratio"), "week:ratio"))
+        val ten = List(MOST_PICKS - 1) { "theme:$it" }.toSet() + "theme:ratio"
+        assertEquals(ten, STUDY.tick(ten, "theme:sets"))
+        assertEquals(MOST_PICKS, STUDY.tick(ten, "week:ratio").size) // it takes the place of one
+    }
+
     @Test
     fun `pairing shows the code before it asks for the password`() = test {
         val model = model(*emptyArray())
@@ -353,6 +550,25 @@ class ModelTest {
                 {"id": "b", "title": "Buy bananas", "state": null, "counts": false, "every": ["monday"]}]}}"""
             )?.tasks,
         )
+    }
+
+    @Test
+    fun `study tasks of an older, a newer and a waiting laptop`() {
+        fun todo(text: String) = json.decodeFromString<Todo>(text)
+        assertFalse(todo("""{"tasks": []}""").studyTasks)
+        assertTrue(todo("""{"study_tasks": true}""").studyTasks)
+        fun study(text: String) = todo("""{"tasks": [{"id": "a", "study": $text}]}""").tasks.single().study
+        assertNull(study("null"))
+        assertEquals(Progress(), study("""{"closed": null, "total": null, "right": null, "finished": false}"""))
+        assertEquals(
+            Progress(10, 28, 8),
+            study(
+                """{"closed": 10, "total": 28, "right": 8, "first": 7, "min_right": 60, "opens": true,
+                "finished": false, "enough": false, "at": "2027-01-11T14:05:00", "fault": null,
+                "themes": ["ratio"], "next": null}"""
+            ),
+        )
+        assertEquals(StudyList("never"), json.decodeFromString<StudyList>("""{"state": "never", "at": null}"""))
     }
 
     @Test

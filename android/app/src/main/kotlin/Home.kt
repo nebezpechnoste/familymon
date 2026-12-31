@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -84,6 +86,8 @@ fun App(
     network: Network,
     onAllow: () -> Unit,
 ) {
+    // Kept while another screen is open: what a press there came to is said on the laptop's card.
+    val place = rememberLazyListState()
     when (val at = model.screen) {
         is Screen.Home -> Home(
             cards = cards,
@@ -96,18 +100,31 @@ fun App(
             onNoticeSeen = model::forgetNotice,
             onAdd = model::add,
             onTimeline = { model.timeline(it, null) },
+            onStudy = model::study,
             onChange = model::edit,
             onPairAgain = model::pairAgain,
             onLostSeen = model::forgetNoticeOfLoss,
             update = updates.state,
             onUpdate = updates::install,
             onCheck = { updates.check(asked = true) },
+            place = place,
         )
         is Screen.Timeline -> Timeline(
             at = at,
             card = cards?.find { it.laptop.id == at.id },
             onBack = model::home,
             onDay = { model.timeline(at.id, it) },
+        )
+        is Screen.Study -> Study(
+            at = at,
+            card = cards?.find { it.laptop.id == at.id },
+            onBack = model::back,
+            onLook = model::look,
+            onTick = model::tick,
+            onOpens = model::opens,
+            onPreview = model::preview,
+            onAdd = model::addStudy,
+            onRemove = model::removeStudy,
         )
         is Screen.Edit -> Edit(
             draft = at.draft,
@@ -135,12 +152,14 @@ fun Home(
     onNoticeSeen: (String) -> Unit = {},
     onAdd: () -> Unit = {},
     onTimeline: (String) -> Unit = {},
+    onStudy: (String) -> Unit = {},
     onChange: (String) -> Unit = {},
     onPairAgain: (String) -> Unit = {},
     onLostSeen: () -> Unit = {},
     update: UpdateState = UpdateState(),
     onUpdate: () -> Unit = {},
     onCheck: () -> Unit = {},
+    place: LazyListState = rememberLazyListState(),
 ) {
     // "<laptop id> <question>", as text so that a turned phone keeps the question open.
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
@@ -160,6 +179,7 @@ fun Home(
         PullToRefreshBox(refreshing, onRefresh, Modifier.padding(inside).fillMaxSize()) {
             LazyColumn(
                 Modifier.fillMaxSize(),
+                place,
                 contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -196,6 +216,7 @@ fun Home(
                         onPress = { onPress(card.laptop.id, it) },
                         onNoticeSeen = { onNoticeSeen(card.laptop.id) },
                         onTimeline = { onTimeline(card.laptop.id) },
+                        onStudy = { onStudy(card.laptop.id) },
                         onChange = { onChange(card.laptop.id) },
                         onPairAgain = { onPairAgain(card.laptop.id) },
                     )
@@ -215,7 +236,7 @@ fun Home(
     }
 }
 
-private fun Modifier.wide() = widthIn(max = 640.dp).fillMaxWidth()
+fun Modifier.wide() = widthIn(max = 640.dp).fillMaxWidth()
 
 @Composable
 fun NetworkRequest(network: Network, onAllow: () -> Unit, modifier: Modifier = Modifier) {
@@ -310,6 +331,7 @@ private fun LaptopCard(
     onPress: (Press) -> Unit,
     onNoticeSeen: () -> Unit,
     onTimeline: () -> Unit,
+    onStudy: () -> Unit,
     onChange: () -> Unit,
     onPairAgain: () -> Unit,
 ) = Panel(
@@ -342,7 +364,7 @@ private fun LaptopCard(
             val known = Modifier.alpha(if (fresh) 1f else 0.55f)
             Column(known, Arrangement.spacedBy(10.dp)) {
                 Now(card.state)
-                TodoList(card, card.state, fresh, onPress)
+                TodoList(card, card.state, fresh, onPress, onStudy)
             }
             if (card.byList && (card.pressing || card.notice != null)) TodoAnswer(card, onNoticeSeen)
             Column(known, Arrangement.spacedBy(10.dp)) {
@@ -362,7 +384,7 @@ private fun LaptopCard(
 }
 
 @Composable
-private fun Quiet(text: String, modifier: Modifier = Modifier) = Text(
+fun Quiet(text: String, modifier: Modifier = Modifier) = Text(
     text,
     modifier,
     MaterialTheme.colorScheme.onSurfaceVariant,
@@ -537,11 +559,18 @@ private fun Figures(state: State) {
 // --- the to-do list ----------------------------------------------------------
 
 @Composable
-private fun TodoList(card: Card, state: State, fresh: Boolean, onPress: (Press) -> Unit) {
+private fun TodoList(
+    card: Card,
+    state: State,
+    fresh: Boolean,
+    onPress: (Press) -> Unit,
+    onStudy: () -> Unit,
+) {
     val todo = state.todo ?: return
     if (todo.error != null) return Warning(todo.error, title = stringResource(R.string.todo))
-    if (todo.tasks.isEmpty()) return
     val buttons = card.trouble == null && state.control.enabled
+    val add = buttons && todo.studyTasks
+    if (todo.tasks.isEmpty() && !add) return
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Quiet(stringResource(R.string.todo))
         for (task in todo.tasks) {
@@ -552,11 +581,18 @@ private fun TodoList(card: Card, state: State, fresh: Boolean, onPress: (Press) 
                 }
             }
         }
+        if (add) FillRow {
+            OutlinedButton(onStudy, enabled = fresh && !card.pressing) {
+                Text(stringResource(R.string.study_add_tasks))
+            }
+        }
     }
 }
 
-/** The last press was in the to-do list, and the list is still there. */
-private val Card.byList get() = press is Press.Approve && !state?.todo?.tasks.isNullOrEmpty()
+/** The last press was about the to-do list, and there is still a place for it on the card. */
+private val Card.byList
+    get() = (press is Press.Approve || press is Press.StudyAdd || press is Press.StudyRemove) &&
+        state?.todo?.let { it.tasks.isNotEmpty() || it.studyTasks } == true
 
 /** What a press in the to-do list comes to, right under it: the end of the card is far away. */
 @Composable
@@ -596,9 +632,13 @@ private fun TaskRow(
     val approved = task.state == APPROVED
     Column(Modifier.padding(end = 12.dp).semantics(mergeDescendants = true) {}) {
         Text(title, fontWeight = if (claimed) FontWeight.SemiBold else null)
+        task.study?.let { questions(it.closed, it.total, it.right) }?.let { Quiet(it) }
         when {
             claimed -> Text(
-                stringResource(R.string.todo_claimed),
+                stringResource(
+                    // The study app said so, not the child.
+                    if (task.study?.finished == true) R.string.todo_finished else R.string.todo_claimed
+                ),
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -850,6 +890,10 @@ private fun YouTubeButton(now: YouTube, can: Boolean, onPress: (Press) -> Unit) 
 }
 
 @Composable
+fun Notice.Refused.text(): String =
+    reason?.let { stringResource(R.string.refused, it) } ?: stringResource(R.string.refused_no_reason)
+
+@Composable
 private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
     val text = when (notice) {
         is Notice.Done -> when (val p = notice.press) {
@@ -867,6 +911,12 @@ private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
                 if (p.on) R.string.done_approve else R.string.done_send_back,
                 childText(p.task.title),
             )
+            is Press.StudyAdd -> p.preview.tasks.let { tasks ->
+                if (tasks.size == 1) stringResource(R.string.done_study_add, childText(tasks[0].title))
+                else stringResource(R.string.done_study_adds, tasks.size)
+            }
+            is Press.StudyRemove -> stringResource(R.string.done_study_remove, childText(p.task.title))
+            Press.StudyLook, is Press.StudyTry -> return // these have a screen of their own
             is Press.OpenUntil -> stringResource(
                 R.string.done_open,
                 if (p.until.hhmm() == "00:00") stringResource(R.string.midnight) else p.until.hhmm(),
@@ -881,8 +931,7 @@ private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
                 }
             )
         }
-        is Notice.Refused -> notice.reason?.let { stringResource(R.string.refused, it) }
-            ?: stringResource(R.string.refused_no_reason)
+        is Notice.Refused -> notice.text()
         is Notice.StillWorking -> stringResource(R.string.still_working)
         Notice.NothingHappened -> stringResource(R.string.nothing_happened)
         Notice.NotKnown -> stringResource(R.string.not_known)

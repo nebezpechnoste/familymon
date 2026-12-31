@@ -51,6 +51,7 @@ sealed interface Reply<out T> {
 interface Dashboard {
     suspend fun state(): Reply<State>
     suspend fun day(day: LocalDate?): Reply<Day>
+    suspend fun study(): Reply<StudyList>
     suspend fun press(press: Press): Reply<Outcome>
 }
 
@@ -123,6 +124,8 @@ class LaptopClient(private val base: HttpUrl, private val laptop: Laptop) : Dash
     override suspend fun state() = ask(get("api/state"), State.serializer())
 
     override suspend fun day(day: LocalDate?) = ask(get("api/day", day), Day.serializer())
+
+    override suspend fun study() = ask(get("api/study"), StudyList.serializer())
 
     override suspend fun press(press: Press): Reply<Outcome> {
         val form = FormBody.Builder().apply { press.fields.forEach { (k, v) -> add(k, v) } }.build()
