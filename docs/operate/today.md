@@ -184,7 +184,7 @@ sudo familymonctl enforce games-off
 
 ## Approve the to-do list
 
-With the [to-do list](../reference/cli.md#todo) switched on (`todo.enabled` in the policy), the laptop stays in school time until you have approved all of today's tasks.
+With the [to-do list](../reference/cli.md#todo) switched on (`todo.enabled` in the policy), the laptop stays in school time until all of today's tasks are approved. You approve them; only a task from the [study app](#a-task-from-the-study-app) is approved by itself.
 
 **On the dashboard or in the app:** press **Approve** beside the task. **Send back** takes it back. The kid is told each time.
 
@@ -196,22 +196,32 @@ sudo familymonctl todo add "Buy bananas"
 sudo familymonctl todo approve 3f9c2a1b5d7e8064
 ```
 
-**A week in the study app:** "Finish week 3 of maths before games." The agent, or you:
-
-```bash
-sudo familymonctl todo add --study-week 3 --dry-run
-sudo familymonctl todo add --study-week 3
-```
-
-The first command shows the themes and how many questions are left, the second adds the task. When all questions are answered, the task waits for you, with the number of right answers beside it. With `--opens` it is approved without you, if enough are right (60% unless you say `--min-right`). If fewer are, it waits for you: doing a theme again does not count, because the solutions have been shown. [What that check can prove, and what not](../develop/tamper-resistance.md#study-tasks). Setup: [`study` in the policy](../reference/config.md#311-study).
-
-The numbers are at most a few minutes old, and their time is shown. If the study app is down, nothing opens by itself: approve the task, or press Free time.
-
 **Let the day open without it:** press **Free time**. The list stays as it is.
 
 Your child sees the same tasks under **My to-do list** in the start menu of the laptop and can press "Done" there. That only asks you to look ([more](../what-your-child-sees.md#the-childs-to-do-list)).
 
 **Check:** the box at the top of the dashboard no longer says "School time until the to-do list is approved".
+
+### A task from the study app
+
+**Ask your agent:** "Finish week 3 of maths before games", "Put ratio and algebra on the list, I want to look at algebra myself." The agent, or you:
+
+```bash
+sudo familymonctl todo study
+sudo familymonctl todo add --study-week 3 --dry-run
+sudo familymonctl todo add --study-week 3
+sudo familymonctl todo add --study-theme ratio --study-theme next
+```
+
+The first command lists the weeks and their themes, how far your child is, and what is on the list already. `--dry-run` shows what would be added. A week is one task. Themes are one task each, and you can mix both. What is on the list completely is not added a second time.
+
+**It is approved by itself** when all questions are answered and enough of them are right: 60%, unless you say `--min-right`. If it was the last task, the day opens. You are not asked, because the study app has checked the answers.
+
+**It waits for you** when fewer are right, with the number of right answers beside it. Doing a theme again does not count, because the solutions have been shown. If you want to look first in any case, add the task with `--ask-parent`.
+
+[What that check can prove, and what not](../develop/tamper-resistance.md#study-tasks). Setup: [`study` in the policy](../reference/config.md#311-study).
+
+The numbers are at most a few minutes old, and their time is shown. If the study app is down, nothing opens by itself: approve the task, or press Free time.
 
 ## YouTube today
 

@@ -816,7 +816,7 @@ With `todo: {enabled: true}` in the policy (it needs `web_block.enabled`), the d
 - A list that cannot be read holds the day, and never stops the lesson rules. `enforce web-block` prints a warning, `routine show --json` has it in `todo_error`.
 - The last approval opens the day at once.
 
-The child sees today's tasks on a page of their own, [My to-do list](../what-your-child-sees.md#the-childs-to-do-list), and can say there that one is done (`claimed`). Some commands exist only for the [units](files-and-units.md) and are not in `--help`: `child-list` serves the page, `todo apply-claims` takes what the child marked, `todo study-fetch` and `todo study-apply` look after [study tasks](#study-tasks).
+The child sees today's tasks on a page of their own, [My to-do list](../what-your-child-sees.md#the-childs-to-do-list), and can say there that one is done (`claimed`). Some commands exist only for the [units](files-and-units.md) and are not in `--help`: `child-list` serves the page, `todo apply-claims` takes what the child marked, `todo study-fetch` and `todo study-apply` look after [study tasks](#study-tasks). A parent approves the tasks; only a study task can be approved without one.
 
 ### todo show
 
@@ -831,7 +831,9 @@ familymonctl todo show [--day YYYY-MM-DD] [--json]
 
 ```
 familymonctl todo add TITLE [--every DAYS] [--start YYYY-MM-DD] [--dry-run]
-familymonctl todo add --study-week N [--study-subject S] [--min-right P] [--opens]
+familymonctl todo add --study-week N [--study-subject S] [--min-right P] [--ask-parent]
+                      [--start YYYY-MM-DD] [--dry-run] [TITLE]
+familymonctl todo add --study-theme ID [--study-theme ID ...] [--min-right P] [--ask-parent]
                       [--start YYYY-MM-DD] [--dry-run] [TITLE]
 ```
 
@@ -840,12 +842,24 @@ familymonctl todo add --study-week N [--study-subject S] [--min-right P] [--open
 | `--every` | `daily`, `weekdays`, `weekends`, or days such as `mon,thu` | once | The days on which the task comes back. A one-off task stays on the list until it is approved. |
 | `--start` | date | today | First day, today or later. |
 | `--study-week` | 0 to 99 | | A [study task](#study-tasks): finish the questions of this school week. TITLE is then "Finish Week N" unless you give one. Not with `--every`: a week is finished once. |
-| `--study-subject` | text | | Which subject. Needed only when the week has several. |
+| `--study-theme` | id, repeatable | | A [study task](#study-tasks) for one theme; `todo study` has the ids. Several give a task for each, "Finish: " and the theme's title, all of them or none. A TITLE of your own goes with one theme only. Not with `--study-week` or `--every`. |
+| `--study-subject` | text | | Which subject of `--study-week`. Needed only when the week has several. |
 | `--min-right` | 0 to 100 | 60 | How many percent of the questions must be right. |
-| `--opens` | flag | off | Finished with enough right **approves the task without a parent**. |
+| `--ask-parent` | flag | off | A parent looks first, also when enough is right. Without it the task is then **approved by itself**. |
 | `--dry-run` | flag | off | Shows what would be added and saves nothing. |
 
 A task for today counts today when it is school time at that moment or the list is still unfinished. Otherwise the day has opened already: the task is shown at once and counts from the next day (`holds_from`).
+
+### todo study
+
+```
+familymonctl todo study [--json]
+```
+
+- Asks the study app what there is and prints each week of a subject with its themes: the id, the title, how many questions are answered ("10 of 14 questions"), how many were right, "finished", and which unfinished tasks have it already ("on the list", or "partly on the list" for a week). READ-ONLY.
+- `--json` keys: `weeks`, and `missing` (how many themes cannot be used now, null when that is not known). A week has `week`, `subject`, `total`, `closed`, `right`, `finished`, `covered` (unfinished tasks have all of it, so it cannot be added), `tasks` (`id` and `title` of the unfinished tasks that have a part of it) and `themes`. A theme has `id`, `title` and the same keys from `total` to `tasks`.
+- The numbers count all rounds together, as for the tasks. A theme without questions is left out.
+- Without [`study`](config.md#311-study) in the policy, or when the study app cannot be reached: exit 1.
 
 ### todo approve and todo send-back
 
@@ -869,33 +883,44 @@ Takes the task off the list from today on. Earlier days keep it.
 A study task is finished in the study app: a separate program on the home network, where the child answers questions by theme and school week. Where it is stands in the policy, in [`study`](config.md#311-study).
 
 ```bash
+sudo familymonctl todo study
 sudo familymonctl todo add --study-week 3 --dry-run
-sudo familymonctl todo add --study-week 3 --min-right 70 --opens
+sudo familymonctl todo add --study-week 3 --min-right 70
+sudo familymonctl todo add --study-theme ratio --study-theme next --ask-parent
 ```
 
-`todo add` asks the study app at once, lists the themes of the week with the questions that are left, and keeps these themes. A theme that is put into the week later is not added to the task. It refuses a week without questions, a week with several subjects when you name none, and a week that is finished with enough right already.
+A whole week is one task. Themes are one task each, and the list can have both. `todo add` asks the study app at once, lists the themes with the questions that are left, and keeps these themes. A theme that is put into the week later is not added to the task.
+
+It refuses, and then adds nothing at all:
+
+- a week without questions, and a week with several subjects when you name none,
+- a theme that the study app does not have, or that has no questions. The message lists the ids there are,
+- a week or a theme that is finished with enough right already,
+- a week or a theme that is on the list already: every theme of it is in an unfinished task, one or several, also in one that begins later. To change such a task, remove it and add it again.
+
+When unfinished tasks have only a part of a week, it is added, with a note for each such theme. The answers count for both tasks.
 
 It warns, also with `--dry-run`, when:
 
 - all questions are answered already, with too few right: the task then goes straight to a parent,
-- the study app has a theme that cannot be used now, or it is not known whether it has. If the theme belongs to this week, the task goes without it, also after the repair. The study app's `/healthz` names the files. Repair them first, or remove the task and add it again,
+- the study app has a theme that cannot be used now, or it is not known whether it has. This only with `--study-week`: if the theme belongs to this week, the task goes without it, also after the repair. The study app's `/healthz` names the files. Repair them first, or remove the task and add it again,
 - the lesson block closes the study app.
 
 While such a task is on today's list and not approved, `familymon-study.timer` asks again every two minutes:
 
-| In the study app | `--opens` | Without it |
+| In the study app | The task | With `--ask-parent` |
 |---|---|---|
 | Not all questions are answered | nothing | nothing |
 | All answered, enough right | approved by "study app" | waits for a parent (`claimed`) |
 | All answered, too few right | waits for a parent | waits for a parent |
 
 - A question is answered when it was right, was wrong twice, or the child asked for the solution. The share of right ones counts over all questions of the task together.
-- All rounds of a theme count together, so doing it again cannot undo it. It cannot bring the share up either: as right counts only what was right in the first two tries, whatever round they were in, and nothing after the child asked for the solution. The study app shows the solutions, so later answers can be copied. A finished week with too few right therefore waits for a parent, also with `--opens`.
+- All rounds of a theme count together, so doing it again cannot undo it. It cannot bring the share up either: as right counts only what was right in the first two tries, whatever round they were in, and nothing after the child asked for the solution. The study app shows the solutions, so later answers can be copied. A finished week with too few right therefore always waits for a parent.
 - After **Send back** only a parent approves the task. The study app does not claim or approve it again.
 - When the study app cannot be reached, shows another certificate or sends something unexpected, nothing opens and nothing closes. The last numbers stay, with their time. There is one `study_fault` event until it works again.
 - Approve, Send back, `todo remove` and Free time work as for any task.
 
-`study` in the JSON: `themes` (their ids), `min_right`, `opens` (false once a parent has sent the task back), `total`, `closed`, `right`, `first` (right at the first try), `finished`, `enough`, `next` (the first unfinished theme), `at` (when the study app said so) and `fault`. The numbers and `at` are null while there are none.
+`study` in the JSON: `themes` (their ids), `min_right`, `opens` (approved by itself with enough right; false with `--ask-parent`, and once a parent has sent the task back), `total`, `closed`, `right`, `first` (right at the first try), `finished`, `enough`, `next` (the first unfinished theme), `at` (when the study app said so) and `fault`. The numbers and `at` are null while there are none.
 
 All of them: a list that cannot be read is reported and left as it is, never replaced by an empty one. Each change writes an event (`todo_add`, `todo_approve`, `todo_send_back`, `todo_remove`).
 

@@ -45,7 +45,7 @@ The buttons are on the dashboard and [in the app](../android/README.md).
 - [Send the child to bed earlier tonight](operate/today.md#an-earlier-bedtime-tonight) - what to do at bedtime, and what to do when you decide in the afternoon
 - [See how much game time is left](dashboard/README.md#game-time-left) - on the dashboard, with the total time and the closing time
 - [Know what cannot be changed for one day](operate/today.md#what-cannot-be-changed-for-one-day)
-- [Hold free time until the to-do list is done](operate/today.md#approve-the-to-do-list) - chores, or a week of questions in the study app
+- [Hold free time until the to-do list is done](operate/today.md#approve-the-to-do-list) - chores, or a week or a theme of questions in the study app
 
 ### Rules
 

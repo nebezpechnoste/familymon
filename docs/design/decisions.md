@@ -348,7 +348,7 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 
 ## 2026-12-30 · The day stays in school time until a parent has approved the to-do list
 
-**Decided:** with `todo.enabled`, a day on which a task of the to-do list is not approved stays in school time, on weekends and in school breaks too. Only a parent's approval counts, from the dashboard, the app or the command line. A child's "done" can one day only ask for it. A task added after the day has opened does not close it again. Free time by hand lifts the list for the day.
+**Decided:** with `todo.enabled`, a day on which a task of the to-do list is not approved stays in school time, on weekends and in school breaks too. Only a parent's approval counts, from the dashboard, the app or the command line. A child's "done" can one day only ask for it. (Since 2026-12-31 there is [one exception](#2026-12-31--a-task-can-be-finished-in-the-study-app-and-opens-the-day-by-itself): tasks that the study app checks.) A task added after the day has opened does not close it again. Free time by hand lifts the list for the day.
 
 **Why:** the parent wants chores and homework done before games and chat. School time already is "work first" and closes everything needed, so there is no second kind of block to explain, and timekpr's game counter is not touched. A tick by the child that opened the day by itself would be no check at all.
 
@@ -370,15 +370,21 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 
 **Consequences:** `familymon-list.socket` and `.service`, `familymon-claims.path` and `.service`, the system account `familymon-list`, `/var/lib/familymon-list/`, the event `todo_claim`. The extension's blocked page links to the list while the list holds the day.
 
-## 2026-12-31 · A task can be finished in the study app, and may open the day by itself
+## 2026-12-31 · A task can be finished in the study app, and opens the day by itself
 
-**Decided:** a task on the to-do list can name a school week of the study app, a separate program with questions by theme. Root asks that program every two minutes how many questions are answered. When all are, the task waits for a parent. **For each task a parent can choose that it is approved without them (`--opens`), if enough answers are right.**
+**Decided:** a task on the to-do list can name a school week of the study app, a separate program with questions by theme, or a single theme of it. Root asks that program every two minutes how many questions are answered. When all are and enough of them are right, the task is approved without a parent, and if it was the last one the day opens. With too few right it always waits for a parent.
 
-**This is a new exception.** The entry of 2026-12-30 says that only a parent's approval counts. With `--opens` a program's word counts too. It is off by default, it is chosen by a parent for one task at a time, and it is no setting in the policy that could be forgotten there. Everything else on the list still needs a parent.
+**This is the parent's decision.** The first version, which was never released, waited for a parent unless the task was added with `--opens`. The parent turned that round: "let this one open by itself, because the app can check it". So it is the normal case now, and `--ask-parent` makes a single task wait. There is no setting in the policy for it.
 
-**Why:** the parent wants "finish week 3 to unlock free time", and a child who finishes in the afternoon should not have to wait until a parent looks at a phone. It is no tick by the child: the study app marks the answers on its own machine.
+**It changes the entry of 2026-12-30 for this kind of task only.** That entry says that only a parent's approval counts. The reason was that a tick by the child is no check. Here another program marks the answers, on its own machine. Nobody can check the dishwasher like that, so every ordinary task still needs a parent, always, and there is no option to change that.
 
-**What the check can and cannot prove:** it proves that somebody answered all questions there, and how many were right. It does not prove who: the study app has no logins. It does not prove that the child knows it: two wrong answers close a question, and so does asking for the solution. The least share of right answers (60% by default) is there against plain guessing. All finished with too few right does not open by itself; it waits for a parent, with the numbers. More in [tamper resistance](../develop/tamper-resistance.md#study-tasks).
+**Why:** the parent wants "finish week 3 to unlock free time", and a child who finishes in the afternoon should not have to wait until a parent looks at a phone.
+
+**Whole weeks and single themes, mixed.** The parent picks from what the study app has. A week is one task; several themes in one command are one task each, so that the child sees each of them done. They are added in one change or not at all: half of a wish on the list would be easy to miss.
+
+**Nothing twice:** a week or a theme of which every part is in an unfinished task is refused. It would add no work, and it would not be clear which share or which `--ask-parent` holds. This counts all tasks together: two themes on the list cover a week that has only these two. A part is no reason to refuse, only to say so, because the rest is new.
+
+**What the check can and cannot prove:** it proves that somebody answered all questions there, and how many were right. It does not prove who: the study app has no logins. It does not prove that the child knows it: two wrong answers close a question, and so does asking for the solution. The least share of right answers (60% by default) is there against plain guessing. Opening by itself does not remove these limits; `--ask-parent` is there for a task where they matter. More in [tamper resistance](../develop/tamper-resistance.md#study-tasks).
 
 **Later rather than wrong:** without a good answer nothing opens. A parent's Send back ends the program's say for that task, also when it came before the program spoke. The price is that a parent who sends a task back has to approve it themselves.
 
@@ -392,4 +398,4 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 
 **Rejected:** letting the study app call familymon: that would be a listener on the laptop. A repeating study task: a week is finished once. A button "check now" for the child: another way to make root do something, to save two minutes. Asking from the web-block tick: a slow network would hold up the lesson rules.
 
-**Consequences:** `study` in `policy.yaml`, `todo add --study-week` with `--dry-run`, `familymon-study.timer` and `.service`, `study.json`, the event `study_fault`, `study` in the tasks of `/api/state`. The Android app shows such a task like any other, without the numbers.
+**Consequences:** `study` in `policy.yaml`, `todo study`, `todo add` with `--study-week` or `--study-theme`, `--ask-parent` and `--dry-run`, `familymon-study.timer` and `.service`, `study.json`, the event `study_fault`, `study` in the tasks of `/api/state`. The Android app shows such a task like any other, without the numbers.

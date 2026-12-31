@@ -40,9 +40,9 @@ There is **no sign at the moment a picture is taken**. The child cannot open the
 
 "My to-do list" in the start menu opens a small page in Chrome with today's tasks: not done yet, waiting for a parent, or approved. The page is there also when you do not use the [to-do list](reference/cli.md#todo); then it says that nothing is on it.
 
-"Done" beside a task asks you to have a look. It opens nothing. The dashboard and the app then show "says it is done"; no message is sent to you. School time ends when you have approved everything.
+"Done" beside a task asks you to have a look. It opens nothing. The dashboard and the app then show "says it is done"; no message is sent to you. School time ends when everything is approved.
 
-A task from the study app, such as "Finish Week 3", shows how far the child is ("10 of 28 questions, as of 14:05") and a link to the questions. It has no "Done" button until all questions are answered, because the study app says when they are. If you chose that the task is approved by itself, the page says so, and how many percent must be right. If everything is answered and that share was not reached, the page says that too, and to ask you. Doing a theme again does not change the share, because the study app has shown the solutions by then. The page does not show how many were right; you see it on the dashboard.
+A task from the study app, such as "Finish Week 3" or "Finish: Ratio", shows how far the child is ("10 of 28 questions, as of 14:05") and a link to the questions. It has no "Done" button until all questions are answered, because the study app says when they are. Such a task is approved by itself when enough answers are right, and the page says so and how many percent that is. If you chose to look first, it says nothing about it, and the task waits for you. If everything is answered and that share was not reached, the page says that too, and to ask you. Doing a theme again does not change the share, because the study app has shown the solutions by then. The page does not show how many were right; you see it on the dashboard.
 
 The page needs no password, so anybody at the laptop, a brother or sister too, can see the tasks and press "Done". Look before you approve. It cannot be opened from another device, and it never asks for a password: if it does, it is a fake.
 

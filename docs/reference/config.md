@@ -130,7 +130,7 @@ Loading:
 | `retention` | mapping | Optional. `screenshots_days`: whole number, absent = 90, `0` = keep forever. See 3.9. | Screenshot retention. | `retention` |
 | `personal_time` | per-day map of `{from, until}` | Optional. Absent or `off` = none. See 3.10. | Evening window with no screenshots and no titles on the dashboard; game time still counts. | capture supervisor, dashboard, `schedule notify-tick` |
 | `todo` | mapping | Optional. `enabled`: `true` or `false`, absent = `false`. No other keys. `true` needs `web_block.enabled: true`. | The day stays in school time until the [to-do list](cli.md#todo) is approved. | `enforce web-block` |
-| `study` | mapping | Optional, absent = off. `url`, `student`, `certificate`, all three. See 3.11. | Tasks that are finished in the study app. | `todo add --study-week`, `familymon-study.service` |
+| `study` | mapping | Optional, absent = off. `url`, `student`, `certificate`, all three. See 3.11. | Tasks that are finished in the study app. | `todo study`, `todo add` with `--study-week` or `--study-theme`, `familymon-study.service` |
 
 Parent decides: `lockout`, hours, limits, which categories to block. Safety: `terminate`, `kill` and `shutdown` end the session abruptly.
 
@@ -294,7 +294,7 @@ openssl x509 -in /etc/familymon/study-app.crt -noout -fingerprint -sha256
 
 Keep it in `/etc/familymon`, owned by root. The service cannot read home directories.
 
-**The study app must stay open in school time,** or the child cannot do the task that holds the day. The lesson block closes only the sites on its lists, and an address in the home network is on none of them. `todo add --study-week` prints a warning when the block would close it; then add its name to `web_block.allow_domains`. The child's Chrome must also accept the study app's certificate: that is set up in Chrome or on the laptop, not here.
+**The study app must stay open in school time,** or the child cannot do the task that holds the day. The lesson block closes only the sites on its lists, and an address in the home network is on none of them. `todo add` prints a warning when the block would close it; then add its name to `web_block.allow_domains`. The child's Chrome must also accept the study app's certificate: that is set up in Chrome or on the laptop, not here.
 
 familymon reads `<url>/api/<student>/progress`. The answer is version 1 of this:
 
@@ -308,7 +308,7 @@ familymon reads `<url>/api/<student>/progress`. The answer is version 1 of this:
 
 Missing or other fields, or more than 256 KB, and the whole answer is refused. A single theme with a value that cannot be used is left out: a `week` that is not 0 to 99, a `title` of more than 120 characters, a wrong type, or numbers that do not fit together. A task that needs this theme is not judged until it is right again.
 
-`todo add --study-week` also reads `<url>/healthz`. Each text in its `problems` that begins with `<student>/themes/` is a theme that the study app leaves out.
+`todo study` and `todo add` for a study task also read `<url>/healthz`. Each text in its `problems` that begins with `<student>/themes/` is a theme that the study app leaves out.
 
 ## 4. `schedule.yaml`
 

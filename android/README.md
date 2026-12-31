@@ -6,7 +6,7 @@ The app talks straight to the [dashboard](../docs/dashboard/README.md) of each l
 
 - **A card per laptop:** what holds now, whether it is recording, game time left, closing time, the to-do list of today, today by category, distractions during lessons. Read every 10 seconds while the app is open, never in the background.
 - **Buttons:** school time, free time, break, bedtime, back to schedule; more game time, no games, YouTube blocked or allowed, and a later closing time for today. Every question names the laptop.
-- **To-do list:** the laptop stays in school time until you have approved every task of the day. A task that your child says is done stands out. **Approve** it, or **Send back** what is not done; Send back also undoes an approval. The app cannot add tasks.
+- **To-do list:** the laptop stays in school time until every task of the day is approved. You approve them; a task from the study app can be approved by itself. A task that your child says is done stands out. **Approve** it, or **Send back** what is not done; Send back also undoes an approval. The app cannot add tasks.
 - **Timeline:** any day, as on the dashboard.
 - **A laptop that does not answer** says so, and its last known state is greyed. It is never shown as fine.
 

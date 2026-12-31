@@ -1,5 +1,4 @@
-"""The child's to-do list. Until a parent has approved all of it, the day stays in
-school time.
+"""The child's to-do list. Until all of it is approved, the day stays in school time.
 
 Parents keep a list of tasks: repeating ones ("unload the dishwasher", on some
 weekdays) and one-off ones ("buy bananas"). Whether the list holds the day is
@@ -14,7 +13,7 @@ another one.
 
   repeating   due on its weekdays, each day by itself. One that was not done is
               not carried over.
-  one-off     due from its day on, every day until a parent approves it.
+  one-off     due from its day on, every day until it is approved.
 
 What was said is kept as a log and never changed: who, when and about which day.
 Each entry has an id made by the sender, so that a phone or a server may send it

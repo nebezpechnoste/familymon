@@ -114,15 +114,16 @@ personal_time:
 retention:
   screenshots_days: 90
 
-# The to-do list (familymonctl todo): while a task of the day is not approved by
-# a parent, the day stays in school time, on weekends and holidays too. Needs
-# web_block.enabled. Off without this section.
+# The to-do list (familymonctl todo): while a task of the day is not approved, the
+# day stays in school time, on weekends and holidays too. Needs web_block.enabled.
+# Off without this section.
 # todo:
 #   enabled: true
 
 # The study app, for tasks such as "finish week 3" (familymonctl todo add
-# --study-week 3). `certificate` is the app's own certificate: no other server is
-# believed. Off without this section.
+# --study-week 3). It approves them when all is answered and enough is right.
+# `certificate` is the app's own certificate: no other server is believed. Off
+# without this section.
 # study:
 #   url: https://study.example
 #   student: kid

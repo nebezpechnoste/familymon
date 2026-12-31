@@ -171,9 +171,9 @@ The parent can [block or allow YouTube for the day](operate/today.md#youtube-tod
 
 ### 5.5 The to-do list
 
-With `todo.enabled` in the policy, a day stays in school time until a parent has approved every task on the [to-do list](reference/cli.md#todo) of that day, on weekends and in school breaks too. The child cannot approve anything: on a page of their own, [My to-do list](what-your-child-sees.md#the-childs-to-do-list), they see the tasks and can say that one is done, which only asks a parent to look. A task added after the day has opened counts from the next day. Free time switched on by hand is the way past the list for a day.
+With `todo.enabled` in the policy, a day stays in school time until every task on the [to-do list](reference/cli.md#todo) of that day is approved, on weekends and in school breaks too. The child cannot approve anything: on a page of their own, [My to-do list](what-your-child-sees.md#the-childs-to-do-list), they see the tasks and can say that one is done, which only asks a parent to look. A task added after the day has opened counts from the next day. Free time switched on by hand is the way past the list for a day.
 
-A [study task](reference/cli.md#study-tasks) is finished in another program, the study app: "finish week 3". Every two minutes root asks it how many questions are answered. When all are, the task waits for a parent. The parent can choose for a single task that it is approved without them if enough answers are right; that is the one case in which the day opens without a parent's press. The lesson rules never ask the study app.
+A parent approves a task, always, with one exception. A [study task](reference/cli.md#study-tasks) is finished in another program, the study app: "finish week 3", or a single theme. Every two minutes root asks it how many questions are answered. When all are and enough are right, the task is approved by itself, and if it was the last one the day opens. With too few right it waits for a parent, and also when the parent chose for this task to look first. The lesson rules never ask the study app.
 
 ## 6. What is enforced by whom
 
