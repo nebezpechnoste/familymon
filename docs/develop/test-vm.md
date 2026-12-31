@@ -20,7 +20,7 @@ scripts/vm/vm.sh start
 scripts/vm/vm.sh provision    # Kubuntu, timekpr-next, Chrome and the child's account
 scripts/vm/vm.sh stop
 scripts/vm/vm.sh start        # now the child is logged in
-scripts/vm/vm.sh snapshot     # the clean state, called "ready"
+scripts/vm/vm.sh snapshot     # the clean state, called "ready"; takes a few minutes
 ```
 
 It takes about half an hour, most of it downloads. The steps in `scripts/vm/provision.sh` follow the [install guide](../operate/install.md), up to the point where familymon itself is installed.
@@ -75,7 +75,7 @@ scripts/vm/vm.sh reset                          # back to the clean state, withi
 
 The Android app works with it too, from an emulator on the same computer: the debug build ([android/README.md](../../android/README.md)), the address from `vm.sh address`, user `parent` and the password at the head of `check.py`. Run `vm.sh check dashboard` first, which sets the dashboard up.
 
-`virt-manager` shows the screen as a window, under the name `familymon-test`. The passwords are `kid` and `parent`. Keep a state of your own with `vm.sh snapshot NAME` and go back with `vm.sh reset NAME`.
+`virt-manager` shows the screen as a window, under the name `familymon-test`. The passwords are `kid` and `parent`. Do not edit `vm.sh` while it runs, because bash reads it as it goes. Keep a state of your own with `vm.sh snapshot NAME` and go back with `vm.sh reset NAME`.
 
 Stop it when you do not need it, because it keeps its memory: `vm.sh stop`. `vm.sh reset` starts it again.
 

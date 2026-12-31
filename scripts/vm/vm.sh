@@ -102,13 +102,17 @@ shot() { # The screen as a picture. Only made-up things are on it.
     convert "$raw" "$1"; rm -f "$raw"
 }
 
+snapshots() { virsh snapshot-list "$NAME" --name | grep -E "^$1(-[0-9]+)?\$" | sort -V || true; } # Oldest first.
+
 snapshot() { # with the memory, so that a reset is back in the running session within seconds
-    virsh snapshot-delete "$NAME" "$1" >/dev/null 2>&1 || true
-    virsh snapshot-create-as "$NAME" "$1" >/dev/null
+    local old s; old=$(snapshots "$1")
+    virsh snapshot-create-as "$NAME" "$1-$(date +%s)" >/dev/null # Only then the old one goes.
+    for s in $old; do virsh snapshot-delete "$NAME" "$s" >/dev/null; done
 }
 
 reset() {
-    virsh snapshot-revert "$NAME" "$1" --running >/dev/null
+    local s; s=$(snapshots "$1" | tail -n 1); [ -n "$s" ] || die "there is no snapshot $1"
+    virsh snapshot-revert "$NAME" "$s" --running >/dev/null
     wait_ssh 60
     run "sudo date -s @$(date +%s) >/dev/null" # Its clock stood still meanwhile.
 }
