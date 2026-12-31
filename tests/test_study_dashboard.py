@@ -589,9 +589,10 @@ def test_only_an_unfinished_study_task_can_be_removed(app, events, tmp_path):  #
     ratio, following = _tasks()
     bins = ops.todo_add("Bins")["id"]
     ops.todo_approve(following.id)
-    for task in (bins, following.id, "gone"):
+    gone = "finished or no longer on the list"
+    for task, why in ((bins, "only a study task"), (following.id, gone), ("gone", gone)):
         done = _ask("study-remove", day=TODAY, task=task)
-        assert not done["ok"] and "only an unfinished study task" in done["error"]
+        assert not done["ok"] and why in done["error"]
     assert [t.id for t in _tasks()] == [ratio.id, bins]
     assert _ask("study-remove", day=TODAY, task=ratio.id)["ok"]
     assert events[-1] == (
@@ -601,6 +602,19 @@ def test_only_an_unfinished_study_task_can_be_removed(app, events, tmp_path):  #
     assert not _ask("study-remove", day=TODAY, task=ratio.id)["ok"]
     ops.todo_remove(bins)  # the command line still can
     assert "source" not in events[-1][1]
+
+
+def test_adding_and_removing_all_day_has_an_end(app, monkeypatch, tmp_path):  # noqa: F811
+    from familymon.policy import todo
+
+    monkeypatch.setattr(todo, "TASKS_MAX", 2)
+    name = _pick_list(app, tmp_path)
+    for _ in range(2):
+        _add(name, "theme:ratio", counts_from=TODAY)
+        ops.todo_remove(_tasks()[0].id)
+    with pytest.raises(ops.OpsError, match="too many"):
+        _add(name, "theme:ratio", counts_from=TODAY)
+    assert not _tasks()
 
 
 def test_removing_opens_the_day(app, tmp_path):  # noqa: F811
@@ -810,7 +824,15 @@ def test_the_page_says_why_not(ready):
     assert "Not added: Something changed since you looked. Please look again." in _get(ready)
     assert "Not added: Something changed" in _get(ready, "/")
     _post(ready, headers=ORIGIN, study="remove", day=TODAY, task="gone")
-    assert "Not removed: only an unfinished study task" in _get(ready)
+    assert "Not removed: this task is finished or no longer on the list" in _get(ready)
+
+
+def test_a_press_that_was_refused_unread(ready):
+    """Root then does not know what it was, as with one just before midnight."""
+    (routine_requests_dir() / "ab.json").write_text("{")
+    ops.routine_requests()
+    for path in ("/study", "/"):
+        assert "Not done: unreadable request" in _get(ready, path)
 
 
 def test_the_page_without_an_answer(ready):

@@ -2741,7 +2741,7 @@ def todo_add_studies(
     (`listed_at`). Without `counts_from` this is the preview and saves nothing; with
     it, it must still be the first day that counts."""
     from familymon.policy import study
-    from familymon.policy.todo import MIN_RIGHT, Goal, TodoError
+    from familymon.policy.todo import MIN_RIGHT, TASKS_MAX, Goal, TodoError
 
     now = now or datetime.now()
     cfg = _need_study_config()
@@ -2764,6 +2764,9 @@ def todo_add_studies(
         raise OpsError(f'"{twice.title}" is in two of your choices. Tick the week or the theme.')
 
     def check(todo) -> None:
+        # They stay in the file for a year, and every tick reads it.
+        if sum(t.study is not None and t.ended == now.date() for t in todo.tasks) >= TASKS_MAX:
+            raise TodoError("too many study tasks were added and removed today")
         taken = study.on_list(todo)
         for title, part in chosen:
             if why := study.why_not(part, taken):
@@ -3070,9 +3073,12 @@ def _take_off_list(task_id: str, now: datetime, source: str | None = None) -> di
     from familymon.policy.todo import TodoError
 
     def how(todo):
-        there = [t.id for t in todo.unfinished() if t.study is not None]
-        if source is not None and task_id not in there:
-            raise TodoError("only an unfinished study task can be removed here")
+        if source is not None:
+            there = {t.id: t.study for t in todo.unfinished()}
+            if task_id not in there:
+                raise TodoError("this task is finished or no longer on the list")
+            if there[task_id] is None:
+                raise TodoError("only a study task can be removed here")
         return todo.remove(task_id, now.date())
 
     task = _todo_change(how, now).task(task_id)

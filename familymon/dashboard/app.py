@@ -575,14 +575,17 @@ def _study(now: datetime) -> dict[str, Any]:
 def _refusal(last: dict[str, Any] | None, now: datetime, about: str = "") -> str | None:
     """Why root refused the last press, if that was a moment ago, and `about` such
     an action."""
-    if last is None or last.get("ok") or not str(last.get("action")).startswith(about):
+    if last is None or last.get("ok"):
+        return None
+    action = last.get("action")  # None: refused before anybody knew what it was
+    if action is not None and not str(action).startswith(about):
         return None
     try:
         fresh = now - datetime.fromisoformat(str(last.get("at"))) < timedelta(minutes=2)
     except ValueError:
         return None
-    action = str(last.get("action"))
     what = {
+        None: "Not done",
         "extra": "Not given",
         "todo-approve": "Not changed on the list",
         "todo-send-back": "Not changed on the list",
