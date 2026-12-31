@@ -1915,9 +1915,9 @@ def _todo_text(t: dict) -> str:
     help="Percent of the questions that must be right (default: 60).",
 )
 @click.option(
-    "--opens",
+    "--ask-parent",
     is_flag=True,
-    help="Finished with enough right approves the task, without a parent.",
+    help="A parent looks first, also when enough is right (default: it is approved by itself).",
 )
 @click.option("--dry-run", is_flag=True, help="Show what would be added; save nothing.")
 def todo_add_cmd(
@@ -1927,7 +1927,7 @@ def todo_add_cmd(
     study_week: int | None,
     study_subject: str | None,
     min_right: int | None,
-    opens: bool,
+    ask_parent: bool,
     dry_run: bool,
 ) -> None:
     """Put TITLE on the list. With --study-week it is finished in the study app,
@@ -1936,8 +1936,10 @@ def todo_add_cmd(
 
     verb = "would add" if dry_run else "added"
     if study_week is None:
-        if study_subject is not None or min_right is not None or opens:
-            raise click.UsageError("--study-subject, --min-right and --opens need --study-week")
+        if study_subject is not None or min_right is not None or ask_parent:
+            raise click.UsageError(
+                "--study-subject, --min-right and --ask-parent need --study-week"
+            )
         if title is None:
             raise click.UsageError("give a TITLE, or --study-week")
         t = _ops(todo_add, title, every=every, start=start, dry_run=dry_run)
@@ -1951,7 +1953,7 @@ def todo_add_cmd(
         subject=study_subject,
         title=title,
         min_right=min_right,
-        opens=opens,
+        ask_parent=ask_parent,
         start=start,
         dry_run=dry_run,
     )

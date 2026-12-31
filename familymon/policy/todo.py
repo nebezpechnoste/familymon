@@ -8,8 +8,9 @@ restart corrects itself. "Free time" and the YouTube button are the parent's way
 past it; they know nothing of this file, so they work when it is damaged.
 
 The child can only *claim* a task: "done, please look". A claim opens nothing,
-only a parent's approval does. Everything said belongs to a day, so what arrives
-late cannot open another one.
+only an approval does, and that is a parent's, always, unless the task has a study
+goal (below). Everything said belongs to a day, so what arrives late cannot open
+another one.
 
   repeating   due on its weekdays, each day by itself. One that was not done is
               not carried over.
@@ -20,7 +21,8 @@ Each entry has an id made by the sender, so that a phone or a server may send it
 twice. Nothing here reads the clock or knows Chrome: the callers do.
 
 A one-off task can carry a study goal: questions to finish in the study app,
-which then says itself when they are (policy/study.py).
+which then says itself when they are, and approves the task unless a parent wants
+to look first (policy/study.py).
 """
 
 import contextlib
@@ -127,8 +129,8 @@ class Goal:
 
     themes: tuple[str, ...]
     min_right: int = MIN_RIGHT  # percent of all their questions
-    # With enough right the study app's word opens the day, without a parent.
-    opens: bool = False
+    # With enough right the study app's word approves the task, without a parent.
+    opens: bool = True
 
     def __post_init__(self) -> None:
         if not self.themes or len(self.themes) > THEMES_MAX:

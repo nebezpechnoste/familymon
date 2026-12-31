@@ -3,8 +3,9 @@
 The study app is a program of its own on the home network, with questions by theme
 and by school week. A task of the to-do list can name themes of it (`Goal` in
 policy/todo.py). Every few minutes root asks how far the child is, and when every
-question is answered the task is claimed, or approved if the parent chose that for
-this task (familymon-study.service).
+question is answered and enough are right, the task is approved, or only claimed if
+the parent wants to look first. With too few right it is always claimed
+(familymon-study.service).
 
 What comes back is data from another program: only the server with the pinned
 certificate is asked, and an answer that is not exactly as agreed is no answer.

@@ -105,7 +105,8 @@ def _shown():
 def test_add_a_week(app):
     t = _add(app)
     assert t["title"] == "Finish Week 3"
-    assert t["study"] == {"themes": ["algebra", "ratio"], "min_right": 60, "opens": False}
+    # It opens by itself unless a parent wants to look first.
+    assert t["study"] == {"themes": ["algebra", "ratio"], "min_right": 60, "opens": True}
     assert [(x["title"], x["left"], x["total"]) for x in t["themes"]] == [
         ("Algebra", 4, 14),
         ("Ratio", 14, 14),
@@ -129,9 +130,9 @@ def test_the_goal_does_not_move(app, tmp_path):
 
 
 def test_a_dry_run_saves_nothing(app):
-    t = _add(app, dry_run=True, opens=True, min_right=80, title="Maths, week 3")
+    t = _add(app, dry_run=True, ask_parent=True, min_right=80, title="Maths, week 3")
     assert (t["id"], t["title"], t["left"]) == (None, "Maths, week 3", 18)
-    assert t["study"] == {"themes": ["algebra", "ratio"], "min_right": 80, "opens": True}
+    assert t["study"] == {"themes": ["algebra", "ratio"], "min_right": 80, "opens": False}
     assert not todo_path().exists()
     assert not study_path().exists()
     plain = ops.todo_add("Bins", dry_run=True)
@@ -168,11 +169,11 @@ def test_a_week_that_is_answered_with_too_few_right(app, monkeypatch):
         assert r.exit_code == 0, r.output
         return r.output
 
-    out = add("--dry-run", "--opens")
+    out = add("--dry-run")
     assert "all 28 questions are answered already, and only 6 were right (60% needed)" in out
     assert "goes straight to a parent and is not approved by itself" in out
     assert "approved by itself if" not in out
-    out = add()
+    out = add("--ask-parent")
     assert "goes straight to a parent\n" in out
 
 
@@ -197,7 +198,7 @@ def test_a_theme_that_is_missing_while_adding(app, monkeypatch):
 
 
 def test_an_unusable_theme_elsewhere_does_not_stop_a_task(app, events, tmp_path):
-    _add(app, opens=True)
+    _add(app)
     app.finish()
     app.themes.append(theme("odd", week=100))
     assert _look(app, tmp_path)[0]["approved"]
@@ -205,7 +206,7 @@ def test_an_unusable_theme_elsewhere_does_not_stop_a_task(app, events, tmp_path)
 
 
 def test_an_unusable_theme_of_the_task_decides_nothing(app, events, tmp_path):
-    _add(app, opens=True)
+    _add(app)
     app.finish()
     app.themes[1]["title"] = "x" * 121
     assert _look(app, tmp_path) == []
@@ -222,12 +223,22 @@ def test_the_command(app, monkeypatch):
         assert r.exit_code == code, r.output
         return r.output
 
-    out = run("add", "--study-week", "3", "--opens", "--dry-run")
+    out = run("add", "--study-week", "3", "--dry-run")
     assert "would add Finish Week 3, once" in out
     assert "Algebra (maths): 4 of 14 questions left, 7 right so far" in out
     assert "approved by itself if 60% or more are right" in out
     assert not todo_path().exists()
-    out = run("add", "--study-week", "3", "--study-subject", "maths", "--min-right", "70", "Maths")
+    out = run(
+        "add",
+        "--study-week",
+        "3",
+        "--study-subject",
+        "maths",
+        "--min-right",
+        "70",
+        "--ask-parent",
+        "Maths",
+    )
     assert "added" in out and "Maths, once" in out and "70% should be right" in out
     out = run("show")
     assert "10 of 28 questions, 7 right (5 at the first try), 70% needed, as of" in out
@@ -235,9 +246,10 @@ def test_the_command(app, monkeypatch):
     assert "would add Bins" in run("add", "Bins", "--dry-run")
     assert "does not go with" in run("add", "--study-week", "3", "--every", "daily", code=2)
     assert "give a TITLE" in run("add", code=2)
-    for more in (["--opens"], ["--min-right", "50"], ["--study-subject", "maths"]):
+    for more in (["--ask-parent"], ["--min-right", "50"], ["--study-subject", "maths"]):
         assert "need --study-week" in run("add", "Bins", *more, code=2)
     run("add", "--study-week", "3", "--min-right", "101", code=2)
+    run("add", "--study-week", "3", "--opens", code=2)
 
 
 # ---- the look every two minutes --------------------------------------------------
@@ -254,7 +266,7 @@ def test_the_command(app, monkeypatch):
 def test_a_finished_week(app, events, monkeypatch, tmp_path, opens, best, state_, told_):
     told, kicked = _told(monkeypatch), []
     monkeypatch.setattr(ops, "_kick_web_block", lambda **_: kicked.append(1))
-    _add(app, opens=opens)
+    _add(app, ask_parent=not opens)
     kicked.clear()
     assert _look(app, tmp_path) == []
     app.finish(best)
@@ -278,7 +290,7 @@ def test_the_day_opens_only_when_all_is_done(state, claims, tmp_path):  # noqa: 
     from familymon.policy.todo import Goal
 
     _policy()
-    app, goal = StudyApp(), Goal(("algebra", "ratio"), opens=True)
+    app, goal = StudyApp(), Goal(("algebra", "ratio"))
     TodoStore(todo_path()).change(
         lambda t: t.add("Week 3", TODAY, study=goal).add("Bins", TODAY), TODAY
     )
@@ -292,8 +304,22 @@ def test_the_day_opens_only_when_all_is_done(state, claims, tmp_path):  # noqa: 
     assert not ops.routine_show(now)["todo_holds"]
 
 
+def test_an_ordinary_task_always_needs_a_parent(app, tmp_path):
+    """Whatever the study app says, also when it has the same name."""
+    ops.todo_add("Finish Week 3")
+    _add(app)
+    app.finish()
+    assert len(_look(app, tmp_path)) == 1
+    assert _states() == ["open", "approved"]
+    task = ops.todo_show()["tasks"][0]["id"]
+    write_claim(child_list_dir() / "claims", task, TODAY)
+    assert ops.apply_claims() == 1
+    assert _look(app, tmp_path) == []
+    assert _states() == ["claimed", "approved"]
+
+
 def test_sent_back_is_for_the_parent(app, tmp_path):
-    t = _add(app, opens=True)
+    t = _add(app)
     app.finish()
     _look(app, tmp_path)
     ops.todo_send_back(t["id"])
@@ -332,7 +358,7 @@ def test_it_asks_only_when_a_task_waits_for_it(app, tmp_path):
 
 @pytest.mark.parametrize("kind", ["unreachable", "certificate", "answer"])
 def test_a_fault_changes_nothing_and_is_told_once(app, events, tmp_path, kind):
-    _add(app, opens=True)
+    _add(app)
     start = datetime.now()
     app.finish()
     app.fault = StudyError(kind, "the study app has a cold")
@@ -361,7 +387,7 @@ def test_the_same_fault_after_a_good_answer_is_a_new_one(app, events, tmp_path):
 
 
 def test_a_theme_that_is_gone(app, events, tmp_path):
-    _add(app, opens=True)
+    _add(app)
     app.themes = [theme("algebra", best=DONE)]
     _look(app, tmp_path)
     _look(app, tmp_path)
@@ -380,7 +406,7 @@ def test_the_numbers_of_another_child_do_not_stay(app, tmp_path):
 
 
 def test_an_answer_for_another_policy_is_not_used(app, tmp_path):
-    _add(app, opens=True)
+    _add(app)
     app.finish()
     out = tmp_path / "answer.json"
     assert ops.study_fetch(out, fetch=app)
@@ -413,7 +439,7 @@ def test_from_the_server_to_the_list(app, monkeypatch, tmp_path, certificates, s
 
     assert "nothing to ask" in run("study-fetch", out)
     run("study-apply", out)
-    assert "warning" not in run("add", "--study-week", "3", "--opens")
+    assert "warning" not in run("add", "--study-week", "3")
     now[:] = [theme("algebra", best=DONE), theme("ratio", best=DONE)]
     assert "asked" in run("study-fetch", out)
     assert _states() == ["open"]  # that half only asks
@@ -427,7 +453,7 @@ def test_from_the_server_to_the_list(app, monkeypatch, tmp_path, certificates, s
 
 
 def test_the_child_has_no_button_until_it_is_finished(app, tmp_path):
-    t = _add(app)
+    t = _add(app, ask_parent=True)
     html = render(_today())
     assert "10 of 28 questions, as of " in html
     assert 'href="https://study.example/kid/t/algebra"' in html
@@ -453,7 +479,7 @@ def test_the_child_has_no_button_until_it_is_finished(app, tmp_path):
 
 
 def test_the_child_knows_what_opens_by_itself(app):
-    t = _add(app, opens=True, min_right=70)
+    t = _add(app, min_right=70)
     html = render(_today())
     assert "Approved by itself when all are answered, at least 70% right" in html
     assert "Free time starts when a parent or the study app has approved everything." in html
@@ -464,7 +490,7 @@ def test_the_child_knows_what_opens_by_itself(app):
 
 
 def test_the_child_knows_why_it_did_not_open_by_itself(app, tmp_path):
-    _add(app, opens=True)
+    _add(app)
     app.finish(POOR)
     _look(app, tmp_path)
     html = render(_today())
@@ -475,7 +501,7 @@ def test_the_child_knows_why_it_did_not_open_by_itself(app, tmp_path):
     assert "Free time starts when a parent has approved everything." in html
     # A share that the page never named is for the parent, as the numbers are.
     ops.todo_remove(ops.todo_show()["tasks"][0]["id"])
-    _add(app)
+    _add(app, ask_parent=True)
     _look(app, tmp_path)
     assert "were right" not in render(_today())
 

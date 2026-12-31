@@ -2531,13 +2531,14 @@ def todo_add_study(
     subject: str | None = None,
     title: str | None = None,
     min_right: int | None = None,
-    opens: bool = False,
+    ask_parent: bool = False,
     start: str | date | None = None,
     dry_run: bool = False,
     now: datetime | None = None,
     fetch=None,
 ) -> dict[str, Any]:
-    """Put "finish this week" on the list. Its themes are read from the study app
+    """Put "finish this week" on the list. The study app approves it when enough is
+    right, with `ask_parent` a parent does. Its themes are read from the study app
     now and stay as they are. The result is the task and, in `themes` and `left`,
     what there is to do; `missing`: how many themes, of whatever week, the study
     app has but cannot use now (None: not known); `blocked` when the web block
@@ -2556,7 +2557,9 @@ def todo_add_study(
         got = (fetch or study.fetch_for_new_task)(cfg)
         chosen = study.choose(got.themes, week, subject)
         goal = Goal(
-            tuple(t.id for t in chosen), MIN_RIGHT if min_right is None else min_right, opens
+            tuple(t.id for t in chosen),
+            MIN_RIGHT if min_right is None else min_right,
+            not ask_parent,
         )
     except (study.StudyError, TodoError, ValueError) as e:
         raise OpsError(str(e)) from None
