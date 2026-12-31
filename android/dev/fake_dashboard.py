@@ -14,6 +14,10 @@ JSON sets anything by hand, without a login, for example:
 Special keys: "fake_outcome" (refused, timeout, pending) answers the next press
 that way; the result of a pending one comes 15 seconds later. "fake_hang"
 (seconds) delays the answer, "fake_drop" closes the connection instead.
+"fake_study" is how the study app behaves from now on: "ok" (answers after 3
+seconds), "slow" (after 20), "silent" (never), "fault", "old" (its numbers are
+too old to add from), "empty", "warn" (every warning in the preview) or "none"
+(an older familymon, which cannot add study tasks).
 """
 
 import argparse
@@ -44,11 +48,30 @@ def midnight() -> datetime:
     return datetime.combine(datetime.now().date() + timedelta(days=1), datetime.min.time())
 
 
+def questions(themes: list[dict]) -> dict:
+    return {key: sum(t[key] for t in themes) for key in ("closed", "total", "right")}
+
+
 class Laptop:
     def __init__(self, busy: bool) -> None:
         self.lock = threading.Lock()
         self.failures = 0
         self.special: dict = {}
+        self.study = "ok"
+        self.asked: datetime | None = None
+        self.numbers_at: str | None = None
+        self.themes = [
+            {"id": name, "week": week, "title": title, "closed": closed, "total": 14, "right": right}
+            for name, week, title, closed, right in [
+                ("primes", 1, "Prime factors", 14, 12),
+                ("powers", 1, "Powers and roots", 14, 7),
+                ("fractions", 2, "Fractions", 14, 13),
+                ("decimals", 2, "Recurring <b>decimals</b> " + "and more " * 12, 3, 2),
+                ("algebra", 3, "Algebraic manipulation", 10, 8),
+                ("ratio", 3, "Ratio and proportion", 0, 0),
+                *((f"theme-{n}", 4 + n // 2, f"Theme {n + 1}", 0, 0) for n in range(16)),
+            ]
+        ]
         self.state = {
             "api": 1,
             "routine": None,
@@ -110,6 +133,7 @@ class Laptop:
                 self.state["limits"]["at"] = stamp(now)
             block, todo = self.state["block"], self.state["todo"]
             if todo:
+                todo["study_tasks"] = self.study != "none"
                 waits = any(t["counts"] for t in todo["tasks"])
                 todo["holds"] = waits and not block["up"] and not (r and r["active"] == "free")
                 if todo["holds"]:
@@ -121,7 +145,144 @@ class Laptop:
                 "date": f"{now:%Y-%m-%d}",
             }
 
+    def _on_list(self) -> list[dict]:
+        todo = self.state["todo"] or {"tasks": []}
+        return [t for t in todo["tasks"] if t.get("study") and t["state"] != "approved"]
+
+    def study_list(self) -> dict:
+        now = datetime.now().astimezone()
+        with self.lock:
+            waited = (now - self.asked).total_seconds() if self.asked else None
+            wait = {"slow": 20, "silent": 60}.get(self.study, 3)
+            if waited is not None and waited >= wait:
+                self.asked = None
+                if self.study not in ("silent", "fault"):
+                    self.numbers_at = now.isoformat(timespec="seconds")
+            at = self.numbers_at
+            fault = None
+            if self.asked:
+                state = "asking"
+            elif self.study in ("silent", "fault"):
+                state = "fault"
+                fault = "the study app shows another certificate" if self.study == "fault" else None
+            elif at is None:
+                state = "never"
+            else:
+                is_old = now - datetime.fromisoformat(at) > timedelta(minutes=10)
+                state = "old" if is_old or self.study == "old" else "ready"
+            tasks = self._on_list()
+            return {
+                "state": state,
+                "at": at,
+                "fault": fault,
+                "missing": 2 if self.study == "warn" else 0,
+                "weeks": self._weeks(tasks) if at and self.study != "empty" else [],
+                "on_list": [
+                    {"id": t["id"], "title": t["title"], **{k: t["study"][k] for k in ("closed", "total", "right")}}
+                    for t in tasks
+                ],
+            }
+
+    def _weeks(self, tasks: list[dict]) -> list[dict]:
+        taken = {name for t in tasks for name in t["study"]["themes"]}
+
+        def row(themes: list[dict], pick: str) -> dict:
+            sums = questions(themes)
+            why = None
+            if sums["closed"] == sums["total"]:
+                why = f"finished, {sums['right']} of {sums['total']} right"
+            elif all(t["id"] in taken for t in themes):
+                why = "already on the list"
+            elif any(t["id"] in taken for t in themes):
+                why = "One theme is on the list already. Tick the others, or remove it first."
+            return {**sums, "pick": None if why else pick, "why_not": why}
+
+        weeks = []
+        for week in sorted({t["week"] for t in self.themes}):
+            of_week = [t for t in self.themes if t["week"] == week]
+            weeks.append({
+                "week": week, "subject": "maths", "title": f"Week {week}",
+                **row(of_week, f"week:{of_week[0]['id']}"),
+                "themes": [{"id": t["id"], "title": t["title"], **row([t], f"theme:{t['id']}")} for t in of_week],
+            })  # fmt: skip
+        return weeks
+
+    def press_study(self, form: dict[str, str]) -> dict:
+        now = datetime.now()
+        what = form["study"]
+        rid = uuid.uuid4().hex
+        outcome = self.special.pop("fake_outcome", "ok")
+        error = preview = None
+        if outcome == "refused":
+            error = "something changed since you looked, please look again"
+        with self.lock:
+            if outcome == "ok" and what != "look" and form["day"] != f"{now:%Y-%m-%d}":
+                outcome, error = "refused", "that list was of another day"
+            elif outcome == "ok" and what == "look":
+                self.asked = now.astimezone()
+            elif outcome == "ok" and what == "remove":
+                left = [t for t in self.state["todo"]["tasks"] if t["id"] != form["task"]]
+                if len(left) == len(self.state["todo"]["tasks"]):
+                    outcome, error = "refused", "that task is not on the list any more"
+                self.state["todo"]["tasks"] = left
+            elif outcome == "ok" and form["list"] != self.numbers_at:
+                outcome, error = "refused", "something changed since you looked, please look again"
+            elif outcome == "ok":
+                preview = self._preview(form, now)
+                if what == "add" and form["counts_from"] != preview["counts_from"]:
+                    outcome, error = "refused", "something changed since you looked, please look again"
+                elif what == "add":
+                    self._add(form, preview, now)
+                if what == "add":
+                    preview = None
+            last = {"id": rid, "action": f"study-{what}", "ok": outcome != "refused", "error": error, "at": stamp(now)}
+            if outcome == "pending":
+                threading.Timer(15, self.state.update, [{"last_request": last}]).start()
+            elif outcome != "timeout":
+                self.state["last_request"] = last
+        return {"id": rid, "outcome": outcome, "error": error, "preview": preview}
+
+    def _picked(self, form: dict[str, str]) -> list[tuple[str, list[dict]]]:
+        got = []
+        for pick in form["picks"].split(","):
+            kind, _, name = pick.partition(":")
+            theme = next(t for t in self.themes if t["id"] == name)
+            if kind == "week":
+                of_week = [t for t in self.themes if t["week"] == theme["week"]]
+                got.append((f"Finish Week {theme['week']}", of_week))
+            else:
+                got.append((f"Finish {theme['title']}"[:120], [theme]))
+        return got
+
+    def _preview(self, form: dict[str, str], now: datetime) -> dict:
+        warn = self.study == "warn"
+        tasks = []
+        for title, themes in self._picked(form):
+            sums = questions(themes)
+            left = sums["total"] - sums["closed"]
+            tasks.append({"title": title, "themes": len(themes), "total": sums["total"], "left": left,
+                          "right": sums["right"]})  # fmt: skip
+        return {
+            "tasks": tasks,
+            "counts_from": f"{now + timedelta(days=1 if warn else 0):%Y-%m-%d}",
+            "opens": form["opens"] == "1",
+            "min_right": 60,
+            "missing": 2 if warn else 0,
+            "blocked": warn,
+            "enforced": not warn,
+        }
+
+    def _add(self, form: dict[str, str], preview: dict, now: datetime) -> None:
+        for title, themes in self._picked(form):
+            study = {**questions(themes), "finished": False, "themes": [t["id"] for t in themes]}
+            self.state["todo"]["tasks"].append(
+                {"id": uuid.uuid4().hex[:16], "title": title, "state": "open", "every": None,
+                 "counts": preview["counts_from"] == f"{now:%Y-%m-%d}", "study": study}
+            )  # fmt: skip
+
     def press(self, path: str, form: dict[str, str]) -> dict:
+        if path == "/study":
+            return self.press_study(form)
         now = datetime.now()
         rid = uuid.uuid4().hex
         action = f"todo-{form['todo']}" if path == "/todo" else f"youtube-{form['youtube']}" if path == "/youtube" else "extra" if path == "/extra" else f"games-{form['games']}" if path == "/games" else "stop" if form["routine"] in ("schedule", "end-break") else "start"
@@ -268,6 +429,8 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/day":
             day = parse_qs(url.query).get("day", [f"{datetime.now():%Y-%m-%d}"])[0]
             self._send(200, self.laptop.day(day))
+        elif url.path == "/api/study" and self.laptop.study != "none":
+            self._send(200, self.laptop.study_list())
         else:
             self._send(404, {"detail": "Not Found"})
 
@@ -276,12 +439,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/fake":
             with self.laptop.lock:
                 for key, value in json.loads(body).items():
+                    if key == "fake_study":
+                        self.laptop.study = value
+                        continue
                     where = self.laptop.special if key.startswith("fake_") else self.laptop.state
                     where[key] = value
             self.laptop.failures = 0
             return self._send(200, {})
         if not self._known():
             return None
+        if self.path == "/study" and self.laptop.study == "none":
+            return self._send(404, {"detail": "Not Found"})
         if self.headers.get("Origin") != "https://" + self.headers.get("Host", ""):
             return self._send(403, {"detail": "not sent from the dashboard page"})
         time.sleep(self.laptop.special.pop("fake_hang", 0.7))
