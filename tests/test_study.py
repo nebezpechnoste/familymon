@@ -355,6 +355,19 @@ def test_what_the_study_app_leaves_out(certificates, serve, health, status, miss
     assert asked == ["/api/kid/progress", "/healthz"]
 
 
+def test_an_answer_that_closes_the_connection(certificates, serve):
+    def close(handler):
+        data = json.dumps(answer(theme())).encode()
+        handler.send_response(200)
+        handler.send_header("Content-Length", str(len(data)))
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+        handler.wfile.write(data)
+
+    port, _ = serve(certificates["app"], close)
+    assert [t.id for t in fetch(_config(port, certificates["app"])).themes] == ["ratio"]
+
+
 def test_nobody_there(certificates, serve):
     import socket
 
@@ -376,6 +389,11 @@ def test_a_server_that_never_ends(certificates, serve, monkeypatch):
     port, _ = serve(certificates["app"], drip)
     with pytest.raises(StudyError, match="too slowly"):
         fetch(_config(port, certificates["app"]), whole_seconds=0.1)
+    port, _ = serve(certificates["app"], lambda _: time.sleep(1))
+    start = time.monotonic()
+    with pytest.raises(StudyError, match="too slowly"):  # no step goes past the whole
+        fetch(_config(port, certificates["app"]), whole_seconds=0.3)
+    assert time.monotonic() - start < 0.9
     monkeypatch.setattr(study, "STEP_SECONDS", 0.1)
     port, _ = serve(certificates["app"], lambda _: time.sleep(0.5))
     with pytest.raises(StudyError, match="TimeoutError"):

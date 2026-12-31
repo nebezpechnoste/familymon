@@ -49,8 +49,9 @@ MAX_BYTES = 256 * 1024
 MAX_THEMES = 1000
 MAX_QUESTIONS = 10_000
 MAX_WEEK = 99
-STEP_SECONDS = 5.0  # connecting, or waiting for the next bytes
-WHOLE_SECONDS = 15.0
+# Long for a home network, on purpose: over a poor Wi-Fi a good answer has taken 10.
+STEP_SECONDS = 10.0  # connecting, or waiting for the next bytes
+WHOLE_SECONDS = 20.0  # twice in familymon-study-list.service, which may take 60
 
 FaultKind = Literal["unreachable", "certificate", "answer", "theme"]
 
@@ -265,24 +266,31 @@ def _get(cfg: StudyConfig, path: str, whole_seconds: float) -> tuple[int, bytes]
     """Status and body. Follows no redirect and uses no proxy."""
     pem, der = _pinned(cfg.certificate)
     deadline = time.monotonic() + whole_seconds
+
+    def step() -> float:
+        if (left := deadline - time.monotonic()) <= 0:
+            raise TimeoutError
+        return min(STEP_SECONDS, left)
+
     connection = None
     try:
         connection = http.client.HTTPSConnection(
-            cfg.host, cfg.port, timeout=STEP_SECONDS, context=_context(pem)
+            cfg.host, cfg.port, timeout=step(), context=_context(pem)
         )
         connection.connect()
+        sock = connection.sock  # http.client forgets it before the body is read
         # A pinned certificate that may sign others would let those in as well.
-        if connection.sock.getpeercert(binary_form=True) != der:
+        if sock.getpeercert(binary_form=True) != der:
             raise StudyError("certificate", "the study app shows another certificate")
+        sock.settimeout(step())
         connection.request("GET", path, headers={"Accept": "application/json"})
         response = connection.getresponse()
         data = b""
-        while chunk := response.read1(64 * 1024):
-            data += chunk
+        while not response.isclosed():  # it closes itself, and the socket, at the end
+            sock.settimeout(step())
+            data += response.read1(64 * 1024)
             if len(data) > MAX_BYTES:
                 raise StudyError("answer", "the study app's answer is too large")
-            if time.monotonic() > deadline:
-                raise StudyError("unreachable", "the study app answers too slowly")
         return response.status, data
     except ssl.SSLCertVerificationError as e:
         why = e.verify_message or "it is another one"
@@ -291,6 +299,8 @@ def _get(cfg: StudyConfig, path: str, whole_seconds: float) -> tuple[int, bytes]
         # A pinned file that OpenSSL cannot use ends here too.
         raise StudyError("certificate", f"no safe connection: {e.reason or 'TLS error'}") from None
     except (OSError, http.client.HTTPException) as e:
+        if isinstance(e, TimeoutError) and time.monotonic() >= deadline:
+            raise StudyError("unreachable", "the study app answers too slowly") from None
         raise StudyError(
             "unreachable", f"the study app cannot be reached ({type(e).__name__})"
         ) from None
