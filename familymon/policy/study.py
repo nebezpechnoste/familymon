@@ -33,6 +33,7 @@ from familymon.policy.todo import (
     APPROVED,
     CLAIM,
     CLAIMED,
+    TITLE_MAX,
     Goal,
     Task,
     TodoError,
@@ -497,6 +498,46 @@ def judge(todo: TodoList, task: Task, themes: Mapping[str, Theme], now: datetime
     if said == CLAIM and due.state == CLAIMED:
         return todo
     return todo.say(said, task.id, today, now=now, by=STUDY_APP, entry_id=f"study-{said}-{task.id}")
+
+
+def by_week(themes: Iterable[Theme]) -> dict[tuple[int, str], list[Theme]]:
+    """What there is to choose from: the themes with questions, by week and subject."""
+    out: dict[tuple[int, str], list[Theme]] = {}
+    for t in themes:
+        if t.total:
+            out.setdefault((t.week, t.subject), []).append(t)
+    return dict(sorted(out.items()))
+
+
+def on_list(todo: TodoList) -> dict[str, list[Task]]:
+    """The themes that the list has already, each with its unfinished tasks."""
+    out: dict[str, list[Task]] = {}
+    for task in todo.unfinished():
+        for theme in task.study.themes if task.study is not None else ():
+            out.setdefault(theme, []).append(task)
+    return out
+
+
+def pick(got: Answer, ids: Iterable[str]) -> tuple[Theme, ...]:
+    """The themes with these ids, each once. ValueError, with the ids there are,
+    when one is not there or has no questions."""
+    wanted = tuple(dict.fromkeys(ids))
+    there = {t.id: t for t in got.themes if t.total}
+    unknown = [i for i in wanted if i not in there]
+    if not unknown:
+        return tuple(there[i] for i in wanted)
+    lines = [f"the study app has no questions for {', '.join(map(repr, unknown))}"]
+    for (week, subject), themes in by_week(there.values()).items():
+        lines.append(f"  week {week}, {subject}: {', '.join(t.id for t in themes)}")
+    if got.missing != 0:
+        lines.append("a theme there may be damaged: its /healthz names the files")
+    raise ValueError("\n".join(lines))
+
+
+def theme_title(theme: Theme) -> str:
+    """The title of a task for one theme, cut when the theme's is very long."""
+    title = f"Finish: {theme.title}"
+    return title if len(title) <= TITLE_MAX else title[: TITLE_MAX - 1].rstrip() + "…"
 
 
 def choose(themes: Iterable[Theme], week: int, subject: str | None = None) -> tuple[Theme, ...]:

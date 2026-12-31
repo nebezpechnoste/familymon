@@ -1897,6 +1897,44 @@ def _todo_text(t: dict) -> str:
     return f"{name}, {every}"
 
 
+@todo_grp.command("study")
+@_JSON_FLAG
+def todo_study_cmd(as_json: bool) -> None:
+    """What the study app has: weeks, and their themes with the ids that
+    `todo add --study-theme` takes. Changes nothing."""
+    from familymon.ops import to_json, todo_study
+
+    r = _ops(todo_study)
+    if as_json:
+        click.echo(to_json(r))
+        return
+
+    def state(d: dict) -> str:
+        text = f"{d['closed']} of {d['total']} questions, {d['right']} right"
+        if d["finished"]:
+            text += ", finished"
+        if d["tasks"]:
+            names = ", ".join(t["title"] for t in d["tasks"])
+            text += f"; {'on the list' if d['covered'] else 'partly on the list'}: {names}"
+        return text
+
+    for week in r["weeks"]:
+        click.echo(f"week {week['week']}, {week['subject']}: {state(week)}")
+        width = max(len(t["id"]) for t in week["themes"])
+        for t in week["themes"]:
+            click.echo(f"  {t['id']:<{width}}  {t['title']}: {state(t)}")
+    if not r["weeks"]:
+        click.echo("the study app has no questions")
+    if r["missing"] != 0:
+        click.echo(f"warning: {_missing(r['missing'])}. The study app's /healthz names the files")
+
+
+def _missing(themes: int | None) -> str:
+    if themes is None:
+        return "it is not known whether the study app leaves out a theme that it cannot read"
+    return f"{themes} theme(s) in the study app cannot be used now"
+
+
 @todo_grp.command("add")
 @click.argument("title", required=False)
 @click.option("--every", default=None, help="daily, weekdays, weekends or mon,thu (default: once).")
@@ -1906,6 +1944,13 @@ def _todo_text(t: dict) -> str:
     type=click.IntRange(0, 99),
     default=None,
     help="Finish the questions of this school week in the study app (policy: study).",
+)
+@click.option(
+    "--study-theme",
+    "study_themes",
+    multiple=True,
+    metavar="ID",
+    help="Finish this theme instead (ids: todo study). Again for more themes, a task for each.",
 )
 @click.option("--study-subject", default=None, help="Which subject, if the week has several.")
 @click.option(
@@ -1925,31 +1970,40 @@ def todo_add_cmd(
     every: str | None,
     start: str | None,
     study_week: int | None,
+    study_themes: tuple[str, ...],
     study_subject: str | None,
     min_right: int | None,
     ask_parent: bool,
     dry_run: bool,
 ) -> None:
-    """Put TITLE on the list. With --study-week it is finished in the study app,
-    and TITLE is "Finish Week N" unless you give one."""
+    """Put TITLE on the list; a parent approves it.
+
+    With --study-week or --study-theme it is finished in the study app, which then
+    approves it if enough is right. TITLE is "Finish Week N" or "Finish: <theme>"
+    unless you give one."""
     from familymon.ops import todo_add, todo_add_study
 
     verb = "would add" if dry_run else "added"
-    if study_week is None:
+    if study_week is None and not study_themes:
         if study_subject is not None or min_right is not None or ask_parent:
             raise click.UsageError(
-                "--study-subject, --min-right and --ask-parent need --study-week"
+                "--study-subject, --min-right and --ask-parent need --study-week or --study-theme"
             )
         if title is None:
-            raise click.UsageError("give a TITLE, or --study-week")
+            raise click.UsageError("give a TITLE, --study-week or --study-theme")
         t = _ops(todo_add, title, every=every, start=start, dry_run=dry_run)
         click.echo(f"{verb} {_todo_text(t)}, counts from {t['holds_from']}")
         return
+    if study_week is not None and study_themes:
+        raise click.UsageError("give --study-week or --study-theme, not both")
     if every is not None:
-        raise click.UsageError("--every does not go with --study-week: a week is finished once")
-    t = _ops(
+        raise click.UsageError("--every does not go with a study task: it is finished once")
+    if study_themes and study_subject is not None:
+        raise click.UsageError("--study-subject goes with --study-week only")
+    r = _ops(
         todo_add_study,
         study_week,
+        themes=study_themes,
         subject=study_subject,
         title=title,
         min_right=min_right,
@@ -1957,12 +2011,33 @@ def todo_add_cmd(
         start=start,
         dry_run=dry_run,
     )
-    click.echo(f"{verb} {_todo_text(t)}, counts from {t['holds_from']}")
+    for t in r["tasks"]:
+        click.echo(f"{verb} {_todo_text(t)}, counts from {t['holds_from']}")
+        _echo_study_task(t)
+    if study_week is not None and r["missing"] != 0:
+        click.echo(
+            f"warning: {_missing(r['missing'])}. If one belongs to this week, the task goes "
+            "without it, also after the repair. The study app's /healthz names the files"
+        )
+    if r["blocked"]:
+        click.echo(
+            f"warning: the lesson block closes {r['host']}, so the task cannot be done in school "
+            "time: add it to web_block.allow_domains"
+        )
+
+
+def _echo_study_task(t: dict) -> None:
+    """What there is to do, and what happens at the end."""
     for theme in t["themes"]:
         click.echo(
             f"  {theme['title']} ({theme['subject']}): {theme['left']} of {theme['total']} "
             f"questions left, {theme['right']} right so far"
         )
+        for other in theme["overlaps"]:
+            click.echo(
+                f"  note: {other['title']!r} on the list has {theme['title']} too; "
+                "its answers count for both"
+            )
     goal = t["study"]
     if not t["left"]:
         click.echo(
@@ -1971,28 +2046,13 @@ def todo_add_cmd(
             "count, so the task goes straight to a parent"
             + (" and is not approved by itself" if goal["opens"] else "")
         )
-    else:
-        end = (
-            f"approved by itself if {goal['min_right']}% or more are right, else a parent looks"
-            if goal["opens"]
-            else f"a parent looks, {goal['min_right']}% should be right"
-        )
-        click.echo(f"  {t['left']} of {t['total']} questions left; when all are answered: {end}")
-    if t["missing"] != 0:
-        what = (
-            "it is not known whether the study app leaves out a theme that it cannot read"
-            if t["missing"] is None
-            else f"{t['missing']} theme(s) in the study app cannot be used now"
-        )
-        click.echo(
-            f"warning: {what}. If one belongs to this week, the task goes without it, also "
-            "after the repair. The study app's /healthz names the files"
-        )
-    if t["blocked"]:
-        click.echo(
-            f"warning: the lesson block closes {t['host']}, so the task cannot be done in school "
-            "time: add it to web_block.allow_domains"
-        )
+        return
+    end = (
+        f"approved by itself if {goal['min_right']}% or more are right, else a parent looks"
+        if goal["opens"]
+        else f"a parent looks, {goal['min_right']}% should be right"
+    )
+    click.echo(f"  {t['left']} of {t['total']} questions left; when all are answered: {end}")
 
 
 @todo_grp.command("remove")

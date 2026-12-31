@@ -271,6 +271,14 @@ class TodoList:
                 return t
         raise TodoError(f"there is no task {task_id!r}")
 
+    def unfinished(self) -> tuple[Task, ...]:
+        """All that is still on the list, for whatever day: a one-off until it is
+        approved, a repeating task until it is taken off."""
+        over = {
+            task for (task, day), (s, _) in self._standing().items() if not day and s == APPROVED
+        }
+        return tuple(t for t in self.tasks if t.ended is None and t.id not in over)
+
     def _standing(self) -> dict[tuple[str, date | None], tuple[State, date]]:
         """How each task stands after all that was said, and for which day:
         repeating tasks by day, one-off ones under None."""
@@ -325,10 +333,7 @@ class TodoList:
             raise TodoError("a study task cannot repeat: its questions are finished once")
         if task_id is not None and any(t.id == task_id for t in self.tasks):
             return self
-        over = {
-            task for (task, day), (s, _) in self._standing().items() if not day and s == APPROVED
-        }
-        if sum(1 for t in self.tasks if t.ended is None and t.id not in over) >= TASKS_MAX:
+        if len(self.unfinished()) >= TASKS_MAX:
             raise TodoError(f"the list is full: {TASKS_MAX} tasks at most")
         task = Task(
             task_id or secrets.token_hex(8),

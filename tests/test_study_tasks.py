@@ -83,8 +83,21 @@ def events(monkeypatch):
     return got
 
 
-def _add(app, **more):
-    return ops.todo_add_study(3, fetch=app, **more)
+def _add(app, week=3, **more):
+    """One task, with what the result says about all of them."""
+    got = ops.todo_add_study(week, fetch=app, **more)
+    (task,) = got.pop("tasks")
+    return {**got, **task}
+
+
+def _themes(app, *ids, **more):
+    return ops.todo_add_study(themes=ids, fetch=app, **more)["tasks"]
+
+
+def _run(*args, code=0):
+    r = CliRunner().invoke(main, ["todo", *args])
+    assert r.exit_code == code, r.output
+    return " ".join(r.output.split())
 
 
 def _look(app, tmp_path, now=None):
@@ -146,7 +159,7 @@ def test_what_cannot_be_added(app):
         _add(app)
     assert _add(app, subject="Biology", dry_run=True)["study"]["themes"] == ["cells"]
     with pytest.raises(ops.OpsError, match="no questions for week 9"):
-        ops.todo_add_study(9, fetch=app)
+        _add(app, 9)
     app.finish()
     with pytest.raises(ops.OpsError, match="finished already, 24 of 28 right"):
         _add(app)
@@ -228,17 +241,8 @@ def test_the_command(app, monkeypatch):
     assert "Algebra (maths): 4 of 14 questions left, 7 right so far" in out
     assert "approved by itself if 60% or more are right" in out
     assert not todo_path().exists()
-    out = run(
-        "add",
-        "--study-week",
-        "3",
-        "--study-subject",
-        "maths",
-        "--min-right",
-        "70",
-        "--ask-parent",
-        "Maths",
-    )
+    out = run("add", "--study-week", "3", "--study-subject", "maths", "--min-right", "70",
+              "--ask-parent", "Maths")  # fmt: skip
     assert "added" in out and "Maths, once" in out and "70% should be right" in out
     out = run("show")
     assert "10 of 28 questions, 7 right (5 at the first try), 70% needed, as of" in out
@@ -250,6 +254,181 @@ def test_the_command(app, monkeypatch):
         assert "need --study-week" in run("add", "Bins", *more, code=2)
     run("add", "--study-week", "3", "--min-right", "101", code=2)
     run("add", "--study-week", "3", "--opens", code=2)
+
+
+# ---- single themes ---------------------------------------------------------------
+
+
+def test_a_task_for_each_theme(app, events, monkeypatch, tmp_path):
+    changes, change = [], TodoStore.change
+    monkeypatch.setattr(TodoStore, "change", lambda *a, **k: changes.append(1) or change(*a, **k))
+    tasks = _themes(app, "ratio", "next", "ratio", min_right=70)
+    assert len(changes) == 1  # all in one go
+    assert [(t["title"], t["left"], t["total"]) for t in tasks] == [
+        ("Finish: Ratio", 14, 14),
+        ("Finish: Next", 4, 14),
+    ]
+    assert [t["study"] for t in tasks] == [
+        {"themes": [i], "min_right": 70, "opens": True} for i in ("ratio", "next")
+    ]
+    assert [data["title"] for kind, data in events if kind == "todo_add"] == [
+        "Finish: Ratio",
+        "Finish: Next",
+    ]
+    assert {t["holds_from"] for t in tasks} == {TODAY.isoformat()}
+    # Each is judged by its own theme.
+    app.themes = [theme("ratio", best=DONE), theme("next", week=4)]
+    (said,) = _look(app, tmp_path)
+    assert (said["title"], said["approved"]) == ("Finish: Ratio", True)
+    assert _states() == ["approved", "open"]
+
+
+def test_themes_on_a_day_that_has_opened(app, monkeypatch):
+    """None of them closes it again, also not the second one."""
+    shown = ops.routine_show
+    monkeypatch.setattr(ops, "routine_show", lambda now: {**shown(now), "school_block": False})
+    tomorrow = (TODAY + timedelta(days=1)).isoformat()
+    assert [t["holds_from"] for t in _themes(app, "algebra", "ratio")] == [tomorrow] * 2
+    assert not ops.todo_show()["unfinished"]
+
+
+def test_a_title_for_one_theme(app):
+    (t,) = _themes(app, "ratio", title="Ratio, please", dry_run=True)
+    assert (t["id"], t["title"]) == (None, "Ratio, please")
+    with pytest.raises(ops.OpsError, match="one theme only"):
+        _themes(app, "ratio", "algebra", title="Maths")
+    app.themes[1]["title"] = "x" * 120  # as long as the study app may send it
+    (t,) = _themes(app, "ratio", dry_run=True)
+    assert t["title"] == "Finish: " + "x" * 111 + "…"
+    assert not todo_path().exists()
+
+
+def test_all_themes_or_none(app, events, monkeypatch):
+    with pytest.raises(ops.OpsError) as e:
+        _themes(app, "algebra", "ratoi")
+    assert str(e.value).splitlines() == [
+        "the study app has no questions for 'ratoi'",
+        "  week 3, maths: algebra, ratio",
+        "  week 4, maths: next",
+    ]
+    app.themes.append(theme("odd", week=100))
+    with pytest.raises(ops.OpsError, match=r"'odd'(.|\n)*may be damaged"):
+        _themes(app, "odd")
+    app.themes[1:] = [theme("ratio", best=DONE), theme("empty", 0, 0, 0, total=0)]
+    with pytest.raises(ops.OpsError, match="ratio is finished already, 12 of 14 right"):
+        _themes(app, "algebra", "ratio")
+    with pytest.raises(ops.OpsError, match="no questions for 'empty'"):
+        _themes(app, "algebra", "empty")
+    app.themes = StudyApp().themes
+    ops.todo_add("Bins")
+    before = todo_path().read_bytes()
+    monkeypatch.setattr("familymon.policy.todo.TASKS_MAX", 2)  # room for one more
+    with pytest.raises(ops.OpsError, match="the list is full"):
+        _themes(app, "algebra", "ratio")
+    assert todo_path().read_bytes() == before
+    assert [data["title"] for _, data in events] == ["Bins"]
+    for nothing in ({}, {"week": 3, "themes": ["ratio"]}):
+        with pytest.raises(ops.OpsError, match="not both"):
+            ops.todo_add_study(fetch=app, **nothing)
+
+
+def test_what_is_on_the_list_is_not_added_again(app, tmp_path):
+    (ratio,) = _themes(app, "ratio")
+    before = todo_path().read_bytes()
+    for dry_run in (True, False):
+        with pytest.raises(ops.OpsError, match=f"theme ratio is on the .*{ratio['id']}"):
+            _themes(app, "algebra", "ratio", dry_run=dry_run)
+    assert todo_path().read_bytes() == before
+    # A week that it has only in part can be added, and says so.
+    week = _add(app)
+    assert [(t["id"], t["overlaps"]) for t in week["themes"]] == [
+        ("algebra", []),
+        ("ratio", [{"id": ratio["id"], "title": "Finish: Ratio"}]),
+    ]
+    with pytest.raises(ops.OpsError, match=r"theme algebra is .*: 'Finish Week 3'"):
+        _themes(app, "algebra")
+    with pytest.raises(ops.OpsError, match="week 3 is on the list already"):
+        _add(app)
+    # Off the list, or approved: no longer in the way.
+    ops.todo_remove(week["id"])
+    ops.todo_approve(ratio["id"])
+    week = _add(app, start=TODAY + timedelta(days=1))
+    assert [t["overlaps"] for t in week["themes"]] == [[], []]
+    # One that begins later is on the list as well, and so is one sent back.
+    with pytest.raises(ops.OpsError, match="theme algebra is on the list"):
+        _themes(app, "algebra")
+    ops.todo_remove(week["id"])
+    ops.todo_send_back(ratio["id"])
+    with pytest.raises(ops.OpsError, match="theme ratio is on the list"):
+        _themes(app, "ratio")
+
+
+def test_single_themes_can_cover_a_week(app):
+    _themes(app, "algebra", "ratio")
+    with pytest.raises(ops.OpsError, match=r"week 3 is .*'Finish: Algebra' .*'Finish: Ratio'"):
+        _add(app)
+    # One of the same name that a parent wrote has nothing to do with it.
+    ops.todo_add("Finish: Next")
+    assert _themes(app, "next")
+
+
+def test_what_can_be_chosen(app):
+    app.themes.append(theme("cells", best=DONE, subject="biology"))
+    app.themes.append(theme("empty", 0, 0, 0, total=0))
+    (ratio,) = _themes(app, "ratio")
+    got = ops.todo_study(fetch=app)
+    assert got["missing"] == 0
+    assert [(w["week"], w["subject"], len(w["themes"])) for w in got["weeks"]] == [
+        (3, "biology", 1),
+        (3, "maths", 2),
+        (4, "maths", 1),
+    ]
+    biology, maths, _ = got["weeks"]
+    assert (biology["finished"], biology["covered"], biology["tasks"]) == (True, False, [])
+    on_list = {"id": ratio["id"], "title": "Finish: Ratio"}
+    assert (maths["closed"], maths["total"], maths["right"]) == (10, 28, 7)
+    assert (maths["finished"], maths["covered"], maths["tasks"]) == (False, False, [on_list])
+    algebra = {"id": "algebra", "title": "Algebra", "total": 14, "closed": 10, "right": 7}
+    assert maths["themes"] == [
+        {**algebra, "finished": False, "covered": False, "tasks": []},
+        {"id": "ratio", "title": "Ratio", "total": 14, "closed": 0, "right": 0,
+         "finished": False, "covered": True, "tasks": [on_list]},
+    ]  # fmt: skip
+    app.fault = StudyError("unreachable", "the study app cannot be reached")
+    with pytest.raises(ops.OpsError, match="cannot be reached"):
+        ops.todo_study(fetch=app)
+    app.fault = None
+    todo_path().write_text("{")
+    with pytest.raises(ops.OpsError, match="to-do list"):
+        ops.todo_study(fetch=app)
+
+
+def test_the_commands_for_themes(app, monkeypatch):
+    app.patch(monkeypatch)
+    app.themes.append(theme("cells", best=DONE, week=5, subject="biology"))
+    out = _run("add", "--study-theme", "ratio", "--study-theme", "next")
+    assert "Finish: Ratio, once" in out and "Finish: Next, once" in out
+    assert out.count("approved by itself if 60% or more are right") == 2
+    out = _run("study")
+    assert "week 3, maths: 10 of 28 questions, 7 right; partly on the list: Finish: Ratio" in out
+    assert "algebra Algebra: 10 of 14 questions, 7 right ratio" in out
+    assert "ratio Ratio: 0 of 14 questions, 0 right; on the list: Finish: Ratio" in out
+    assert "cells Cells: 14 of 14 questions, 12 right, finished" in out
+    assert "warning" not in out
+    got = json.loads(CliRunner().invoke(main, ["todo", "study", "--json"]).output)
+    assert got == ops.todo_study()
+    out = _run("add", "--study-week", "3", "--dry-run")
+    assert "note: 'Finish: Ratio' on the list has Ratio too" in out
+    assert "week 4, maths: next" in _run("add", "--study-theme", "ratoi", code=1)
+    assert "one theme only" in _run(
+        "add", "Maths", "--study-theme", "algebra", "--study-theme", "cells", code=1
+    )
+    for more in (["--study-week", "3"], ["--every", "daily"], ["--study-subject", "maths"]):
+        _run("add", "--study-theme", "algebra", *more, code=2)
+    # A damaged theme elsewhere does not matter to one that was named.
+    app.themes.append(theme("odd", week=100))
+    assert "warning" not in _run("add", "--study-theme", "algebra", "--ask-parent")
+    assert "warning: 1 theme(s) in the study app cannot be used now" in _run("study")
 
 
 # ---- the look every two minutes --------------------------------------------------

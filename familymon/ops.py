@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import subprocess
+from collections.abc import Sequence
 from dataclasses import asdict, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -2487,47 +2488,113 @@ def todo_add(
     *,
     every: str | None = None,
     start: str | date | None = None,
-    study=None,
     dry_run: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Put a task on the list: one-off, or repeating with `every`. On a day that
-    has opened already it is shown at once and counts from the next day. `study`
-    is its goal in the study app (todo_add_study). A dry run saves nothing."""
+    has opened already it is shown at once and counts from the next day. A dry
+    run saves nothing."""
+    days = _every(every) if every is not None else ()
+    now = now or datetime.now()
+    (task,) = _put_on_list([(title, None)], days=days, start=start, dry_run=dry_run, now=now)
+    return task
+
+
+def _put_on_list(
+    new, *, days=(), start: str | date | None, dry_run: bool, now: datetime, check=None
+) -> list[dict[str, Any]]:
+    """Add a task for each title and study goal (or None) of `new`: all of them in
+    one change, or none. `check` sees the list just before, with nobody in between,
+    and may refuse with a TodoError."""
     from familymon.policy.todo import TodoError, TodoStore
 
-    now = now or datetime.now()
     today = now.date()
     first = today if start is None else _day(start)
     if first < today:
         raise OpsError(f"{first} is over; start today or later")
-    days = _every(every) if every is not None else ()
     school_time = first == today and routine_show(now)["school_block"]
 
     def how(todo):
+        if check is not None:
+            check(todo)
         opened = first == today and not school_time and not todo.holds(today)
-        return todo.add(
-            title,
-            first,
-            days,
-            holds_from=today + timedelta(days=1) if opened else None,
-            study=study,
-        )
+        holds_from = today + timedelta(days=1) if opened else None
+        for title, goal in new:
+            todo = todo.add(title, first, days, holds_from=holds_from, study=goal)
+        return todo
 
     if dry_run:
         try:
-            return {**_task_dict(how(TodoStore(todo_path()).load()).tasks[-1]), "id": None}
+            todo = how(TodoStore(todo_path()).load())
         except TodoError as e:
             raise OpsError(str(e)) from None
-    task = _task_dict(_todo_change(how, now).tasks[-1])
-    _audit("todo_add", task)
+        return [{**_task_dict(t), "id": None} for t in todo.tasks[-len(new) :]]
+    tasks = [_task_dict(t) for t in _todo_change(how, now).tasks[-len(new) :]]
+    for task in tasks:
+        _audit("todo_add", task)
     _kick_web_block()
-    return task
+    return tasks
+
+
+def _ask_study_app(fetch):
+    """The `study` section and what there is to choose from."""
+    from familymon.policy import study
+
+    try:
+        cfg = study.parse_study(load_policy(policy_path())) if policy_path().exists() else None
+    except (PolicyError, OSError, yaml.YAMLError) as e:
+        raise OpsError(f"cannot read the policy: {e}") from None
+    if cfg is None:
+        raise OpsError("the policy has no `study` section, which says where the study app is")
+    try:
+        return cfg, (fetch or study.fetch_for_new_task)(cfg)
+    except study.StudyError as e:
+        raise OpsError(str(e)) from None
+
+
+def todo_study(*, fetch=None) -> dict[str, Any]:
+    """What `todo_add_study` can put on the list, by fresh numbers: each week of a
+    subject with its themes. `tasks`: the unfinished tasks that have a theme
+    already; `covered`: they have all of it, so it cannot be added again. `missing`
+    as in `todo_add_study`. Changes nothing."""
+    from familymon.policy import study
+    from familymon.policy.todo import TodoError, TodoStore
+
+    _, got = _ask_study_app(fetch)
+    try:
+        taken = study.on_list(TodoStore(todo_path()).load())
+    except (TodoError, OSError) as e:
+        raise OpsError(f"cannot read the to-do list: {e}") from None
+
+    def state(themes) -> dict[str, Any]:
+        tasks = {t.id: t.title for theme in themes for t in taken.get(theme.id, ())}
+        return {
+            "total": sum(t.total for t in themes),
+            "closed": sum(t.best.closed for t in themes),
+            "right": sum(t.best.right for t in themes),
+            "finished": all(t.finished for t in themes),
+            "covered": all(t.id in taken for t in themes),
+            "tasks": [{"id": i, "title": title} for i, title in tasks.items()],
+        }
+
+    return {
+        "weeks": [
+            {
+                "week": week,
+                "subject": subject,
+                **state(themes),
+                "themes": [{"id": t.id, "title": t.title, **state([t])} for t in themes],
+            }
+            for (week, subject), themes in study.by_week(got.themes).items()
+        ],
+        "missing": got.missing,
+    }
 
 
 def todo_add_study(
-    week: int,
+    week: int | None = None,
     *,
+    themes: Sequence[str] = (),
     subject: str | None = None,
     title: str | None = None,
     min_right: int | None = None,
@@ -2537,58 +2604,88 @@ def todo_add_study(
     now: datetime | None = None,
     fetch=None,
 ) -> dict[str, Any]:
-    """Put "finish this week" on the list. The study app approves it when enough is
-    right, with `ask_parent` a parent does. Its themes are read from the study app
-    now and stay as they are. The result is the task and, in `themes` and `left`,
-    what there is to do; `missing`: how many themes, of whatever week, the study
-    app has but cannot use now (None: not known); `blocked` when the web block
+    """Put "finish this" on the list: one task for a whole week, or one for each of
+    `themes` (their ids), all of them or none. The study app approves such a task
+    when enough is right, with `ask_parent` a parent does.
+
+    The themes of a week are read from the study app now and stay as they are. What
+    unfinished tasks have completely is refused. Each of the `tasks` in the result
+    says in `themes` and `left` what there is to do, and in a theme's `overlaps`
+    which other tasks have it too. `missing`: how many themes, of whatever week, the
+    study app has but cannot use now (None: not known); `blocked` when the web block
     closes the study app."""
     from familymon.policy import study
     from familymon.policy.todo import MIN_RIGHT, Goal, TodoError
 
+    if (week is None) == (not themes):
+        raise OpsError("give a week of the study app or themes of it, not both")
     now = now or datetime.now()
+    cfg, got = _ask_study_app(fetch)
+    least = MIN_RIGHT if min_right is None else min_right
     try:
-        cfg = study.parse_study(load_policy(policy_path())) if policy_path().exists() else None
-    except (PolicyError, OSError, yaml.YAMLError) as e:
-        raise OpsError(f"cannot read the policy: {e}") from None
-    if cfg is None:
-        raise OpsError("the policy has no `study` section, which says where the study app is")
-    try:
-        got = (fetch or study.fetch_for_new_task)(cfg)
-        chosen = study.choose(got.themes, week, subject)
-        goal = Goal(
-            tuple(t.id for t in chosen),
-            MIN_RIGHT if min_right is None else min_right,
-            not ask_parent,
-        )
-    except (study.StudyError, TodoError, ValueError) as e:
+        if week is not None:
+            chosen = study.choose(got.themes, week, subject)
+            picks = [(f"week {week}", title or f"Finish Week {week}", chosen)]
+        else:
+            picks = [
+                (f"theme {t.id}", title or study.theme_title(t), (t,))
+                for t in study.pick(got, themes)
+            ]
+        if title and len(picks) > 1:
+            raise ValueError("a title of your own goes with one theme only")
+        goals = [Goal(tuple(t.id for t in part), least, not ask_parent) for _, _, part in picks]
+    except (TodoError, ValueError) as e:
         raise OpsError(str(e)) from None
-    p = study.progress(goal, {t.id: t for t in chosen})
-    assert p is not None
-    if p.finished and p.enough:
-        raise OpsError(f"week {week} is finished already, {p.best.right} of {p.total} right")
-    task = todo_add(
-        title or f"Finish Week {week}", start=start, study=goal, dry_run=dry_run, now=now
-    )
+    known = {t.id: t for t in got.themes}
+    far = [p for goal in goals if (p := study.progress(goal, known)) is not None]  # never None
+    if done := [
+        f"{name} is finished already, {p.best.right} of {p.total} right"
+        for (name, _, _), p in zip(picks, far, strict=True)
+        if p.finished and p.enough
+    ]:
+        raise OpsError("; ".join(done))
+    taken: dict[str, list] = {}
+
+    def check(todo) -> None:
+        taken.update(study.on_list(todo))
+        again = []
+        for name, _, part in picks:
+            if all(t.id in taken for t in part):
+                tasks = {task.id: task.title for t in part for task in taken[t.id]}
+                having = ", ".join(f"{text!r} ({i})" for i, text in tasks.items())
+                again.append(f"{name} is on the list already: {having}")
+        if again:
+            raise TodoError("; ".join(again) + ". To change a task, remove it first")
+
+    new = [(name, goal) for (_, name, _), goal in zip(picks, goals, strict=True)]
+    tasks = _put_on_list(new, start=start, dry_run=dry_run, now=now, check=check)
     if not dry_run:
         _keep_numbers(cfg, got.themes, now)
         publish_child_list(now)
     return {
-        **task,
-        "themes": [
+        "tasks": [
             {
-                "id": t.id,
-                "title": t.title,
-                "subject": t.subject,
-                "total": t.total,
-                "left": t.total - t.best.closed,
-                "right": t.best.right,
+                **task,
+                "themes": [
+                    {
+                        "id": t.id,
+                        "title": t.title,
+                        "subject": t.subject,
+                        "total": t.total,
+                        "left": t.total - t.best.closed,
+                        "right": t.best.right,
+                        "overlaps": [
+                            {"id": other.id, "title": other.title} for other in taken.get(t.id, ())
+                        ],
+                    }
+                    for t in part
+                ],
+                "total": p.total,
+                "left": p.left,
+                "right": p.best.right,
             }
-            for t in chosen
+            for task, (_, _, part), p in zip(tasks, picks, far, strict=True)
         ],
-        "total": p.total,
-        "left": p.left,
-        "right": p.best.right,
         "missing": got.missing,
         "blocked": _study_app_is_blocked(cfg.host),
         "host": cfg.host,
