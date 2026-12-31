@@ -50,6 +50,7 @@ def test_through_the_api(web):  # noqa: F811
     assert web.get("/api/state", auth=AUTH).json()["todo"] == {
         "holds": False,
         "error": None,
+        "study_tasks": False,
         "tasks": [],
     }
     a, b = _add("Dishwasher", "Bananas", claimed=["Bananas"])

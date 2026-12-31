@@ -64,6 +64,7 @@
   .routine ul.todo small { color: var(--muted); }
   .routine ul.todo .claimed small { color: #6e5300; font-weight: 600; }
   .routine ul.todo small.study { display: block; }
+  .routine form.study { margin: 0.3rem 0 0.9rem; }
   .routine ul.todo .approved .what { color: var(--muted); }
   .routine button.approve { background: #1b6e3a; border-color: #1b6e3a; color: #fff; }
   .routine .note { color: var(--muted); font-size: 0.85rem; margin-top: 0.5rem; }
@@ -184,8 +185,9 @@
   </div>
   {% if routine.todo.error %}
   <div class="error">{{ routine.todo.error }}</div>
-  {% elif routine.todo.tasks %}
+  {% elif routine.todo.tasks or (routine.todo.study_tasks and routine.enabled) %}
   <div><strong>To-do list</strong></div>
+  {% if routine.todo.tasks %}
   <ul class="todo">
     {% for t in routine.todo.tasks %}
     <li class="{{ t.state }}">
@@ -203,6 +205,12 @@
     </li>
     {% endfor %}
   </ul>
+  {% endif %}
+  {% if routine.todo.study_tasks and routine.enabled %}
+  <form method="post" action="/study" class="study">
+    <button name="study" value="look">Add study tasks</button>
+  </form>
+  {% endif %}
   {% endif %}
   {% if routine.enabled %}
   <form method="post" action="/routine">

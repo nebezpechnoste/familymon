@@ -3,6 +3,7 @@ root keeps for it, the four requests, and the page."""
 
 import json
 import time as clock
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -26,6 +27,7 @@ from familymon.policy.study import (
     NO_ANSWER,
     PICKS_MAX,
     StudyError,
+    change_list,
     load_list,
     load_numbers,
     picker,
@@ -33,6 +35,7 @@ from familymon.policy.study import (
 from familymon.policy.todo import Goal, TodoStore
 from tests.test_claims import claims  # noqa: F401
 from tests.test_dashboard import sessions  # noqa: F401
+from tests.test_dashboard_control import AUTH, ORIGIN, _client
 from tests.test_extra_time import JSON, kpr, web  # noqa: F401
 from tests.test_routines import EXAMPLE, state  # noqa: F401
 from tests.test_study import (
@@ -605,3 +608,263 @@ def test_removing_opens_the_day(app, tmp_path):  # noqa: F811
     _ask("study-remove", day=TODAY, task=_tasks()[0].id)
     assert not TodoStore(todo_path()).load().holds(date.today())
     assert _rows(_choice())["Ratio"] == "theme:ratio"
+
+
+# ---- the dashboard ---------------------------------------------------------------
+
+
+@pytest.fixture
+def ready(web, state, claims, monkeypatch, tmp_path):  # noqa: F811
+    """The page with a study app behind it, in school time. `ready.look()` is what
+    its unit does after a press."""
+    _policy()
+    real = ops.routine_show
+    monkeypatch.setattr(ops, "routine_show", lambda now: {**real(now), "school_block": True})
+    ops.keep_study_list()
+    web.study = StudyApp()
+    web.look = lambda now=None: _pick_list(web.study, tmp_path, now)
+    return web
+
+
+def _post(web, headers=JSON, auth=AUTH, **data):  # noqa: F811
+    return web.post("/study", data=data, auth=auth, headers=headers)
+
+
+def _get(web, path="/study"):  # noqa: F811
+    r = web.get(path, auth=AUTH)
+    assert r.status_code == 200
+    return r.text
+
+
+def test_the_api(ready):
+    state_ = ready.get("/api/state", auth=AUTH).json()
+    assert state_["todo"]["study_tasks"] is True and state_["api"] == 1
+    api = ready.get("/api/study", auth=AUTH).json()
+    assert api == {
+        "state": "never",
+        "at": None,
+        "fault": None,
+        "missing": 0,
+        "weeks": [],
+        "on_list": [],
+    }
+    assert _post(ready, study="look").json()["outcome"] == "ok"
+    assert ready.get("/api/study", auth=AUTH).json()["state"] == "asking"
+    name = ready.look()
+    api = ready.get("/api/study", auth=AUTH).json()
+    assert (api["state"], api["at"], api["weeks"][0]["pick"]) == ("ready", name, "week:algebra")
+    what = {"day": TODAY, "list": name, "opens": "1"}
+    r = _post(ready, study="try", picks="week:algebra,theme:next", **what).json()
+    assert set(r) == {"id", "outcome", "error", "preview"}
+    assert (r["outcome"], r["error"], len(r["preview"]["tasks"])) == ("ok", None, 2)
+    same = _post(ready, study="try", picks=["week:algebra", "theme:next"], **what).json()
+    assert same["preview"] == r["preview"]
+    counts = r["preview"]["counts_from"]
+    r = _post(ready, study="add", picks="week:algebra,theme:next", counts_from=counts, **what)
+    assert set(r.json()) == {"id", "outcome", "error"} and r.json()["outcome"] == "ok"
+    week, _ = ready.get("/api/study", auth=AUTH).json()["on_list"]
+    assert week == {
+        "id": week["id"],
+        "title": "Finish Week 3",
+        "closed": 10,
+        "total": 28,
+        "right": 7,
+    }
+    shown = ready.get("/api/state", auth=AUTH).json()
+    assert shown["todo"]["tasks"][0]["study"]["total"] == 28
+    assert shown["last_request"]["action"] == "study-add"
+    r = _post(ready, study="try", picks="week:algebra", **what).json()
+    assert (r["outcome"], r["preview"]) == ("refused", None)
+    assert "already on the list" in r["error"]
+    assert _post(ready, study="remove", day=TODAY, task=week["id"]).json()["outcome"] == "ok"
+    assert len(ready.get("/api/study", auth=AUTH).json()["on_list"]) == 1
+
+
+def test_forms_that_are_wrong(ready):
+    good = {"study": "try", "day": TODAY, "list": ready.look(), "picks": "week:algebra"}
+    good["opens"] = "1"
+    for bad in (
+        {"study": "approve"},
+        {"study": ""},
+        {"day": "today"},
+        {"list": ""},
+        {"picks": ""},
+        {"picks": "Week 3"},
+        {"picks": "week:<b>"},
+        {"picks": ",".join(f"theme:{i}" for i in range(11))},
+        {"opens": "yes"},
+        {"opens": ""},
+        {"study": "add"},
+        {"study": "add", "counts_from": "later"},
+        {"study": "remove"},
+        {"study": "remove", "task": "a", "day": ""},
+    ):
+        assert _post(ready, **{**good, **bad}).status_code == 400, bad
+    assert _post(ready, **{**good, "picks": "x" * 5000}).status_code == 413
+    assert RoutineStore(routines_path()).last_request() is None
+
+
+def test_who_may_ask(ready, sessions):  # noqa: F811
+    for path in ("/study", "/api/study"):
+        assert ready.get(path).status_code == 401
+    assert _post(ready, auth=None, study="look").status_code == 401
+    assert _post(ready, headers={}, study="look").status_code == 403
+    other = {"Origin": "https://elsewhere.example"}
+    assert _post(ready, headers=other, study="look").status_code == 403
+    # On the laptop itself the page can be read and nothing else.
+    ready.look()
+    own = _client(sessions, own=True)
+    assert _post(own, study="look").status_code == 403
+    page = _get(own)
+    assert "from the laptop itself" in page and "Week 3" in page
+    assert "<button" not in page
+    assert 'type="checkbox"' not in page
+
+
+def test_looking_at_the_page_writes_nothing(ready, state):  # noqa: F811
+    ready.look()
+    ops.todo_add_studies(
+        ["theme:ratio"],
+        listed_at=load_list(study_list_path()).name,
+        opens=True,
+        counts_from=date.today(),
+    )
+
+    def files():
+        return {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()}
+
+    before = files()
+    task = _tasks()[0].id
+    for path in ("/study", f"/study?remove={task}", "/study?remove=gone", "/api/study", "/"):
+        _get(ready, path)
+    assert files() == before and len(_tasks()) == 1
+
+
+def test_through_the_page(ready):
+    page = _get(ready, "/")
+    assert "Add study tasks" in page  # with an empty list too
+    r = _post(ready, headers=ORIGIN, study="look")
+    assert (r.status_code, r.headers["location"]) == (303, "/study")
+    page = _get(ready)
+    assert "Asking the study app" in page and 'http-equiv="refresh"' in page
+    name = ready.look()
+    page = _get(ready)
+    assert 'http-equiv="refresh"' not in page
+    assert 'value="week:algebra"' in page and 'value="theme:ratio"' in page
+    what = {"day": TODAY, "list": name, "opens": "0"}
+    r = _post(ready, headers=ORIGIN, study="try", picks=["week:algebra"], **what)
+    assert r.status_code == 200
+    assert "18 of 28 questions left in 2 themes, 7 right so far" in r.text
+    assert "Counts today: the laptop stays in school time until it is done." in r.text
+    assert "When all questions are answered, it waits for you." in r.text
+    assert f'name="list" value="{name}"' in r.text
+    assert 'name="counts_from"' in r.text and 'value="add"' in r.text
+    assert _tasks() == ()
+    # "Change" goes back to what was ticked.
+    page = _get(ready, "/study?opens=0&picks=week%3Aalgebra")
+    assert 'value="week:algebra" checked' in page and 'value="0" checked' in page
+    r = _post(ready, headers=ORIGIN, study="add", picks=["week:algebra"], counts_from=TODAY, **what)
+    assert r.headers["location"] == "/?notice=study-add"
+    assert "Added to the to-do list." in _get(ready, "/?notice=study-add")
+    page = _get(ready)
+    assert "already on the list" in page and "On the to-do list now" in page
+    task = _tasks()[0].id
+    assert f'href="/study?remove={task}"' in page
+    page = _get(ready, f"/study?remove={task}")
+    assert "If nothing else on the list is open, the day opens." in page
+    r = _post(ready, headers=ORIGIN, study="remove", day=TODAY, task=task)
+    assert r.headers["location"] == "/?notice=study-remove"
+    assert _tasks() == ()
+
+
+def test_the_page_says_why_not(ready):
+    name = ready.look()
+    what = {"day": TODAY, "list": name, "opens": "1"}
+    r = _post(ready, headers=ORIGIN, study="try", **what)
+    assert r.status_code == 400 and "Tick a week or a theme first." in r.text
+    r = _post(ready, headers=ORIGIN, study="try", picks=["week:algebra", "theme:ratio"], **what)
+    assert "in two of your choices" in r.text
+    assert 'value="theme:ratio" checked' in r.text  # nothing has to be ticked again
+    r = _post(
+        ready, headers=ORIGIN, study="add", picks="week:algebra", counts_from=TOMORROW, **what
+    )
+    assert r.headers["location"] == "/study"
+    assert "Not added: Something changed since you looked. Please look again." in _get(ready)
+    assert "Not added: Something changed" in _get(ready, "/")
+    _post(ready, headers=ORIGIN, study="remove", day=TODAY, task="gone")
+    assert "Not removed: only an unfinished study task" in _get(ready)
+
+
+def test_the_page_without_an_answer(ready):
+    now = datetime.now()
+    ready.look(now - timedelta(minutes=20))
+    page = _get(ready)
+    assert "Look again to add tasks." in page and 'type="checkbox"' not in page
+    ready.study.fault = StudyError("unreachable", "the study app cannot be reached (OSError)")
+    ready.look(now - timedelta(minutes=2))
+    page = _get(ready)
+    assert "The study app cannot be reached (OSError). Nothing was changed." in page
+    assert "Try again" in page and 'type="checkbox"' not in page
+
+
+def test_warnings_in_the_preview(ready, monkeypatch):
+    name = ready.look()
+    source = load_list(study_list_path()).source
+    change_list(study_list_path(), source, lambda old: replace(old, missing=2))
+    monkeypatch.setattr(ops, "_study_app_is_blocked", lambda host: True)
+    what = {"day": TODAY, "list": name, "opens": "1", "study": "try"}
+    page = _post(ready, headers=ORIGIN, picks="week:algebra", **what).text
+    assert "2 themes that cannot be used now" in page
+    assert "The lesson block closes the study app" in page
+    # A single theme is there or not.
+    page = _post(ready, headers=ORIGIN, picks="theme:algebra", **what).text
+    assert "cannot be used now" not in page
+
+
+def test_titles_are_escaped(ready):
+    ready.study.themes = [theme("x", title='<script>alert("1")</script>', subject="<i>maths")]
+    name = ready.look()
+    what = {"day": TODAY, "list": name, "opens": "1", "picks": "theme:x"}
+    pages = [_get(ready), _post(ready, headers=ORIGIN, study="try", **what).text]
+    _post(ready, study="add", counts_from=TODAY, **what)
+    pages += [_get(ready), _get(ready, f"/study?remove={_tasks()[0].id}"), _get(ready, "/")]
+    for page in pages:
+        assert "&lt;script&gt;" in page
+        assert "<script" not in page and "<i>" not in page
+    forged = "/study?picks=%22%3E%3Cscript%3E&notice=%3Cscript%3E&remove=%3Cscript%3E"
+    assert "<script" not in _get(ready, forged)
+    r = _post(ready, headers=ORIGIN, study="try", **{**what, "list": '"><script>'})
+    assert "<script" not in r.text
+
+
+def test_without_a_study_app(web):  # noqa: F811
+    assert web.get("/api/state", auth=AUTH).json()["todo"]["study_tasks"] is False
+    assert "study tasks" not in _get(web, "/")
+    got = web.get("/api/study", auth=AUTH).json()
+    assert got["state"] == "fault" and "knows no study app" in got["fault"]
+    page = _get(web)
+    assert "knows no study app" in page and "<button" not in page
+    r = _post(web, study="look").json()
+    assert r["outcome"] == "refused" and "study" in r["error"]
+
+
+def test_a_damaged_to_do_list(ready):
+    ready.look()
+    todo_path().write_text("{")
+    got = ready.get("/api/study", auth=AUTH).json()
+    assert got["state"] == "fault" and "to-do list cannot be read" in got["fault"]
+    assert "to-do list cannot be read" in _get(ready)
+    assert "Add study tasks" not in _get(ready, "/")
+
+
+def test_when_root_does_not_answer(state, sessions):  # noqa: F811
+    _policy()
+    ops.keep_study_list()
+    web = _client(sessions, wait=0.1)  # noqa: F811
+    r = _post(web, headers=ORIGIN, study="look")
+    assert r.headers["location"] == "/study?notice=timeout"
+    assert "did not pick the request up. Nothing was changed." in _get(web, "/study?notice=timeout")
+    what = {"day": TODAY, "list": "x", "opens": "1", "picks": "week:a"}
+    assert "did not pick the request up" in _post(web, headers=ORIGIN, study="try", **what).text
+    r = _post(web, study="try", **what).json()
+    assert (r["outcome"], r["preview"]) == ("timeout", None)

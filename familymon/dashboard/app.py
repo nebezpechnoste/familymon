@@ -23,6 +23,9 @@ Routes:
   POST /games          — no games today, or allow them again
   POST /youtube        — YouTube blocked, allowed or as usual, for today
   POST /todo           — approve a task of today's to-do list, or send it back
+  GET /study           — pick tasks for that list from the study app (HTML)
+  GET /api/study       — the same choice (JSON, for the app)
+  POST /study          — look what there is, try, add, or take a task off
 The routes the app uses are a contract: docs/reference/dashboard-api.md.
 """
 
@@ -49,6 +52,7 @@ from familymon.config import (
     limits_path,
     routine_requests_dir,
     routines_path,
+    study_list_path,
     study_path,
     todo_path,
 )
@@ -71,8 +75,18 @@ from familymon.policy.routines import (
     Period,
     RoutineStore,
 )
-from familymon.policy.study import describe, load_numbers, summary
-from familymon.policy.todo import TodoError, TodoStore
+from familymon.policy.study import (
+    PICK,
+    PICKS_MAX,
+    StudyList,
+    describe,
+    load_list,
+    load_numbers,
+    picker,
+    summary,
+    when_seen,
+)
+from familymon.policy.todo import TodoError, TodoList, TodoStore
 from familymon.policy.webblock import (
     CHROME_POLICY_DIR,
     POLICY_FILE_NAME,
@@ -218,9 +232,8 @@ def create_app(
             raise HTTPException(status_code=400, detail="invalid date") from e
         return _render_timeline(request, templates, session_factory, target)
 
-    def press(request: Request, action: str, **what: Any) -> Response:
-        """Check who asks, hand the request to root and answer with how it
-        went: a redirect for the page, JSON for the app."""
+    def ask_root(request: Request, action: str, **what: Any) -> tuple[str, str, dict[str, Any]]:
+        """Check who asks, hand the request to root and wait: see `submit`."""
         if not same_origin(
             request.headers.get("origin"), request.headers.get("host"), request.url.scheme
         ):
@@ -230,14 +243,17 @@ def create_app(
             raise HTTPException(status_code=403, detail=why_not)
         store = RoutineStore(routines_path())
         try:
-            rid, outcome, last = submit(
-                routine_requests_dir(), store, action, wait_seconds=wait_seconds, **what
-            )
+            return submit(routine_requests_dir(), store, action, wait_seconds=wait_seconds, **what)
         except OSError as e:
             raise HTTPException(
                 status_code=503, detail="this install takes no routine requests"
             ) from e
-        if "application/json" in request.headers.get("accept", ""):
+
+    def press(request: Request, action: str, **what: Any) -> Response:
+        """Ask root and answer with how it went: a redirect for the page, JSON
+        for the app."""
+        rid, outcome, last = ask_root(request, action, **what)
+        if _wants_json(request):
             return JSONResponse({"id": rid, "outcome": outcome, "error": last.get("error")})
         # 303: a reload of the page must not press the button again.
         if outcome == "ok":
@@ -315,6 +331,80 @@ def create_app(
             raise HTTPException(status_code=400, detail="day must be YYYY-MM-DD") from None
         return press(request, f"todo-{form['todo']}", task=form["task"], day=day)
 
+    def study_page(request: Request, status_code: int = 200, **more: Any) -> HTMLResponse:
+        now = datetime.now()
+        got = _study(now)
+        last = RoutineStore(routines_path()).last_request()
+        why_not = _controls(now, request.state.why_not)["control"]["why_not"]
+        context = {
+            "today": now.date().isoformat(),
+            "study": got,
+            "ready": got["state"] == "ready" and not why_not,
+            "can_look": got["fault"] not in (_NO_LIST, _NO_STUDY_APP) and not why_not,
+            "several": len({w["subject"] for w in got["weeks"]}) > 1,
+            "seen": when_seen(got["at"], now.date()) if got["at"] else None,
+            "why_not": why_not,
+            "error": _STUDY_TROUBLE.get(request.query_params.get("notice", ""))
+            or _refusal(last, now, "study-"),
+            "list": None,
+            "picks": (),
+            "opens": True,
+            "preview": None,
+            "remove": None,
+            **more,
+        }
+        return templates.TemplateResponse(request, "study.html", context, status_code)
+
+    @app.get("/study", response_class=HTMLResponse)
+    def study(
+        request: Request, remove: str | None = None, _authed: str = Depends(auth)
+    ) -> HTMLResponse:
+        if remove is None:
+            # From "Change" on the preview: what was ticked.
+            query = request.query_params
+            ticked, opens = query.getlist("picks"), query.get("opens") != "0"
+            return study_page(request, picks=ticked, opens=opens)
+        # Only the question: nothing is removed by opening a page.
+        task = next((t for t in _study(datetime.now())["on_list"] if t["id"] == remove), None)
+        return study_page(request, remove=task, **({} if task else {"error": _GONE}))
+
+    @app.get("/api/study")
+    def api_study(_authed: str = Depends(auth)) -> dict[str, Any]:
+        return _study(datetime.now())
+
+    @app.post("/study")
+    def change_study(
+        request: Request,
+        _authed: str = Depends(auth),
+        form: dict[str, list[str]] = Depends(_study_form),
+    ) -> Response:
+        do = form.get("study", [""])[0]
+        if do not in ("look", "try", "add", "remove"):
+            raise HTTPException(status_code=400, detail="study must be look, try, add or remove")
+        what = _study_fields(do, form)
+        picks = what.get("picks", ())
+        kept = {"picks": picks, "opens": what.get("opens", True), "list": what.get("list")}
+        if do in ("try", "add") and not 1 <= len(picks) <= PICKS_MAX:
+            text = f"Tick {PICKS_MAX} at most." if picks else "Tick a week or a theme first."
+            if _wants_json(request):
+                raise HTTPException(status_code=400, detail=text)
+            return study_page(request, 400, error=text, **kept)
+        rid, outcome, last = ask_root(request, f"study-{do}", **what)
+        if _wants_json(request):
+            body = {"id": rid, "outcome": outcome, "error": last.get("error")}
+            return JSONResponse({**body, "preview": last.get("preview")} if do == "try" else body)
+        if do == "try":
+            # Nothing has changed, so this may be reloaded.
+            if outcome == "ok":
+                return study_page(request, error=None, preview=last.get("preview"), **kept)
+            error = _STUDY_TROUBLE.get(outcome) or _refusal(last, datetime.now(), "study-")
+            return study_page(request, error=error, **kept)
+        if outcome == "ok" and do != "look":
+            target = f"/?notice=study-{do}"
+        else:
+            target = f"/study?notice={outcome}" if outcome in _STUDY_TROUBLE else "/study"
+        return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
+
     @app.get("/api/state")
     def api_state(request: Request, _authed: str = Depends(auth)) -> dict[str, Any]:
         now = datetime.now()
@@ -390,8 +480,22 @@ _NOTICES = {
     "youtube-usual": "The usual rules for YouTube apply again.",
     "todo-approve": "Approved.",
     "todo-send-back": "Sent back: not done yet.",
+    "study-add": "Added to the to-do list.",
+    "study-remove": "Removed from the to-do list.",
     "pending": "The laptop is still working on it.",
 }
+# The same for /study, where a press shows its result on the page itself.
+_STUDY_TROUBLE = {
+    "timeout": "The laptop did not pick the request up. Nothing was changed.",
+    "pending": "The laptop is still working on it. Look at the to-do list in a moment.",
+}
+_GONE = "This task is no longer on the list."
+_NO_STUDY_APP = "This laptop knows no study app. Ask your agent to set it up."
+_NO_LIST = "The to-do list cannot be read. Ask your agent to look at it."
+
+
+def _wants_json(request: Request) -> bool:
+    return "application/json" in request.headers.get("accept", "")
 
 
 async def _button_form(request: Request) -> dict[str, str]:
@@ -405,6 +509,89 @@ async def _button_form(request: Request) -> dict[str, str]:
     fields = parse_qs(body.decode("ascii", "replace"))
     known = ("routine", "until", "games", "youtube", "todo", "task", "day")
     return {k: fields[k][0][: 64 if k == "task" else 20] for k in known if k in fields}
+
+
+async def _study_form(request: Request) -> dict[str, list[str]]:
+    """The fields of the forms at /study, where one may come several times."""
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > 4096:
+            raise HTTPException(status_code=413, detail="form too large")
+    return parse_qs(body.decode("ascii", "replace"))
+
+
+def _study_fields(do: str, form: dict[str, list[str]]) -> dict[str, Any]:
+    """What root is asked with: exactly the fields of STUDY_ACTIONS. Root checks
+    them again; this only gives a clear answer to a client that has it wrong."""
+
+    def bad(detail: str) -> HTTPException:
+        return HTTPException(status_code=400, detail=detail)
+
+    def one(name: str) -> str:
+        if not (got := form.get(name, [""])[0]):
+            raise bad(f"{name} is missing")
+        return got
+
+    def day(name: str) -> str:
+        try:
+            return date.fromisoformat(one(name)).isoformat()
+        except ValueError:
+            raise bad(f"{name} must be YYYY-MM-DD") from None
+
+    if do == "look":
+        return {}
+    if do == "remove":
+        return {"day": day("day"), "task": one("task")[:64]}
+    picks = [p for text in form.get("picks", []) for p in text.split(",") if p]
+    if not all(PICK.fullmatch(p) for p in picks):
+        raise bad("picks must be week:ID or theme:ID")
+    if form.get("opens", [""])[0] not in ("1", "0"):
+        raise bad("opens must be 1 or 0")
+    what = {
+        "day": day("day"),
+        "list": one("list")[:40],
+        "picks": list(dict.fromkeys(picks)),
+        "opens": form["opens"][0] == "1",
+    }
+    return {**what, "counts_from": day("counts_from")} if do == "add" else what
+
+
+def _study(now: datetime) -> dict[str, Any]:
+    """What a parent can pick, as /api/study gives it. Reads files only: a look at
+    the study app is root's, after a press."""
+    try:
+        todo, trouble = TodoStore(todo_path()).load(), None
+    except (TodoError, OSError) as e:
+        log.warning("to-do list: %s", e)
+        todo, trouble = TodoList(), _NO_LIST
+    if not study_list_path().exists():
+        trouble = trouble or _NO_STUDY_APP
+    listed = StudyList() if trouble else load_list(study_list_path())
+    got = picker(listed, todo, load_numbers(study_path()), now.astimezone())
+    return {**got, "state": "fault", "fault": trouble} if trouble else got
+
+
+def _refusal(last: dict[str, Any] | None, now: datetime, about: str = "") -> str | None:
+    """Why root refused the last press, if that was a moment ago, and `about` such
+    an action."""
+    if last is None or last.get("ok") or not str(last.get("action")).startswith(about):
+        return None
+    try:
+        fresh = now - datetime.fromisoformat(str(last.get("at"))) < timedelta(minutes=2)
+    except ValueError:
+        return None
+    action = str(last.get("action"))
+    what = {
+        "extra": "Not given",
+        "todo-approve": "Not changed on the list",
+        "todo-send-back": "Not changed on the list",
+        "study-look": "Not asked",
+        "study-try": "Not added",
+        "study-add": "Not added",
+        "study-remove": "Not removed",
+    }.get(action, "Not switched")
+    return f"{what}: {last.get('error')}" if fresh else None
 
 
 def _period_text(p: Period) -> str:
@@ -488,11 +675,13 @@ def _todo(day: date, *, holds: bool) -> dict[str, Any]:
         due = TodoStore(todo_path()).load().due(day)
     except (TodoError, OSError) as e:
         log.warning("to-do list: %s", e)
-        error = "The to-do list cannot be read. Ask your agent to look at it."
+        error = _NO_LIST
     numbers = load_numbers(study_path())
     return {
         "holds": holds,
         "error": error,
+        # Tasks can be added at /study: the policy names a study app.
+        "study_tasks": study_list_path().exists(),
         "tasks": [
             {
                 "id": d.task.id,
@@ -552,16 +741,8 @@ def _routine_panel(now: datetime, *, notice: str | None, why_not: str | None) ->
     error = None
     if notice == "timeout":
         error = "The laptop did not pick the request up. Nothing was switched."
-    elif notice != "pending" and last is not None and not last.get("ok"):
-        try:
-            fresh = now - datetime.fromisoformat(str(last.get("at"))) < timedelta(minutes=2)
-        except ValueError:
-            fresh = False
-        action = str(last.get("action"))
-        what = "Not given" if action == "extra" else "Not switched"
-        if action.startswith("todo-"):
-            what = "Not changed on the list"
-        error = f"{what}: {last.get('error')}" if fresh else None
+    elif notice != "pending" and (last or {}).get("action") not in ("study-look", "study-try"):
+        error = _refusal(last, now)  # those two are told at /study
     return {
         "manual": _period_text(manual) if manual else None,
         "active": manual.routine if manual else "schedule",

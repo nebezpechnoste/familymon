@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if study.state == 'asking' and not preview and not remove %}<meta http-equiv="refresh" content="3;url=/study">{% endif %}
+<title>familymon — study tasks</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="{{ logo }}">
+<style>
+  :root { --fg: #222; --muted: #666; --bg: #fafafa; --line: #e6e6e6; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
+         color: var(--fg); background: var(--bg);
+         max-width: 640px; margin: 1.5rem auto; padding: 0 1rem; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
+           margin-bottom: 0.8rem; }
+  h1 { font-size: 1.3rem; margin: 0; font-weight: 600; }
+  h1 img { vertical-align: -0.4rem; margin-right: 0.55rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 0.4rem; font-weight: 600; overflow-wrap: anywhere; }
+  a { color: #1a3d7a; }
+  small { color: var(--muted); font-size: 0.85rem; }
+  .box { border: 1px solid var(--line); background: #fff; border-radius: 6px;
+         padding: 0.8rem 0.9rem; margin-bottom: 0.8rem; }
+  .box p { margin: 0.4rem 0; }
+  .note { color: var(--muted); }
+  .error { background: #ffe0e0; border-color: #e0a0a0; color: #7a1b1b; }
+  .warning { background: #fff8e0; border: 1px solid #e6d27a; border-radius: 4px; color: #6e5300;
+             padding: 0.4rem 0.7rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  li:first-child { border-top: 0; }
+  .row { display: flex; gap: 0.7rem; align-items: center; min-height: 3rem; padding: 0.3rem 0; }
+  .row > span { flex: 1; min-width: 0; }
+  .row small { display: block; }
+  label.row { cursor: pointer; }
+  input[type=checkbox], input[type=radio] { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
+  .row > .none { width: 1.25rem; flex: none; }
+  .theme { margin: 0 0 0.4rem 1.95rem; color: var(--muted); }
+  details { margin-left: 1.95rem; }
+  .finished { margin: 0; border-top: 1px solid var(--line); }
+  summary { cursor: pointer; color: var(--muted); padding: 0.4rem 0; }
+  .bar { position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--line);
+         margin: 0 -0.9rem -0.8rem; padding: 0.6rem 0.9rem; border-radius: 0 0 6px 6px;
+         display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+  .bar label { display: flex; gap: 0.4rem; align-items: center; min-height: 2rem; cursor: pointer; }
+  .bar button { margin-left: auto; }
+  button, .button { font: inherit; padding: 0.55rem 1.1rem; border-radius: 6px; cursor: pointer;
+                    border: 1px solid #ccc; background: #f4f4f4; color: var(--fg);
+                    text-decoration: none; display: inline-block; }
+  button.go { background: #1b6e3a; border-color: #1b6e3a; color: #fff; }
+  button.off { background: #a11; border-color: #a11; color: #fff; }
+  .answer { display: flex; gap: 0.7rem; align-items: center; margin-top: 0.8rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><img src="{{ logo }}" alt="" width="30" height="30">Study tasks</h1>
+  <a href="/">Back to today</a>
+</header>
+
+{% macro look(text) %}
+{% if can_look %}
+<form method="post" action="/study"><button name="study" value="look">{{ text }}</button></form>
+{% endif %}
+{% endmacro %}
+
+{% macro far(x) %}{{ x.closed }} of {{ x.total }} answered{% if x.closed %}, {{ x.right }} right{% endif %}{% endmacro %}
+
+{# A week or a theme. Only a list that is ready can be ticked. #}
+{% macro row(x, name) %}
+{% if x.pick and ready %}
+<label class="row"><input type="checkbox" name="picks" value="{{ x.pick }}"{% if x.pick in picks %} checked{% endif %}>
+  <span>{{ name }}<small>{{ far(x) }}</small></span></label>
+{% else %}
+<div class="row">{% if ready %}<span class="none"></span>{% endif %}
+  <span>{{ name }}<small>{{ x.why_not or far(x) }}</small></span></div>
+{% endif %}
+{% endmacro %}
+
+{% if why_not %}<div class="box note">{{ why_not }}</div>{% endif %}
+{% if error %}<div class="box error" role="alert">{{ error }}</div>{% endif %}
+
+{% if preview %}
+<div class="box">
+  <h2>Add this to the to-do list?</h2>
+  <ul>
+    {% for t in preview.tasks %}
+    <li><div class="row"><span>{{ t.title }}<small>{{ t.left }} of {{ t.total }} questions left{% if t.themes > 1 %} in {{ t.themes }} themes{% endif %}, {{ t.right }} right so far</small></span></div></li>
+    {% endfor %}
+  </ul>
+  {% set many = preview.tasks|length > 1 %}
+  {% if not preview.enforced %}
+  <p class="warning">The to-do list is switched off on this laptop, so {{ 'these tasks keep' if many else 'this task keeps' }} nothing closed. Ask your agent to switch it on.</p>
+  {% elif preview.counts_from == today %}
+  <p>Counts today: the laptop stays in school time until {{ 'they are' if many else 'it is' }} done.</p>
+  {% else %}
+  <p>Today is open already, so {{ 'they count' if many else 'it counts' }} from tomorrow.</p>
+  {% endif %}
+  {% if preview.opens %}
+  <p>Approved by itself when all questions are answered and at least {{ preview.min_right }}% are right. With fewer right it waits for you.</p>
+  {% else %}
+  <p>When all questions are answered, it waits for you.</p>
+  {% endif %}
+  {% if preview.blocked %}
+  <p class="warning">The lesson block closes the study app, so nobody can work on this in school time. Ask your agent to allow it.</p>
+  {% endif %}
+  {% if preview.missing != 0 and 'week:' in picks|join(' ') %}
+  <p class="warning">{% if preview.missing is none %}Perhaps a theme in the study app cannot be read now.{% else %}The study app has {{ preview.missing }} theme{{ 's' if preview.missing > 1 }} that cannot be used now.{% endif %} If one belongs to this week, the task stays without it. Ask your agent to look at it first.</p>
+  {% endif %}
+  <form method="post" action="/study" class="answer">
+    <input type="hidden" name="day" value="{{ today }}">
+    <input type="hidden" name="list" value="{{ list }}">
+    {% for p in picks %}<input type="hidden" name="picks" value="{{ p }}">{% endfor %}
+    <input type="hidden" name="opens" value="{{ 1 if opens else 0 }}">
+    <input type="hidden" name="counts_from" value="{{ preview.counts_from }}">
+    <button name="study" value="add" class="go">Add</button>
+    <a class="button" href="/study?opens={{ 1 if opens else 0 }}{% for p in picks %}&amp;picks={{ p|urlencode }}{% endfor %}">Change</a>
+  </form>
+</div>
+
+{% elif remove %}
+<div class="box">
+  <h2>Remove "{{ remove.title }}"?</h2>
+  <p>If nothing else on the list is open, the day opens.</p>
+  <form method="post" action="/study" class="answer">
+    <input type="hidden" name="day" value="{{ today }}">
+    <input type="hidden" name="task" value="{{ remove.id }}">
+    {% if not why_not %}<button name="study" value="remove" class="off">Remove</button>{% endif %}
+    <a class="button" href="/study">Keep it</a>
+  </form>
+</div>
+
+{% else %}
+{% if study.state == 'asking' %}
+<div class="box" role="status">Asking the study app…</div>
+{% elif study.state == 'never' %}
+<div class="box"><p>See what there is to pick from.</p>{{ look('Ask the study app') }}</div>
+{% elif study.state == 'fault' %}
+<div class="box error"><p>{{ study.fault }}</p>{% if study.weeks %}<p>The numbers below are from {{ seen }}.</p>{% endif %}{{ look('Try again') }}</div>
+{% elif study.state == 'old' %}
+<div class="box"><p>These numbers are from {{ seen }}. Look again to add tasks.</p>{{ look('Look again') }}</div>
+{% elif not study.weeks %}
+<div class="box"><p>The study app has no questions.</p>{{ look('Look again') }}</div>
+{% endif %}
+
+{% if study.weeks and study.state != 'asking' %}
+<form method="post" action="/study" class="box" autocomplete="off">
+  {% if ready %}
+  <h2>What should be done?</h2>
+  <p class="note">Tick a week, or single themes of it.</p>
+  <input type="hidden" name="day" value="{{ today }}">
+  <input type="hidden" name="list" value="{{ study.at }}">
+  {% endif %}
+  {% set done = [] %}
+  <ul>
+    {% for w in study.weeks %}
+    {% set name = w.title ~ (' · ' ~ w.subject if several else '') %}
+    {% if w.closed >= w.total and not w.pick %}{% set _ = done.append((w, name)) %}{% else %}
+    <li>
+      {{ row(w, name) }}
+      {% if w.themes|length == 1 %}
+      <div class="theme">{{ w.themes[0].title }}</div>
+      {% else %}
+      <details{% if w.themes|selectattr('pick', 'in', picks)|list or (not w.pick and w.themes|selectattr('pick')|list) %} open{% endif %}>
+        <summary>{{ w.themes|map(attribute='title')|join(', ') }}</summary>
+        {% for t in w.themes %}{{ row(t, t.title) }}{% endfor %}
+      </details>
+      {% endif %}
+    </li>
+    {% endif %}
+    {% endfor %}
+  </ul>
+  {% if done %}
+  <details class="finished">
+    <summary>Finished ({{ done|length }})</summary>
+    <ul>{% for w, name in done %}<li>{{ row(w, name) }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% if ready %}
+  <div class="bar">
+    <label><input type="radio" name="opens" value="1"{% if opens %} checked{% endif %}> Opens by itself</label>
+    <label><input type="radio" name="opens" value="0"{% if not opens %} checked{% endif %}> I look first</label>
+    <button name="study" value="try" class="go">Next</button>
+  </div>
+  {% endif %}
+</form>
+{% endif %}
+
+{% if study.on_list %}
+<div class="box">
+  <h2>On the to-do list now</h2>
+  <ul>
+    {% for t in study.on_list %}
+    <li><div class="row"><span>{{ t.title }}<small>{% if t.total is none %}no numbers yet{% else %}{{ far(t) }}{% endif %}</small></span>
+      {% if not why_not %}<a class="button" href="/study?remove={{ t.id|urlencode }}" aria-label="Remove: {{ t.title }}">Remove</a>{% endif %}</div></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endif %}
+
+</body>
+</html>
