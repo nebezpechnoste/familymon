@@ -1399,8 +1399,8 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
             send_as(
                 user,
                 "Your to-do list isn't approved yet",
-                f"{', '.join(n.capitalize() for n in names)} isn't available until a parent "
-                "has approved everything on it. You find it in the menu: My to-do list.",
+                f"{', '.join(n.capitalize() for n in names)} isn't available until "
+                "everything on it is approved. You find it in the menu: My to-do list.",
                 icon="dialog-warning",
             )
             click.echo(f"closed, to-do list: {', '.join(names)} ({len(closed)} process(es))")
@@ -1962,12 +1962,30 @@ def todo_add_cmd(
             f"questions left, {theme['right']} right so far"
         )
     goal = t["study"]
-    end = (
-        f"approved by itself if {goal['min_right']}% or more are right, else a parent looks"
-        if goal["opens"]
-        else f"a parent looks, {goal['min_right']}% should be right"
-    )
-    click.echo(f"  {t['left']} of {t['total']} questions left; when all are answered: {end}")
+    if not t["left"]:
+        click.echo(
+            f"warning: all {t['total']} questions are answered already, and only {t['right']} "
+            f"were right ({goal['min_right']}% needed). Answers in a repeated theme do not "
+            "count, so the task goes straight to a parent"
+            + (" and is not approved by itself" if goal["opens"] else "")
+        )
+    else:
+        end = (
+            f"approved by itself if {goal['min_right']}% or more are right, else a parent looks"
+            if goal["opens"]
+            else f"a parent looks, {goal['min_right']}% should be right"
+        )
+        click.echo(f"  {t['left']} of {t['total']} questions left; when all are answered: {end}")
+    if t["missing"] != 0:
+        what = (
+            "it is not known whether the study app leaves out a theme that it cannot read"
+            if t["missing"] is None
+            else f"{t['missing']} theme(s) in the study app cannot be used now"
+        )
+        click.echo(
+            f"warning: {what}. If one belongs to this week, the task goes without it, also "
+            "after the repair. The study app's /healthz names the files"
+        )
     if t["blocked"]:
         click.echo(
             f"warning: the lesson block closes {t['host']}, so the task cannot be done in school "

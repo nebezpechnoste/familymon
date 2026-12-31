@@ -2362,9 +2362,13 @@ def _child_study(due, numbers, cfg) -> dict[str, Any]:
     from familymon.policy.study import summary
 
     got = summary(due.task.study, numbers, sent_back=due.sent_back)
-    link = cfg.theme_url(got["next"]) if cfg is not None and got["next"] else None
+    link = None
+    if cfg is not None:
+        link = cfg.theme_url(got["next"]) if got["next"] else cfg.source
     shown = ("closed", "total", "finished", "at", "opens", "min_right")
-    return {**{k: got[k] for k in shown}, "link": link}
+    # Only where the page has named the share: why the day did not open by itself.
+    too_few = got["opens"] and got["finished"] and not got["enough"]
+    return {**{k: got[k] for k in shown}, "too_few": too_few, "link": link}
 
 
 def _study_config():
@@ -2535,7 +2539,9 @@ def todo_add_study(
 ) -> dict[str, Any]:
     """Put "finish this week" on the list. Its themes are read from the study app
     now and stay as they are. The result is the task and, in `themes` and `left`,
-    what there is to do; `blocked` when the web block closes the study app."""
+    what there is to do; `missing`: how many themes, of whatever week, the study
+    app has but cannot use now (None: not known); `blocked` when the web block
+    closes the study app."""
     from familymon.policy import study
     from familymon.policy.todo import MIN_RIGHT, Goal, TodoError
 
@@ -2547,8 +2553,8 @@ def todo_add_study(
     if cfg is None:
         raise OpsError("the policy has no `study` section, which says where the study app is")
     try:
-        themes = (fetch or study.fetch)(cfg)
-        chosen = study.choose(themes, week, subject)
+        got = (fetch or study.fetch_for_new_task)(cfg)
+        chosen = study.choose(got.themes, week, subject)
         goal = Goal(
             tuple(t.id for t in chosen), MIN_RIGHT if min_right is None else min_right, opens
         )
@@ -2562,7 +2568,7 @@ def todo_add_study(
         title or f"Finish Week {week}", start=start, study=goal, dry_run=dry_run, now=now
     )
     if not dry_run:
-        _keep_numbers(cfg, themes, now)
+        _keep_numbers(cfg, got.themes, now)
         publish_child_list(now)
     return {
         **task,
@@ -2579,6 +2585,8 @@ def todo_add_study(
         ],
         "total": p.total,
         "left": p.left,
+        "right": p.best.right,
+        "missing": got.missing,
         "blocked": _study_app_is_blocked(cfg.host),
         "host": cfg.host,
     }
@@ -2657,7 +2665,7 @@ def study_fetch(out: Path, *, now: datetime | None = None, fetch=None) -> bool:
         return False
     got: dict[str, Any] = {"source": cfg.source, "themes": None, "fault": None}
     try:
-        got["themes"] = [t.to_dict() for t in (fetch or study.fetch)(cfg)]
+        got["themes"] = [t.to_dict() for t in (fetch or study.fetch)(cfg).themes]
     except study.StudyError as e:
         got["fault"] = [e.kind, str(e)]
     _write_atomic(out, json.dumps(got), mode=0o600)
@@ -2683,7 +2691,8 @@ def study_apply(answer: Path, *, now: datetime | None = None, tell=None) -> list
         themes = {t.id: t for t in map(study.parse_theme, got["themes"])}
         gone = sorted({i for t in tasks for i in t.study.themes} - set(themes))
         if gone:
-            fault = ("theme", f"the study app has no theme {', '.join(gone)[:100]}")
+            names = ", ".join(gone)[:100]
+            fault = ("theme", f"the study app gives no usable numbers for {names}")
     if _keep_numbers(cfg, themes.values() if themes is not None else None, now, fault):
         assert fault is not None
         _audit("study_fault", {"fault": fault[0], "detail": fault[1]})

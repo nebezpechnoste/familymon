@@ -10,7 +10,9 @@ What comes back is data from another program: only the server with the pinned
 certificate is asked, and an answer that is not exactly as agreed is no answer.
 Without one nothing opens and nothing closes. The numbers prove little about who
 answered: the study app has no logins, and two wrong answers close a question too.
-That is why a goal has a least share of right answers.
+That is why a goal has a least share of right answers. The study app counts a
+question as right by its first two tries, whatever round they were in: after that it
+shows the solution, and a new round has the same questions.
 """
 
 import http.client
@@ -129,17 +131,24 @@ class Theme:
     week: int
     total: int
     now: Counts
-    best: Counts  # of the round with the most closed questions
+    best: Counts  # of all rounds together, each question by its first tries
 
     @property
     def finished(self) -> bool:
-        """By the best round: doing it again does not undo it."""
+        """By all rounds together: doing it again does not undo it."""
         return self.total > 0 and self.best.closed >= self.total
 
     def to_dict(self) -> dict[str, Any]:
         """As the study app sends it."""
         d = {"id": self.id, "title": self.title, "subject": self.subject, "week": self.week}
         return {**d, "total": self.total, **vars(self.now), "best": dict(vars(self.best))}
+
+
+@dataclass(frozen=True)
+class Answer:
+    themes: tuple[Theme, ...]
+    # How many more the study app has that cannot be used; None: not known.
+    missing: int | None = 0
 
 
 def _whole(value: object, most: int) -> int:
@@ -162,13 +171,18 @@ def _counts(d: dict[str, Any], total: int) -> Counts:
     return Counts(closed, right, _whole(d["first"], right))
 
 
-def parse_theme(d: object) -> Theme:
+def _as_agreed(d: Any) -> dict[str, Any]:
+    """A theme with the right fields, whatever is in them."""
     keys = {"id", "title", "subject", "week", "total", "closed", "right", "first", "best"}
     if not isinstance(d, dict) or set(d) != keys:
         raise ValueError("a theme has other fields than agreed")
-    best = d["best"]
-    if not isinstance(best, dict) or set(best) != {"closed", "right", "first"}:
-        raise ValueError("a best round has other fields than agreed")
+    if not isinstance(d["best"], dict) or set(d["best"]) != {"closed", "right", "first"}:
+        raise ValueError("a theme's best numbers have other fields than agreed")
+    return d
+
+
+def parse_theme(d: object) -> Theme:
+    d = _as_agreed(d)
     if not isinstance(d["id"], str) or not _NAME.fullmatch(d["id"]):
         raise ValueError("a theme has an unusable id")
     total = _whole(d["total"], MAX_QUESTIONS)
@@ -179,12 +193,15 @@ def parse_theme(d: object) -> Theme:
         _whole(d["week"], MAX_WEEK),
         total,
         _counts(d, total),
-        _counts(best, total),
+        _counts(d["best"], total),
     )
 
 
-def parse_progress(data: bytes | str) -> tuple[Theme, ...]:
-    """The whole answer, or StudyError: half of one could hide a theme."""
+def parse_progress(data: bytes | str) -> Answer:
+    """The answer, or StudyError when it is not as agreed. A single theme with a
+    value that cannot be used is only counted: it must not stop the tasks that do
+    not need it. A task that does is not judged without it."""
+    themes, missing = [], 0
     try:
         d = json.loads(data)
         if not isinstance(d, dict) or set(d) != {"version", "now", "themes"}:
@@ -195,14 +212,18 @@ def parse_progress(data: bytes | str) -> tuple[Theme, ...]:
             raise ValueError("its time is no number")
         if not isinstance(d["themes"], list) or len(d["themes"]) > MAX_THEMES:
             raise ValueError("its themes are no list, or too many")
-        themes = tuple(parse_theme(t) for t in d["themes"])
+        for t in map(_as_agreed, d["themes"]):
+            try:
+                themes.append(parse_theme(t))
+            except ValueError:
+                missing += 1
         if len({t.id for t in themes}) != len(themes):
             raise ValueError("a theme is there twice")
     except json.JSONDecodeError, UnicodeDecodeError, RecursionError:
         raise StudyError("answer", "the study app's answer is no JSON") from None
     except ValueError as e:
         raise StudyError("answer", f"the study app's answer cannot be used: {e}") from None
-    return themes
+    return Answer(tuple(themes), missing)
 
 
 # ---- asking ----------------------------------------------------------------------
@@ -233,8 +254,8 @@ def _context(pem: str) -> ssl.SSLContext:
     return context
 
 
-def fetch(cfg: StudyConfig, *, whole_seconds: float = WHOLE_SECONDS) -> tuple[Theme, ...]:
-    """Ask for the child's numbers. Follows no redirect and uses no proxy."""
+def _get(cfg: StudyConfig, path: str, whole_seconds: float) -> tuple[int, bytes]:
+    """Status and body. Follows no redirect and uses no proxy."""
     pem, der = _pinned(cfg.certificate)
     deadline = time.monotonic() + whole_seconds
     connection = None
@@ -246,14 +267,8 @@ def fetch(cfg: StudyConfig, *, whole_seconds: float = WHOLE_SECONDS) -> tuple[Th
         # A pinned certificate that may sign others would let those in as well.
         if connection.sock.getpeercert(binary_form=True) != der:
             raise StudyError("certificate", "the study app shows another certificate")
-        connection.request(
-            "GET", f"/api/{cfg.student}/progress", headers={"Accept": "application/json"}
-        )
+        connection.request("GET", path, headers={"Accept": "application/json"})
         response = connection.getresponse()
-        if response.status == 404:
-            raise StudyError("answer", f"the study app knows no student {cfg.student!r}")
-        if response.status != 200:
-            raise StudyError("answer", f"the study app answers with status {response.status}")
         data = b""
         while chunk := response.read1(64 * 1024):
             data += chunk
@@ -261,6 +276,7 @@ def fetch(cfg: StudyConfig, *, whole_seconds: float = WHOLE_SECONDS) -> tuple[Th
                 raise StudyError("answer", "the study app's answer is too large")
             if time.monotonic() > deadline:
                 raise StudyError("unreachable", "the study app answers too slowly")
+        return response.status, data
     except ssl.SSLCertVerificationError as e:
         why = e.verify_message or "it is another one"
         raise StudyError("certificate", f"the study app's certificate is refused: {why}") from None
@@ -274,7 +290,30 @@ def fetch(cfg: StudyConfig, *, whole_seconds: float = WHOLE_SECONDS) -> tuple[Th
     finally:
         if connection is not None:
             connection.close()
+
+
+def fetch(cfg: StudyConfig, *, whole_seconds: float = WHOLE_SECONDS) -> Answer:
+    """Ask for the child's numbers."""
+    status, data = _get(cfg, f"/api/{cfg.student}/progress", whole_seconds)
+    if status == 404:
+        raise StudyError("answer", f"the study app knows no student {cfg.student!r}")
+    if status != 200:
+        raise StudyError("answer", f"the study app answers with status {status}")
     return parse_progress(data)
+
+
+def fetch_for_new_task(cfg: StudyConfig) -> Answer:
+    """The same, and also how many themes the study app itself leaves out because
+    it cannot read them: the themes of a task stay as they are when it is added.
+    Its answer does not say that, its health page does."""
+    got = fetch(cfg)
+    try:
+        # 503 with the same content when something else is wrong there.
+        problems = json.loads(_get(cfg, "/healthz", WHOLE_SECONDS)[1])["problems"]
+        left_out = sum(p.startswith(f"{cfg.student}/themes/") for p in problems)
+    except StudyError, ValueError, KeyError, TypeError, AttributeError, RecursionError:
+        return replace(got, missing=None)
+    return replace(got, missing=(got.missing or 0) + left_out)
 
 
 # ---- the last good numbers -------------------------------------------------------

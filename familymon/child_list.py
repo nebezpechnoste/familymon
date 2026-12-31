@@ -103,27 +103,34 @@ def _study(study: dict[str, Any], day: str) -> str:
         notes.append(
             f"Approved by itself when all are answered, at least {study['min_right']}% right"
         )
+    if study["too_few"]:
+        notes.append(
+            f"Fewer than {study['min_right']}% were right the first time. "
+            "Ask a parent what to do next."
+        )
     return "".join(f'<span class="note">{escape(n)}</span>' for n in notes)
 
 
 def _task(t: dict[str, Any], day: str) -> str:
-    note = ""
+    note = link = ""
     study = t.get("study")
+    if study is not None and study["link"]:
+        name = escape(f"Open the questions: {t['title']}")
+        link = f'<a href="{escape(study["link"])}" aria-label="{name}">Open the questions</a>'
     if t["state"] == "approved":
         right = '<span class="approved">Approved</span>'
     elif t["state"] == "claimed":
         right = '<span class="muted">Waiting for a parent</span>'
+        if study is not None and study["too_few"]:
+            right = link + right
     else:
         if not t["counts"]:
             note = '<span class="note">Does not count today</span>'
-        right = ""
-        if study is not None and study["link"]:
-            name = escape(f"Open the questions: {t['title']}")
-            right = f'<a href="{escape(study["link"])}" aria-label="{name}">Open the questions</a>'
+        right = link
     if study is not None and t["state"] != "approved":
         note = _study(study, day) + note
     if _claimable(t):
-        right = (
+        right += (
             '<form method="post" action="/done">'
             f'<input type="hidden" name="task" value="{escape(t["id"])}">'
             f'<input type="hidden" name="day" value="{escape(day)}">'
@@ -141,7 +148,8 @@ def render(got: dict[str, Any] | None, say: str = "", kind: str = "sorry") -> st
     elif not got["tasks"]:
         parts.append("<p>Nothing on your list today.</p>")
     else:
-        alone = any((t.get("study") or {}).get("opens") for t in got["tasks"])
+        goals = [t["study"] for t in got["tasks"] if t.get("study")]
+        alone = any(s["opens"] and not s["too_few"] for s in goals)
         who = "a parent or the study app has" if alone else "a parent has"
         if got["holds"]:
             parts.append(f"<p>Free time starts when {who} approved everything.</p>")

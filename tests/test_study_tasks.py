@@ -57,6 +57,12 @@ class StudyApp:
             raise self.fault
         return parse_progress(json.dumps(answer(*self.themes)))
 
+    def patch(self, monkeypatch):
+        """For the command line, which asks by itself."""
+        from familymon.policy import study
+
+        monkeypatch.setattr(study, "fetch_for_new_task", self)
+
     def finish(self, best=DONE):
         self.themes = [theme("algebra", best=best), theme("ratio", best=best)]
 
@@ -152,15 +158,64 @@ def test_what_cannot_be_added(app):
     assert not todo_path().exists()
 
 
-def test_a_week_with_too_few_right_can_be_done_again(app):
+def test_a_week_that_is_answered_with_too_few_right(app, monkeypatch):
+    """It can be added, and the command says what will come of it."""
     app.finish(POOR)
-    assert _add(app, opens=True)["left"] == 0
+    app.patch(monkeypatch)
+
+    def add(*more):
+        r = CliRunner().invoke(main, ["todo", "add", "--study-week", "3", *more])
+        assert r.exit_code == 0, r.output
+        return r.output
+
+    out = add("--dry-run", "--opens")
+    assert "all 28 questions are answered already, and only 6 were right (60% needed)" in out
+    assert "goes straight to a parent and is not approved by itself" in out
+    assert "approved by itself if" not in out
+    out = add()
+    assert "goes straight to a parent\n" in out
+
+
+def test_a_theme_that_is_missing_while_adding(app, monkeypatch):
+    """The themes of a task are fixed then, so the parent must know."""
+    from familymon.policy import study
+
+    app.patch(monkeypatch)
+
+    def add():
+        r = CliRunner().invoke(main, ["todo", "add", "--study-week", "3", "--dry-run"])
+        assert r.exit_code == 0, r.output
+        return r.output
+
+    assert "warning" not in add()
+    app.themes.append(theme("odd", week=100))
+    assert "warning: 1 theme(s) in the study app cannot be used now" in add()
+    monkeypatch.setattr(
+        study, "fetch_for_new_task", lambda cfg: study.Answer(app(cfg).themes, None)
+    )
+    assert "warning: it is not known whether the study app leaves out a theme" in add()
+
+
+def test_an_unusable_theme_elsewhere_does_not_stop_a_task(app, events, tmp_path):
+    _add(app, opens=True)
+    app.finish()
+    app.themes.append(theme("odd", week=100))
+    assert _look(app, tmp_path)[0]["approved"]
+    assert "study_fault" not in [k for k, _ in events]
+
+
+def test_an_unusable_theme_of_the_task_decides_nothing(app, events, tmp_path):
+    _add(app, opens=True)
+    app.finish()
+    app.themes[1]["title"] = "x" * 121
+    assert _look(app, tmp_path) == []
+    assert _states() == ["open"]
+    assert _shown()["fault"] == "the study app gives no usable numbers for ratio"
+    assert [k for k, _ in events].count("study_fault") == 1
 
 
 def test_the_command(app, monkeypatch):
-    from familymon.policy import study
-
-    monkeypatch.setattr(study, "fetch", app)
+    app.patch(monkeypatch)
 
     def run(*args, code=0):
         r = CliRunner().invoke(main, ["todo", *args])
@@ -312,7 +367,7 @@ def test_a_theme_that_is_gone(app, events, tmp_path):
     _look(app, tmp_path)
     assert _states() == ["open"]
     got = _shown()
-    assert (got["closed"], got["fault"]) == (14, "the study app has no theme ratio")
+    assert (got["closed"], got["fault"]) == (14, "the study app gives no usable numbers for ratio")
     assert [k for k, _ in events].count("study_fault") == 1
 
 
@@ -344,7 +399,10 @@ def test_a_parent_approves_while_the_study_app_is_down(app, tmp_path):
 def test_from_the_server_to_the_list(app, monkeypatch, tmp_path, certificates, serve):  # noqa: F811
     """The two commands of the unit, with a real connection."""
     now = [theme("algebra"), theme("ratio")]
-    port, asked = serve(certificates["app"], lambda h: _send(answer(*now))(h))
+    healthy = {"ok": True, "problems": []}
+    port, asked = serve(
+        certificates["app"], lambda h: _send(healthy if h.path == "/healthz" else answer(*now))(h)
+    )
     _policy(url=f"https://localhost:{port}", certificate=str(certificates["app"][0]))
     out = str(tmp_path / "answer.json")
 
@@ -355,13 +413,14 @@ def test_from_the_server_to_the_list(app, monkeypatch, tmp_path, certificates, s
 
     assert "nothing to ask" in run("study-fetch", out)
     run("study-apply", out)
-    run("add", "--study-week", "3", "--opens")
+    assert "warning" not in run("add", "--study-week", "3", "--opens")
     now[:] = [theme("algebra", best=DONE), theme("ratio", best=DONE)]
     assert "asked" in run("study-fetch", out)
     assert _states() == ["open"]  # that half only asks
     assert "approved: Finish Week 3, 24 of 28 right" in run("study-apply", out)
     assert _states() == ["approved"]
-    assert set(asked) == {"/api/kid/progress"}
+    # The rest only while adding.
+    assert asked == ["/api/kid/progress", "/healthz", "/api/kid/progress"]
 
 
 # ---- what the child sees ---------------------------------------------------------
@@ -388,7 +447,9 @@ def test_the_child_has_no_button_until_it_is_finished(app, tmp_path):
     html = render(_today())
     assert "28 of 28" in html and "Waiting for a parent" in html and "href" not in html
     ops.todo_send_back(t["id"])
-    assert render(_today()).count("<button") == 1
+    html = render(_today())
+    assert html.count("<button") == 1
+    assert 'href="https://study.example/kid"' in html  # to have another look there
 
 
 def test_the_child_knows_what_opens_by_itself(app):
@@ -400,6 +461,23 @@ def test_the_child_knows_what_opens_by_itself(app):
     ops.todo_approve(t["id"])
     ops.todo_send_back(t["id"])
     assert "Approved by itself" not in render(_today())
+
+
+def test_the_child_knows_why_it_did_not_open_by_itself(app, tmp_path):
+    _add(app, opens=True)
+    app.finish(POOR)
+    _look(app, tmp_path)
+    html = render(_today())
+    assert "Waiting for a parent" in html
+    assert "Fewer than 60% were right the first time. Ask a parent what to do next." in html
+    assert 'href="https://study.example/kid"' in html
+    assert "Approved by itself" not in html
+    assert "Free time starts when a parent has approved everything." in html
+    # A share that the page never named is for the parent, as the numbers are.
+    ops.todo_remove(ops.todo_show()["tasks"][0]["id"])
+    _add(app)
+    _look(app, tmp_path)
+    assert "were right" not in render(_today())
 
 
 def test_the_page_without_numbers_and_with_old_ones(app):
@@ -423,6 +501,15 @@ def test_done_on_the_page_for_an_unfinished_week(app):
     t = _add(app)
     assert _done(_client(child_list_dir()), t["id"]).status_code == 303
     assert list((child_list_dir() / "claims").iterdir()) == []
+
+
+def test_other_texts_do_not_say_that_only_a_parent_can_open(app):
+    """The study app can too. The blocked page and the notice cannot tell which."""
+    package = Path(ops.__file__).parent
+    for name in ("chrome_extension/blocked.js", "cli.py"):
+        text = " ".join((package / name).read_text().replace('"', "").split())
+        assert "parent has approved everything" not in text, name
+        assert "everything on" in text and "is approved" in text
 
 
 # ---- what the parent sees --------------------------------------------------------
@@ -478,9 +565,7 @@ def test_the_study_app_stays_open_while_the_list_holds(app):
 
 
 def test_a_warning_when_the_block_closes_the_study_app(app, monkeypatch):
-    from familymon.policy import study
-
-    monkeypatch.setattr(study, "fetch", app)
+    app.patch(monkeypatch)
     _policy(url="https://study.discord.com")
     assert _add(app, dry_run=True)["blocked"]
     r = CliRunner().invoke(main, ["todo", "add", "--study-week", "3", "--dry-run"])

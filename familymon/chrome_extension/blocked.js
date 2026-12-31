@@ -13,7 +13,7 @@ let detail;
 if (off) {
   detail = `Your parent switched ${off} off for today`;
 } else if (todo) {
-  detail = "It opens when a parent has approved everything on your to-do list";
+  detail = "It opens when everything on your to-do list is approved";
 } else if (starts) {
   detail = subject ? `${subject} starts at ${starts}` : `A lesson starts at ${starts}`;
 } else {

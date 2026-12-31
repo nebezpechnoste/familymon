@@ -16,6 +16,7 @@ from familymon.dashboard.tls import _openssl
 from familymon.policy import study
 from familymon.policy.enforcement import PolicyError
 from familymon.policy.study import (
+    Answer,
     Counts,
     Numbers,
     StudyConfig,
@@ -23,6 +24,7 @@ from familymon.policy.study import (
     Theme,
     choose,
     fetch,
+    fetch_for_new_task,
     judge,
     load_numbers,
     parse_progress,
@@ -46,7 +48,7 @@ def answer(*themes, **more):
 
 
 def parsed(*themes):
-    return {t.id: t for t in parse_progress(json.dumps(answer(*themes)))}
+    return {t.id: t for t in parse_progress(json.dumps(answer(*themes))).themes}
 
 
 DONE = {"closed": 14, "right": 12, "first": 9}
@@ -97,11 +99,11 @@ def test_the_answer_as_agreed():
     text = """{"version": 1, "now": 1791800000000, "themes": [{"id": "ratio", "title": "Ratio",
       "subject": "maths", "week": 3, "total": 14, "closed": 10, "right": 8, "first": 6,
       "best": {"closed": 14, "right": 12, "first": 9} }]}"""
-    (t,) = parse_progress(text)
+    (t,) = parse_progress(text).themes
     assert t == Theme("ratio", "Ratio", "maths", 3, 14, Counts(10, 8, 6), Counts(14, 12, 9))
     assert t.finished
     assert t.to_dict() == json.loads(text)["themes"][0]
-    assert parse_progress(json.dumps(answer())) == ()
+    assert parse_progress(json.dumps(answer())) == Answer((), 0)
 
 
 def _without(d, key):
@@ -129,24 +131,35 @@ def _without(d, key):
         answer(theme(best={"closed": 1, "right": 1})),
         answer(theme(best={**DONE, "solution": 1})),
         answer(theme(best=[14, 12, 9])),
-        # Each part is contained in the one before.
-        answer(theme(closed=15)),
-        answer(theme(right=11)),
-        answer(theme(first=9)),
-        answer(theme(best={**DONE, "closed": 15})),
-        answer(theme(best={**DONE, "right": 15})),
-        *(answer(theme(total=n)) for n in (-1, "14", 14.0, None, True, 10**9)),
-        *(answer(theme(closed=n)) for n in (-1, "10", 10.0, None, True)),
-        *(answer(theme(week=n)) for n in (-1, "3", None, 100)),
-        *(answer(theme(id=i)) for i in ("", "../x", "a/b", "a?b", "a b", 5, None, "x" * 65)),
-        *(answer(theme(title=t)) for t in ("", " ", "\u200b", 5, None, "x" * 121)),
-        *(answer(theme(subject=t)) for t in ("", None, "x" * 121)),
     ],
 )
 def test_anything_else_is_no_answer(bad):
     with pytest.raises(StudyError) as e:
         parse_progress(json.dumps(bad))
     assert e.value.kind == "answer"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        # Each part is contained in the one before.
+        theme(closed=15),
+        theme(right=11),
+        theme(first=9),
+        theme(best={**DONE, "closed": 15}),
+        theme(best={**DONE, "right": 15}),
+        *(theme(total=n) for n in (-1, "14", 14.0, None, True, 10**9)),
+        *(theme(closed=n) for n in (-1, "10", 10.0, None, True)),
+        *(theme(week=n) for n in (-1, "3", None, 100, 1.5)),
+        *(theme(id=i) for i in ("", "../x", "a/b", "a?b", "a b", 5, None, "x" * 65)),
+        *(theme(title=t) for t in ("", " ", "\u200b", 5, None, "x" * 121)),
+        *(theme(subject=t) for t in ("", None, "x" * 121)),
+    ],
+)
+def test_one_unusable_theme_does_not_stop_the_others(bad):
+    got = parse_progress(json.dumps(answer(theme("algebra"), bad, theme("cells"))))
+    assert [t.id for t in got.themes] == ["algebra", "cells"]
+    assert got.missing == 1
 
 
 @pytest.mark.parametrize("raw", [b"", b"{", b"\xff\xfe", b"<html>", b"[" * 100_000, b"9" * 5000])
@@ -156,7 +169,7 @@ def test_what_is_no_json(raw):
 
 
 def test_a_title_is_one_line_of_visible_text():
-    (t,) = parse_progress(json.dumps(answer(theme(title=" Ratio\n and \u202e more\x00"))))
+    (t,) = parse_progress(json.dumps(answer(theme(title=" Ratio\n and \u202e more\x00")))).themes
     assert t.title == "Ratio and more"
 
 
@@ -247,7 +260,7 @@ def _config(port, certificate, host="localhost"):
 def test_the_pinned_server_is_asked(certificates, serve):
     port, asked = serve(certificates["app"], _send(answer(theme())))
     for host in ("localhost", "127.0.0.1"):
-        (t,) = fetch(_config(port, certificates["app"], host))
+        (t,) = fetch(_config(port, certificates["app"], host)).themes
         assert t.id == "ratio"
     assert asked == ["/api/kid/progress"] * 2
 
@@ -310,6 +323,36 @@ def test_what_goes_wrong(certificates, serve, respond, kind, says):
     with pytest.raises(StudyError, match=says) as e:
         fetch(_config(port, certificates["app"]))
     assert e.value.kind == kind
+
+
+def _health(progress, health, status=200):
+    def respond(handler):
+        body = (health, status) if handler.path == "/healthz" else (progress,)
+        _send(*body)(handler)
+
+    return respond
+
+
+@pytest.mark.parametrize(
+    ("health", "status", "missing"),
+    [
+        ({"ok": True, "problems": []}, 200, 1),
+        # Of this child only, and only themes. 503: something else is wrong as well.
+        ({"problems": ["kid/themes/a.json has a mistake", "kid2/themes/b.json has a mistake",
+                       "answers cannot be saved"]}, 503, 2),
+        ({}, 404, None),
+        ({"problems": [5]}, 200, None),
+        ({"problems": None}, 200, None),
+        ([], 200, None),
+        (b"<html>", 200, None),
+    ],
+)  # fmt: skip
+def test_what_the_study_app_leaves_out(certificates, serve, health, status, missing):
+    progress = answer(theme(), theme("odd", week=100))
+    port, asked = serve(certificates["app"], _health(progress, health, status))
+    got = fetch_for_new_task(_config(port, certificates["app"]))
+    assert ([t.id for t in got.themes], got.missing) == (["ratio"], missing)
+    assert asked == ["/api/kid/progress", "/healthz"]
 
 
 def test_nobody_there(certificates, serve):
