@@ -1,0 +1,23 @@
+#cloud-config
+# Unattended installation of the test laptop. vm.sh puts the values in for @…@.
+autoinstall:
+  version: 1
+  locale: en_GB.UTF-8
+  keyboard: {layout: us}
+  timezone: Europe/Berlin
+  identity:
+    hostname: kid-laptop
+    realname: Parent
+    username: parent
+    password: "@HASH@"
+  ssh:
+    install-server: true
+    allow-pw: false
+    authorized-keys: ["@KEY@"]
+  storage:
+    layout: {name: direct}
+  packages: [qemu-guest-agent]
+  late-commands:
+    - echo 'parent ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/90-test-vm
+    - chmod 440 /target/etc/sudoers.d/90-test-vm
+  shutdown: poweroff

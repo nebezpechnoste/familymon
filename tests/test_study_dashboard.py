@@ -5,6 +5,7 @@ import json
 import time as clock
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
 
 import pytest
@@ -577,7 +578,8 @@ def test_a_look_does_not_replace_the_answer_to_a_press(app):  # noqa: F811
     assert (store.last_request(), store.last_look()) == (press, look)
     assert (store.answer(press["id"]), store.answer(look["id"])) == (press, look)
     assert store.answer("other") is None
-    ops.routine_start("free", until=None)  # writes the file as well
+    noon = datetime.combine(date.today(), clock_time(12))  # after closing time it would ask timekpr
+    ops.routine_start("free", now=noon)  # writes the file as well
     assert (store.last_request(), store.last_look()) == (press, look)
 
 

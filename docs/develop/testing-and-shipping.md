@@ -16,6 +16,8 @@ The MCP server needs the optional `mcp` extra (`mcp>=2.3`, the official Python S
 
 The Android app is built and tested on its own: [android/README.md](../../android/README.md). The dashboard routes it uses are a contract ([Dashboard API](../reference/dashboard-api.md)), and `tests/test_extra_time.py` checks the example there against the real answer.
 
+The unit tests use mocks for the desktop. A change to capture, blocking, limits, units or packaging is also tried on the [test laptop](test-vm.md), a virtual machine with a real KDE session: `scripts/vm/vm.sh check dist/familymon_<version>_amd64.deb`.
+
 Test files live in `tests/` and mirror modules (for example `test_heuristics.py`, `test_webblock.py`, `test_recovery.py`).
 
 The docs are tested too. `tests/test_docs_links.py` checks every relative link and heading anchor in the Markdown files at the repository root and under `docs/`, that `docs/README.md` names every page under `docs/`, and that the `docs/` paths named in `familymon/`, `scripts/` and `deploy/` exist. It does not check external links. Run the tests after moving a page or renaming a heading.
@@ -79,7 +81,7 @@ Writes `dist/familymon_<VERSION>_amd64.deb`. Changes the local tree only (`dist/
 - prerm: on `remove` only, `systemctl disable --now` for the services, the two path units, the socket and the eight timers. No postrm or preinst exists.
 - Compression: `dpkg-deb --build --root-owner-group -Zzstd`.
 
-Parent decides: the package enables every unit itself. Units that need configuration skip themselves via `ConditionPathExists` until `policy.yaml` (or `dashboard.env`) exists, so a fresh install does nothing until the parent's policy is in place. Changes to the postinst touch a kid's laptop on every unattended upgrade: test them on a throwaway VM or container, never on a real family's machine.
+Parent decides: the package enables every unit itself. Units that need configuration skip themselves via `ConditionPathExists` until `policy.yaml` (or `dashboard.env`) exists, so a fresh install does nothing until the parent's policy is in place. Changes to the postinst touch a kid's laptop on every unattended upgrade: test them on the [test laptop](test-vm.md), never on a real family's machine.
 
 Verify: `dpkg-deb -I dist/familymon_*.deb` and `dpkg-deb -c dist/familymon_*.deb`. Undo: delete the file in `dist/`.
 

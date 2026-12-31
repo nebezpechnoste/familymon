@@ -109,6 +109,7 @@ Start with [AGENTS.md](../AGENTS.md): it has the rules that are never optional.
 - [Add a category](develop/architecture.md#add-a-category)
 - [Why the child can't switch it off](develop/tamper-resistance.md) - read it before you touch capture, units, state or permissions
 - [Run the tests](develop/testing-and-shipping.md#running-tests)
+- [Try a package on a test laptop](develop/test-vm.md): a virtual Kubuntu laptop with a real KDE session
 - [Build the package](develop/testing-and-shipping.md#building-the-deb) and [publish a release](develop/testing-and-shipping.md#publishing-to-an-apt-repo)
 - [Goals and principles](design/goals.md)
 - [Decision log](design/decisions.md) - what was decided, why, and what was rejected
