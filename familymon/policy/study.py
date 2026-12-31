@@ -162,6 +162,8 @@ def _whole(value: object, most: int) -> int:
 
 def _line(value: Any) -> str:
     try:
+        if not isinstance(value, str):  # a list of numbers would fail in its own way
+            raise TypeError
         return clean_title(value)
     except TypeError, TodoError:
         raise ValueError("a text is missing, empty or too long") from None

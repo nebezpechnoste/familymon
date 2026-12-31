@@ -152,8 +152,8 @@ def test_anything_else_is_no_answer(bad):
         *(theme(closed=n) for n in (-1, "10", 10.0, None, True)),
         *(theme(week=n) for n in (-1, "3", None, 100, 1.5)),
         *(theme(id=i) for i in ("", "../x", "a/b", "a?b", "a b", 5, None, "x" * 65)),
-        *(theme(title=t) for t in ("", " ", "\u200b", 5, None, "x" * 121)),
-        *(theme(subject=t) for t in ("", None, "x" * 121)),
+        *(theme(title=t) for t in ("", " ", "\u200b", 5, None, [1], ["a"], {"a": 1}, "x" * 121)),
+        *(theme(subject=t) for t in ("", None, [1], "x" * 121)),
     ],
 )
 def test_one_unusable_theme_does_not_stop_the_others(bad):

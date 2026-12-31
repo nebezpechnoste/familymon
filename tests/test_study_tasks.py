@@ -14,7 +14,7 @@ from familymon.cli import main
 from familymon.config import child_list_dir, study_path, todo_path
 from familymon.policy.claims import write_claim
 from familymon.policy.study import StudyError, parse_progress
-from familymon.policy.todo import TodoStore
+from familymon.policy.todo import TodoError, TodoStore
 from familymon.policy.webblock import parse_web_block, plan_web_block
 from tests.test_claims import _states, _today, claims  # noqa: F401
 from tests.test_dashboard import sessions  # noqa: F401
@@ -481,6 +481,43 @@ def test_the_day_opens_only_when_all_is_done(state, claims, tmp_path):  # noqa: 
     assert ops.routine_show(now)["todo_holds"]
     ops.todo_approve(ops.todo_show()["tasks"][1]["id"], now=now)
     assert not ops.routine_show(now)["todo_holds"]
+
+
+def test_sent_back_before_it_is_finished(app, tmp_path):
+    """A parent who wants to look first can say so at any time."""
+    t = _add(app)
+    ops.todo_send_back(t["id"])
+    ops.todo_send_back(t["id"])  # once is enough
+    assert len(TodoStore(todo_path()).load().log) == 1
+    assert not _shown()["opens"]
+    app.finish()
+    assert _look(app, tmp_path) == []
+    assert _states() == ["open"]
+
+
+@pytest.mark.parametrize("name", ["study-goal-x", "study-approve-x"])
+def test_a_request_cannot_take_an_id_of_the_study_app(app, name):
+    """The dashboard's account names the files. With the first one the list could
+    not be read again."""
+    ops.todo_add("Bins")
+    task = ops.todo_show()["tasks"][0]["id"]
+    with pytest.raises(ops.OpsError, match="kept for"):
+        ops._todo_say("approve", task, TODAY, "dashboard", None, entry_id=name)
+    todo = TodoStore(todo_path()).load()
+    assert todo.log == ()
+    if name.startswith("study-goal-"):
+        with pytest.raises(TodoError, match="kept for"):
+            now = datetime.now()
+            todo.say("approve", task, TODAY, now=now, by="dashboard", entry_id=name)
+
+
+def test_numbers_that_cannot_be_kept_stop_nothing(app, tmp_path):
+    study_path().mkdir(parents=True)  # nothing can be renamed over it
+    _add(app)
+    assert _states() == ["open"]
+    app.finish()
+    assert [s["approved"] for s in _look(app, tmp_path)] == [True]
+    assert _states() == ["approved"]
 
 
 def test_an_ordinary_task_always_needs_a_parent(app, tmp_path):

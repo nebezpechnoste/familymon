@@ -365,6 +365,8 @@ class TodoList:
         """Write down a claim, an approval ("done", whether or not it was
         claimed) or a "not done after all", which takes back either. Who may say
         what is for the caller to check: a child only claims."""
+        if entry_id is not None and entry_id.startswith(_GOAL):
+            raise TodoError("that id is kept for goals")  # the file could not be read again
         if entry_id is not None and any(e.id == entry_id for e in self.log):
             return self  # sent twice
         task = self.task(task_id)
@@ -373,6 +375,9 @@ class TodoList:
             raise TodoError("that day has not come yet")
         state, _ = self._standing().get((task_id, day if task.repeats else None), (OPEN, day))
         same = state == {CLAIM: CLAIMED, APPROVE: APPROVED, SEND_BACK: OPEN}[said]
+        if said == SEND_BACK and task.study is not None:
+            # Also before it is finished: from then on only a parent approves it.
+            same = any(e.task == task_id and e.said == SEND_BACK for e in self.log) and same
         if entry_id is None and (same or (said == CLAIM and state == APPROVED)):
             # It stands like that already. With an id it is written down all the
             # same: sent again after a "not done", it would count as new.

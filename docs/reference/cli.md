@@ -916,7 +916,7 @@ While such a task is on today's list and not approved, `familymon-study.timer` a
 
 - A question is answered when it was right, was wrong twice, or the child asked for the solution. The share of right ones counts over all questions of the task together.
 - All rounds of a theme count together, so doing it again cannot undo it. It cannot bring the share up either: as right counts only what was right in the first two tries, whatever round they were in, and nothing after the child asked for the solution. The study app shows the solutions, so later answers can be copied. A finished week with too few right therefore always waits for a parent.
-- After **Send back** only a parent approves the task. The study app does not claim or approve it again.
+- After **Send back**, also before the task is finished, only a parent approves it. The study app does not claim or approve it again.
 - When the study app cannot be reached, shows another certificate or sends something unexpected, nothing opens and nothing closes. The last numbers stay, with their time. There is one `study_fault` event until it works again.
 - Approve, Send back, `todo remove` and Free time work as for any task.
 

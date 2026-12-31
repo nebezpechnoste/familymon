@@ -2737,7 +2737,12 @@ def _keep_numbers(cfg, themes, now: datetime, fault: tuple[str, str] | None = No
         since = numbers.fault.since if same else now
         return changed(numbers, fault=Fault(kind, text, since))
 
-    before, after = change_numbers(study_path(), how)
+    try:
+        before, after = change_numbers(study_path(), how)
+    except OSError as e:
+        # Only the pages need them: neither an added task nor a finished one waits for it.
+        log.warning("the numbers of the study app were not kept: %s", e)
+        return False
     return after.fault is not None and (
         before.fault is None or before.fault.kind != after.fault.kind
     )
@@ -2853,6 +2858,9 @@ def _todo_say(
 ) -> dict[str, Any]:
     now = now or datetime.now()
     when = now.date() if day is None else _day(day)
+    if entry_id is not None and entry_id.startswith("study-"):
+        # The dashboard's account names the files that these come from.
+        raise OpsError("that id is kept for the study app")
 
     todo = _todo_change(
         lambda t: t.say(said, task_id, when, now=now, by=by, entry_id=entry_id), now
