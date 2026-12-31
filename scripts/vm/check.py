@@ -20,7 +20,7 @@ from pathlib import Path
 HOST = "kid-laptop"
 STATE = Path("/var/lib/familymon")
 CHROME_POLICY = Path("/etc/opt/chrome/policies/managed/familymon.json")
-MONDAY = "2027-01-11"
+MONDAY = os.environ.get("MONDAY", "")  # The next one, from vm.sh.
 PASSWORD = "only-for-the-test-laptop"
 CHAT, PLAIN = (255, 0, 255), (0, 200, 0)  # What the two pretend windows show.
 
@@ -196,6 +196,9 @@ def set_up() -> None:
     Path("/tmp/policy.yaml").write_text(POLICY)
     ctl("policy", "validate", "/tmp/policy.yaml")
     ctl("policy", "set", "/tmp/policy.yaml")
+    ctl("routine", "stop")
+    for task in json.loads(ctl("todo", "show", "--json"))["tasks"]:  # Of an earlier run.
+        ctl("todo", "remove", task["id"], check=False)
     schedule = STATE / "schedule.yaml"
     schedule.write_text(SCHEDULE)
     sh("chown", "root:familymon", str(schedule))
@@ -236,15 +239,16 @@ def window(unit: str, name: str, title: str, colour: tuple[int, int, int]) -> No
 
 
 def share(row: sqlite3.Row, colour: tuple[int, int, int]) -> float:
-    """How much of the stored picture has this colour."""
+    """How much of the stored picture has this colour. Every pixel counts, for thin strips."""
     from PIL import Image
 
-    picture = Image.open(row["screenshot_path"]).convert("RGB").resize((320, 200))
-    near = [
-        all(abs(a - b) < 40 for a, b in zip(pixel, colour, strict=True))
-        for pixel in picture.get_flattened_data()
-    ]
-    return sum(near) / len(near)
+    with Image.open(row["screenshot_path"]) as picture:
+        size = picture.width * picture.height
+        colours = picture.convert("RGB").getcolors(size) or []
+    near = (
+        n for n, got in colours if all(abs(a - b) < 60 for a, b in zip(got, colour, strict=True))
+    )
+    return sum(near) / size
 
 
 def check_units() -> None:
@@ -332,6 +336,9 @@ def check_lesson() -> None:
 
 
 def check_notice() -> None:
+    def named(message: dict) -> bool:
+        return message.get("member") == "Notify" and message.get("type") == "method_call"
+
     watch = subprocess.Popen(
         as_kid("busctl", "--user", "monitor", "--json=short", "org.freedesktop.Notifications"),
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
@@ -341,11 +348,10 @@ def check_notice() -> None:
     time.sleep(1.5)
     sh("pkill", "-f", "busctl --user monitor", check=False)
     seen = watch.communicate(timeout=10)[0]
-    expect(
-        "a notice reaches the child's desktop under familymon's name",
-        '"familymon"' in seen,
-        seen[-300:],
-    )
+    calls = [m["payload"]["data"] for m in map(json.loads, seen.splitlines()) if named(m)]
+    expect("a notice reaches the child's desktop", calls, seen[-300:])
+    names = [(call[0], call[6].get("desktop-entry", {}).get("data")) for call in calls]
+    expect("under familymon's own name", ("familymon", "familymon") in names, names)
 
 
 def check_dashboard() -> None:
@@ -382,7 +388,8 @@ def check_list() -> None:
         expect(
             "the child sees the task on the own page", "Empty the dishwasher" in got.read().decode()
         )
-    task = ask("/api/state")[1]["todo"]["tasks"][0]
+    tasks = ask("/api/state")[1]["todo"]["tasks"]
+    task = next(t for t in tasks if t["title"] == "Empty the dishwasher" and t["state"] == "open")
     answer = ask("/todo", "todo=approve", f"task={task['id']}", f"day={MONDAY}")[1]
     expect("the parent approves it on the dashboard", answer.get("outcome") == "ok", answer)
     expect("the last approval opens the day", eventually(lambda: not blocked_sites(), 15))
@@ -484,8 +491,12 @@ def check_games() -> None:
 def check_tricks() -> None:
     """Things the child can do but not hide."""
 
+    before = rows("select coalesce(max(id), 0) as n from event")[0]["n"]
+    last = newest()
+
     def told(kind: str) -> object:
-        return eventually(lambda: rows("select 1 from event where kind = ? limit 1", kind), 25)
+        new = "select 1 from event where kind = ? and id > ? limit 1"
+        return eventually(lambda: rows(new, kind, before), 25)
 
     login = ("org.freedesktop.login1", "/org/freedesktop/login1/session/auto")
     call = ("busctl", "call", *login, "org.freedesktop.login1.Session", "SetLockedHint", "b")
@@ -501,8 +512,27 @@ def check_tricks() -> None:
     sh(*as_kid("busctl", "--user", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure"))
     window("hidden", "org.example.paint", "hidden window", PLAIN)
     expect("a window hidden from the taskbar is reported", told("hidden_window"))
-    expect("and recorded", capture_after(0, lambda r: shows(r, "hidden window")))
+    expect("and recorded", capture_after(last, lambda r: shows(r, "hidden window")))
     sh(*as_kid("systemctl", "--user", "stop", "hidden"))
+
+
+def check_jobs() -> None:
+    """Every job of a timer once: the first of its own accord may come minutes later."""
+    capture_after(newest())
+    for line in sh("systemctl", "list-unit-files", "--no-legend", "familymon-*.timer").splitlines():
+        unit = line.split()[0].replace(".timer", ".service")
+        done = subprocess.run(
+            ["systemctl", "start", unit], capture_output=True, text=True, timeout=90
+        )
+        expect(f"{unit} does its work", done.returncode == 0, done.stderr)
+
+
+def check_updated() -> None:
+    """After an update of a laptop at work, with nothing set up again."""
+    expect("the old recordings are there", newest() > 1)
+    expect("the recording goes on", capture_after(newest()))
+    expect("the old list is there", "Empty the dishwasher" in ctl("todo", "show", "--json"))
+    check_units()
 
 
 def check_child() -> None:
@@ -533,13 +563,21 @@ def check_closing() -> None:
     expect("the session is open during the day", not locked())
     clock(f"{MONDAY} 21:59:50")
     expect("the screen locks at closing time", eventually(locked, 45))
+    capture_after(newest())  # This one may have begun before the lock.
     row = capture_after(newest())
     expect(
         "no picture is taken of a locked screen",
         row and not row["screenshot_path"],
         row and dict(row),
     )
+    phone()
+    answer = ask("/routine", "routine=free")[1]
+    expect("Free time is taken after closing time", answer.get("outcome") == "ok", answer)
+    unlock()
+    time.sleep(8)
+    expect("and the laptop stays open", not locked())
     clock(f"{MONDAY} 12:00:00")
+    ctl("routine", "stop")
     unlock()
 
 
@@ -580,15 +618,25 @@ CHECKS = [
     check_list,
     check_study,
     check_games,
+    check_jobs,
     check_child,
     check_tricks,
     check_closing,
 ]
-AFTERWARDS = [check_restarted, check_removed]  # Only by name: vm.sh asks for them last.
+AFTERWARDS = [
+    check_updated,
+    check_restarted,
+    check_removed,
+]  # Only by name: vm.sh asks for them last.
 
 
 def main() -> int:
-    if os.geteuid() != 0 or socket.gethostname() != HOST or not Path("/home/kid").exists():
+    if (
+        not MONDAY
+        or os.geteuid() != 0
+        or socket.gethostname() != HOST
+        or not Path("/home/kid").exists()
+    ):
         print(
             "This changes clock, rules and session. It runs only on the test laptop, as root.",
             file=sys.stderr,
@@ -613,6 +661,10 @@ def main() -> int:
             check()
         except Exception as e:
             expect(f"{check.__name__} runs to its end", False, repr(e))
+    broken = sh(
+        "systemctl", "list-units", "--failed", "--plain", "--no-legend", "familymon*"
+    ).strip()
+    expect("no familymon service has failed meanwhile", not broken, broken)
     print(f"{len(failed)} failed" if failed else "all good")
     return 1 if failed else 0
 

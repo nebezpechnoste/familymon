@@ -12,7 +12,8 @@ apt-get -y install kubuntu-desktop software-properties-common
 add-apt-repository -y ppa:mjasnik/ppa
 apt-get -y install timekpr-next python3-dbus xdotool
 curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-apt-get -y install /tmp/chrome.deb && rm /tmp/chrome.deb
+apt-get -y install /tmp/chrome.deb
+rm /tmp/chrome.deb
 sed -i -E 's/^(TIMEKPR_PLAYTIME_ENABLED|TIMEKPR_PLAYTIME_ENHANCED_ACTIVITY_MONITOR_ENABLED) *=.*/\1 = True/' /etc/timekpr/timekpr.conf
 # The child: an ordinary account, logged in by itself after a start.
 id kid 2>/dev/null || adduser --disabled-password --gecos Kid kid

@@ -33,7 +33,7 @@ scripts/vm/vm.sh check dist/familymon_<version>_amd64.deb
 
 It goes back to the clean state, installs the package and runs `scripts/vm/check.py`. The exit code is 0 when all is good. Without a package it checks what is installed now, and with names it runs only these parts, for example `vm.sh check lesson list`.
 
-Several packages are installed one after the other, which tries an update:
+Several packages are installed one after the other, which tries an update. The older one records and has a list before the next is installed:
 
 ```bash
 scripts/vm/vm.sh check old.deb new.deb
@@ -52,13 +52,15 @@ What it covers, in an order that shares one session and takes a few minutes:
 | `list` | An open task holds the day in school time, the child sees it, a parent's approval opens the day |
 | `study` | A task such as "Finish Week 3" holds the day until a pretended study app says that it is finished. The real service asks it, over HTTPS |
 | `games` | A game is found, may run, and is closed by "No games today" |
+| `jobs` | The job of every timer runs once without an error |
 | `child` | What a child tries first: read the recordings, change the rules, stop the service |
 | `tricks` | A pretended screen lock and a window hidden from the taskbar are reported and recorded |
-| `closing` | The screen locks at closing time, and no picture is taken of it |
+| `closing` | The screen locks at closing time, and no picture is taken of it. "Free time" opens the laptop again |
+| `updated` | After an update the recordings and the list are there, and the recording goes on. Only with several packages |
 | `restarted` | After a restart everything goes on by itself |
 | `removed` | The removal from the install guide leaves nothing running and Chrome free, and keeps the data |
 
-The pretended day is a Monday with one lesson. The checks set the clock, so nothing waits for an hour to pass.
+The pretended day is the next Monday, with one lesson. The checks set the clock, so nothing waits for an hour to pass.
 
 What it does **not** cover: suspend and the lid, a real graphics card and full-screen games, sound, Wi-Fi, a second screen, several days in a row.
 
@@ -71,11 +73,17 @@ scripts/vm/vm.sh shot screen.png                # a picture of its screen
 scripts/vm/vm.sh reset                          # back to the clean state, within seconds
 ```
 
+The Android app works with it too, from an emulator on the same computer: the debug build ([android/README.md](../../android/README.md)), the address from `vm.sh address`, user `parent` and the password at the head of `check.py`. Run `vm.sh check dashboard` first, which sets the dashboard up.
+
 `virt-manager` shows the screen as a window, under the name `familymon-test`. The passwords are `kid` and `parent`. Keep a state of your own with `vm.sh snapshot NAME` and go back with `vm.sh reset NAME`.
 
 Stop it when you do not need it, because it keeps its memory: `vm.sh stop`. `vm.sh reset` starts it again.
 
 **Never point any of this at a real laptop.** `check.py` changes the clock, the rules and the session. It refuses to run on a computer that is not called `kid-laptop`.
+
+## What it has shown so far
+
+- In the first half second after a login the session exists and KWin does not yet. A recording at that moment fails and leaves one `capture_failed` event. Rare with one recording a minute, and left as it is: if a missing KWin counted as normal, the child could stop the recording unnoticed.
 
 ## Keep it up to date
 

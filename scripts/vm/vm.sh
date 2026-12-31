@@ -17,7 +17,10 @@ export LIBVIRT_DEFAULT_URI=qemu:///system
 die() { echo "vm.sh: $*" >&2; exit 1; }
 exists() { virsh dominfo "$NAME" >/dev/null 2>&1; }
 state() { virsh domstate "$NAME" 2>/dev/null | head -1; }
-address() { virsh domifaddr "$NAME" 2>/dev/null | awk '/ipv4/ {sub("/.*", "", $4); print $4; exit}'; }
+address() { # From the machine itself: after a reset libvirt may have forgotten its lease.
+    { virsh domifaddr "$NAME" --source agent 2>/dev/null; virsh domifaddr "$NAME" 2>/dev/null; } |
+        awk '$1 ~ /^(en|vnet)/ && $3 == "ipv4" && !ip {sub("/.*", "", $4); ip = $4} END {if (ip) print ip}'
+}
 options() { printf '%s\n' -i "$STATE/key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 -o "UserKnownHostsFile=$STATE/known_hosts" -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR; }
 
 run() { # as the parent, who may use sudo
@@ -42,6 +45,10 @@ wait_off() {
     done
 }
 
+drop_volumes() { # The disk belongs to the machine, so only without one.
+    local v; for v in "$NAME.qcow2" "$NAME-vars.qcow2" "$NAME-install.iso"; do virsh vol-delete --pool "$POOL" "$v" >/dev/null 2>&1 || true; done
+}
+
 make_pool() {
     [ -n "$DIR" ] || return 0
     virsh pool-info "$POOL" >/dev/null 2>&1 || { virsh pool-define-as "$POOL" dir --target "$DIR"; virsh pool-build "$POOL"; virsh pool-autostart "$POOL"; } >/dev/null
@@ -63,7 +70,7 @@ create() { # the unattended installation, about 10 minutes
     printf 'set timeout=1\nmenuentry "Install" {\n  linux /casper/vmlinuz autoinstall "ds=nocloud;s=/cdrom/seed/" console=ttyS0 ---\n  initrd /casper/initrd\n}\n' > "$work/grub.cfg"
     xorriso -report_about WARNING -indev "$ISO" -outdev "$work/install.iso" -boot_image any replay \
         -map "$work/grub.cfg" /boot/grub/grub.cfg -map "$work/seed" /seed
-    virsh vol-delete --pool "$POOL" "$NAME-install.iso" >/dev/null 2>&1 || true
+    drop_volumes # What an attempt that failed has left.
     virsh vol-create-as "$POOL" "$NAME-install.iso" "$(stat -c %s "$work/install.iso")" --format raw >/dev/null
     virsh vol-upload --pool "$POOL" "$NAME-install.iso" "$work/install.iso"
     # Snapshots with the memory need the firmware's settings as qcow2.
@@ -106,36 +113,50 @@ reset() {
     run "sudo date -s @$(date +%s) >/dev/null" # Its clock stood still meanwhile.
 }
 
-inside() { run "sudo /opt/familymon/venv/bin/python -I /tmp/check.py $*"; }
+MONDAY=$(date -d 'next monday' +%F) # The pretended day, near today: websites' certificates must be valid.
+inside() {
+    copy "$HERE/check.py" # A restart empties /tmp.
+    run "sudo env MONDAY=$MONDAY /opt/familymon/venv/bin/python -I /tmp/check.py $*"
+}
+
+restart() {
+    local before; before=$(run cat /proc/sys/kernel/random/boot_id)
+    run "sudo systemctl reboot" || true
+    local until=$((SECONDS + 120)) now
+    until now=$(run cat /proc/sys/kernel/random/boot_id 2>/dev/null) && [ -n "$now" ] && [ "$now" != "$before" ]; do
+        [ $SECONDS -lt $until ] || die "it did not come back after the restart"
+        sleep 1
+    done
+}
 
 check() { # [DEB...] [PART...]
-    local deb fresh=
+    local deb fresh= bad=0
     while [[ ${1:-} == *.deb ]]; do
         deb=$1; shift
         [ -r "$deb" ] || die "no $deb"
-        [ -n "$fresh" ] || { reset ready; fresh=1; }
+        if [ -z "$fresh" ]; then reset ready; else inside recording list || bad=1; fi # An update finds a laptop at work.
         copy "$deb"
         run "sudo apt-get install -y -q --allow-downgrades '/tmp/$(basename "$deb")' >/tmp/install.log 2>&1 || { tail /tmp/install.log; exit 1; }"
         echo "installed $(run "dpkg-query -W -f '\${Version}' familymon")"
+        [ -z "$fresh" ] || inside updated || bad=1
+        fresh=1
     done
-    copy "$HERE/check.py"
-    [ $# = 0 ] || { inside "$@"; return; }
-    local bad=0
+    if [ $# != 0 ]; then inside "$@" || bad=1; return $bad; fi
     inside || bad=1
-    run "sudo systemctl reboot" || true
-    sleep 5; wait_ssh 90
-    copy "$HERE/check.py" # A restart empties /tmp.
+    restart
     inside restarted || bad=1
     [ -z "$fresh" ] || inside removed || bad=1
     return $bad
 }
 
 destroy() {
-    exists || die "there is no $NAME"
-    virsh destroy "$NAME" >/dev/null 2>&1 || true
-    local s; for s in $(virsh snapshot-list "$NAME" --name); do virsh snapshot-delete "$NAME" "$s" --metadata >/dev/null; done
-    virsh undefine "$NAME" --keep-nvram
-    local v; for v in "$NAME.qcow2" "$NAME-vars.qcow2" "$NAME-install.iso"; do virsh vol-delete --pool "$POOL" "$v" 2>/dev/null || true; done
+    if exists; then
+        virsh destroy "$NAME" >/dev/null 2>&1 || true
+        local s; for s in $(virsh snapshot-list "$NAME" --name); do virsh snapshot-delete "$NAME" "$s" --metadata >/dev/null; done
+        virsh undefine "$NAME" --keep-nvram
+    fi
+    drop_volumes
+    [ -z "$DIR" ] || { virsh pool-destroy "$POOL"; virsh pool-delete "$POOL"; virsh pool-undefine "$POOL"; } >/dev/null 2>&1 || true
 }
 
 usage() { sed -n '/^case/,/^esac/s/^    \([a-z-]*\)) .*# /  \1\t/p' "$0" | expand -t 14; exit 2; }
