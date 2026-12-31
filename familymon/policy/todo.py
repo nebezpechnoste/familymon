@@ -18,6 +18,9 @@ late cannot open another one.
 What was said is kept as a log and never changed: who, when and about which day.
 Each entry has an id made by the sender, so that a phone or a server may send it
 twice. Nothing here reads the clock or knows Chrome: the callers do.
+
+A one-off task can carry a study goal: questions to finish in the study app,
+which then says itself when they are (policy/study.py).
 """
 
 import contextlib
@@ -29,7 +32,7 @@ import tempfile
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -51,6 +54,9 @@ VERSION = 1
 KEEP_DAYS = 400
 TITLE_MAX = 120
 TASKS_MAX = 100
+MIN_RIGHT = 60
+THEMES_MAX = 50
+_GOAL = "study-goal-"  # begins the id of the entry that keeps a goal, see _goal_entry
 _ZWJ = "\u200d"  # joins emoji
 _BLANK = frozenset("\u115f\u1160\u3164\uffa0\u2800")  # letters and signs that show nothing
 
@@ -116,6 +122,38 @@ def _weekdays(days: Iterable[int]) -> tuple[int, ...]:
 
 
 @dataclass(frozen=True)
+class Goal:
+    """Themes of the study app, fixed when the task is added."""
+
+    themes: tuple[str, ...]
+    min_right: int = MIN_RIGHT  # percent of all their questions
+    # With enough right the study app's word opens the day, without a parent.
+    opens: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.themes or len(self.themes) > THEMES_MAX:
+            raise TodoError(f"a study task needs 1 to {THEMES_MAX} themes")
+        if not all(isinstance(t, str) and t for t in self.themes):
+            raise TodoError("themes are texts")
+        if len(set(self.themes)) != len(self.themes):
+            raise TodoError("a theme is there twice")
+        if type(self.min_right) is not int or not 0 <= self.min_right <= 100:
+            raise TodoError("the least share of right answers is a percentage from 0 to 100")
+        if type(self.opens) is not bool:
+            raise TodoError("opens is true or false")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"themes": list(self.themes), "min_right": self.min_right, "opens": self.opens}
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Goal:
+        _only(d, "themes min_right opens")
+        if not isinstance(d["themes"], list):
+            raise ValueError("themes must be a list")
+        return cls(tuple(d["themes"]), d["min_right"], d["opens"])
+
+
+@dataclass(frozen=True)
 class Task:
     id: str
     title: str
@@ -125,6 +163,7 @@ class Task:
     holds_from: date
     weekdays: tuple[int, ...] = ()  # 0 is Monday; empty: a one-off task
     ended: date | None = None  # taken off the list: the first day it no longer counts
+    study: Goal | None = None  # not in to_dict: see _goal_entry
 
     @property
     def repeats(self) -> bool:
@@ -192,6 +231,19 @@ class Entry:
         return cls(_text(d["id"]), said, _text(d["task"]), day, at, _text(d["by"]))
 
 
+def _goal_entry(task: Task, goal: Goal) -> Entry:
+    """How a goal is kept in the file: as the first entry about its task.
+
+    A field of its own in the task would make the whole list unreadable for an
+    older familymon, and a list that cannot be read holds every day. This it
+    reads as "sent back" on a task that nobody has approved, which changes
+    nothing: it shows an ordinary task, which a parent approves, and it writes
+    the entry back as it was."""
+    at = datetime.combine(task.start, datetime.min.time(), UTC)
+    text = json.dumps(goal.to_dict(), ensure_ascii=False)
+    return Entry(_GOAL + task.id, SEND_BACK, task.id, task.start, at, text)
+
+
 @dataclass(frozen=True)
 class Due:
     """A task as it stands on one day."""
@@ -199,6 +251,8 @@ class Due:
     task: Task
     state: State
     holds: bool
+    # A parent has sent it back before: from then on only a parent approves it.
+    sent_back: bool = False
 
 
 @dataclass(frozen=True)
@@ -234,6 +288,7 @@ class TodoList:
     def due(self, day: date) -> tuple[Due, ...]:
         """The list of `day`, in the parents' order."""
         standing = self._standing()
+        sent_back = {e.task for e in self.log if e.said == SEND_BACK}
         out = []
         for t in self.tasks:
             if not t.on_list(day):
@@ -243,7 +298,8 @@ class TodoList:
                 continue  # a one-off, over since an earlier day
             if since > day:
                 state = OPEN  # it was not yet, on that day
-            out.append(Due(t, state, state != APPROVED and t.holds_from <= day))
+            holds = state != APPROVED and t.holds_from <= day
+            out.append(Due(t, state, holds, t.id in sent_back))
         return tuple(out)
 
     def holds(self, day: date) -> bool:
@@ -260,8 +316,11 @@ class TodoList:
         *,
         holds_from: date | None = None,
         task_id: str | None = None,
+        study: Goal | None = None,
     ) -> TodoList:
         """`task_id` comes from a sender that may send the same task again."""
+        if study is not None and tuple(weekdays):
+            raise TodoError("a study task cannot repeat: its questions are finished once")
         if task_id is not None and any(t.id == task_id for t in self.tasks):
             return self
         over = {
@@ -275,6 +334,7 @@ class TodoList:
             start,
             max(start, holds_from or start),
             _weekdays(weekdays),
+            study=study,
         )
         return replace(self, tasks=(*self.tasks, task))
 
@@ -345,7 +405,10 @@ class TodoList:
         return {
             "version": VERSION,
             "tasks": [t.to_dict() for t in self.tasks],
-            "log": [e.to_dict() for e in self.log],
+            "log": [
+                *(_goal_entry(t, t.study).to_dict() for t in self.tasks if t.study is not None),
+                *(e.to_dict() for e in self.log),
+            ],
         }
 
     @classmethod
@@ -360,7 +423,39 @@ class TodoList:
         for what in (tasks, log):
             if len({x.id for x in what}) != len(what):
                 raise ValueError("an id is there twice")
-        return cls(tasks, log)
+        goals = {e.task: Goal.from_dict(json.loads(e.by)) for e in log if e.id.startswith(_GOAL)}
+        return cls(
+            tuple(replace(t, study=goals.get(t.id)) for t in tasks),
+            tuple(e for e in log if not e.id.startswith(_GOAL)),
+        )
+
+
+@contextlib.contextmanager
+def file_lock(path: Path) -> Iterator[None]:
+    """One change of `path` at a time. Root only: whoever can open a lock file can
+    also hold it."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(path.with_name(f".{path.name}.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def save_json(path: Path, data: dict[str, Any]) -> None:
+    """Temp file and rename: timers and the dashboard read without the lock."""
+    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=1, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        secure(tmp, shared=True)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 class TodoStore:
@@ -379,37 +474,13 @@ class TodoStore:
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as e:
             raise TodoError(f"{self.path} cannot be read: {e!r}") from None
 
-    @contextlib.contextmanager
-    def _locked(self) -> Iterator[None]:
-        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd = os.open(self.path.with_name(f".{self.path.name}.lock"), os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            yield
-        finally:
-            os.close(fd)
-
     def change(self, how: Callable[[TodoList], TodoList], today: date) -> TodoList:
         """The one way to write: load, change and save with nobody in between.
         A damaged file is left as it is."""
-        with self._locked():
+        with file_lock(self.path):
             before = self.load()
             after = how(before)
             if after is not before:
                 after = after.pruned(today)
-                self._save(after)
+                save_json(self.path, after.to_dict())
             return after
-
-    def _save(self, todo: TodoList) -> None:
-        # Temp file + rename: timers and the dashboard read this without the lock.
-        fd, name = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
-        tmp = Path(name)
-        try:
-            with os.fdopen(fd, "w") as f:
-                json.dump(todo.to_dict(), f, indent=1, ensure_ascii=False)
-                f.flush()
-                os.fsync(f.fileno())
-            secure(tmp, shared=True)
-            tmp.replace(self.path)
-        finally:
-            tmp.unlink(missing_ok=True)

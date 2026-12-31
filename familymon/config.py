@@ -48,6 +48,11 @@ def todo_path() -> Path:
     return state_dir() / "todo.json"
 
 
+def study_path() -> Path:
+    """The last numbers from the study app (policy/study.py)."""
+    return state_dir() / "study.json"
+
+
 # The page with the child's own list listens here, on the laptop only. The socket
 # unit, the menu entry and the extension's blocked page name it too.
 CHILD_LIST_PORT = 8770
