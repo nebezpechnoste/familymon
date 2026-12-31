@@ -159,11 +159,14 @@ private fun Head(at: Screen.Study, onLook: () -> Unit, modifier: Modifier) =
             at.refused != null -> Warning(at.refused.text(), spoken)
             at.trouble != null -> Warning(troubleText(at.trouble), spoken, nothing)
             // The laptop has had its time to ask by now.
-            list != null && list.state != READY && list.state != "old" -> Warning(
-                list.fault?.let(::childText) ?: stringResource(R.string.study_no_answer), spoken, nothing,
-            )
+            list != null && list.state != READY && list.state != "old" -> {
+                // The laptop's own text says already that nothing was changed.
+                val fault = list.fault?.let(::childText)
+                if (fault != null) Warning(fault, spoken)
+                else Warning(stringResource(R.string.study_no_answer), spoken, nothing)
+            }
         }
-        val time = clock(list?.at.orEmpty())
+        val time = seen(list?.at.orEmpty(), at.day)
         FlowRow(
             Modifier.fillMaxWidth(),
             Arrangement.SpaceBetween,

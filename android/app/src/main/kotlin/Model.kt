@@ -4,6 +4,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
@@ -436,6 +437,14 @@ fun LocalTime.hhmm(): String = format(HHMM)
 /** "2027-01-11T16:23:00" -> "16:23"; whatever is no time gives "". */
 fun clock(stamp: String): String =
     runCatching { LocalDateTime.parse(stamp.take(19)).toLocalTime().hhmm() }.getOrDefault("")
+
+/** The time of `stamp`, with its date in front when that is not `today`. */
+fun seen(stamp: String, today: String): String {
+    val day = parseDate(stamp.take(10)) ?: return ""
+    val time = clock(stamp)
+    return if (time.isEmpty() || stamp.startsWith(today)) time
+    else day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) + ", " + time
+}
 
 fun parseDate(day: String): LocalDate? = runCatching { LocalDate.parse(day) }.getOrNull()
 
