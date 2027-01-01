@@ -19,7 +19,7 @@ private const val IV_BYTES = 12
 private const val TAG_BITS = 128
 
 /** A key that never leaves the phone's key store, not even to this app. */
-fun phoneKey(): SecretKey {
+internal fun phoneKey(): SecretKey {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     (store.getKey(KEY_NAME, null) as? SecretKey)?.let { return it }
     val purposes = KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
@@ -35,7 +35,7 @@ fun phoneKey(): SecretKey {
 }
 
 /** The paired laptops with their passwords, in one encrypted file. */
-class Store(file: File, private val key: () -> SecretKey = ::phoneKey) {
+internal class Store(file: File, private val key: () -> SecretKey = ::phoneKey) {
     private val file = AtomicFile(file)
     private val type = ListSerializer(Laptop.serializer())
 

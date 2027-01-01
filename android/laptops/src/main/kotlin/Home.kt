@@ -79,7 +79,7 @@ private val GAMES_BLUE = Color(0xFF0073D1)
 private val YOUTUBE_RED = Color(0xFFCC0000)
 
 @Composable
-fun App(
+internal fun App(
     model: AppModel,
     cards: List<Card>?,
     network: Network,
@@ -153,7 +153,7 @@ fun App(
 /** `top` and `foot` stand above and below the cards, as wide as they are. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Home(
+internal fun Home(
     cards: List<Card>?,
     network: Network,
     lost: Boolean = false,
@@ -248,10 +248,10 @@ fun Home(
     }
 }
 
-fun Modifier.wide() = widthIn(max = 640.dp).fillMaxWidth()
+internal fun Modifier.wide() = widthIn(max = 640.dp).fillMaxWidth()
 
 @Composable
-fun NetworkRequest(network: Network, onAllow: () -> Unit, modifier: Modifier = Modifier) {
+internal fun NetworkRequest(network: Network, onAllow: () -> Unit, modifier: Modifier = Modifier) {
     val denied = network == Network.DENIED
     Surface(
         modifier,
@@ -275,7 +275,7 @@ fun NetworkRequest(network: Network, onAllow: () -> Unit, modifier: Modifier = M
 }
 
 @Composable
-fun Warning(
+internal fun Warning(
     text: String,
     modifier: Modifier = Modifier,
     title: String? = null,
@@ -355,7 +355,7 @@ private fun LaptopCard(
 }
 
 @Composable
-fun Quiet(text: String, modifier: Modifier = Modifier) = Text(
+internal fun Quiet(text: String, modifier: Modifier = Modifier) = Text(
     text,
     modifier,
     MaterialTheme.colorScheme.onSurfaceVariant,
@@ -394,7 +394,7 @@ private fun TroubleBox(card: Card, onChange: () -> Unit, onPairAgain: () -> Unit
 // --- what holds now ----------------------------------------------------------
 
 @Composable
-fun routineTitle(name: String, fallback: String = name): String = when (name) {
+internal fun routineTitle(name: String, fallback: String = name): String = when (name) {
     SCHOOL -> stringResource(R.string.school)
     FREE -> stringResource(R.string.free)
     BEDTIME -> stringResource(R.string.bedtime)
@@ -679,7 +679,7 @@ private const val MOST_PILLS = 5
 
 /** The day as one bar. Said in words by the pills under it, so silent to a screen reader. */
 @Composable
-fun Shares(all: List<Pair<String, Double>>) = Row(
+internal fun Shares(all: List<Pair<String, Double>>) = Row(
     Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)),
     Arrangement.spacedBy(2.dp),
 ) {
@@ -694,7 +694,7 @@ fun Shares(all: List<Pair<String, Double>>) = Row(
 }
 
 @Composable
-fun Pill(category: String, detail: String? = null) {
+internal fun Pill(category: String, detail: String? = null) {
     val c = Category.of(category) ?: Category.UNKNOWN
     Text(
         listOfNotNull(categoryTitle(category), detail).joinToString(" · "),
@@ -861,7 +861,7 @@ private fun YouTubeButton(now: YouTube, can: Boolean, onPress: (Press) -> Unit) 
 }
 
 @Composable
-fun Notice.Refused.text(): String =
+internal fun Notice.Refused.text(): String =
     reason?.let { stringResource(R.string.refused, it) } ?: stringResource(R.string.refused_no_reason)
 
 @Composable

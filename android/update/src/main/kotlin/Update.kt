@@ -1,4 +1,4 @@
-package io.github.nebezpechnoste.familymon
+package io.github.nebezpechnoste.familymon.update
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -24,12 +24,23 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNamingStrategy
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+
+@OptIn(ExperimentalSerializationApi::class)
+private val json = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+    explicitNulls = false
+    namingStrategy = JsonNamingStrategy.SnakeCase
+}
 
 /**
  * What scripts/release-app.sh publishes beside the APK. `sha256`: of the APK, in hex. Without one
@@ -51,14 +62,17 @@ data class Release(
  * before each request for the value of its "Authorization" header; null: none is sent. Only the
  * server of `url` gets it, over HTTPS, wherever the APK is.
  */
-class Updates(
+class Updates internal constructor(
     url: String,
-    private val login: () -> String? = { null },
-    private val http: OkHttpClient = OkHttpClient.Builder()
-        .followSslRedirects(false)
-        .callTimeout(Duration.ofMinutes(10))
-        .build(),
+    private val login: () -> String?,
+    private val http: OkHttpClient,
 ) {
+    constructor(url: String, login: () -> String? = { null }) : this(
+        url,
+        login,
+        OkHttpClient.Builder().followSslRedirects(false).callTimeout(Duration.ofMinutes(10)).build(),
+    )
+
     private val url: HttpUrl? = url.toHttpUrlOrNull()
     val enabled get() = url != null
 

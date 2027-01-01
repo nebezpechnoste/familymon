@@ -1,5 +1,6 @@
 package io.github.nebezpechnoste.familymon
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +47,7 @@ class ConfirmTest {
     private fun start() {
         screen.setContent {
             val cards by model.cards.collectAsState()
-            FamilymonTheme {
+            MaterialTheme {
                 if (shown) App(
                     model, cards, Network.ALLOWED, "", null, null,
                     confirm = { asked += it; answer() },

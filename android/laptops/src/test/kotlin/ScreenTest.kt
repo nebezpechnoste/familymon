@@ -1,5 +1,6 @@
 package io.github.nebezpechnoste.familymon
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,7 +52,7 @@ class ScreenTest {
     private val presses = mutableListOf<Pair<String, Press>>()
 
     private fun show(vararg cards: Card, network: Network = Network.ALLOWED) = screen.setContent {
-        FamilymonTheme { Home(cards.toList(), network, onPress = { id, p -> presses += id to p }) }
+        MaterialTheme { Home(cards.toList(), network, onPress = { id, p -> presses += id to p }) }
     }
 
     private fun card(laptop: Laptop = KID, state: State? = STATE) = Card(laptop, state, at)
@@ -79,7 +80,7 @@ class ScreenTest {
     fun `school time and free time open a closed laptop, at night until a time`() {
         var state by mutableStateOf(STATE.copy(limits = Limits(openNow = false, staysClosed = CLOSED_TODAY)))
         screen.setContent {
-            FamilymonTheme {
+            MaterialTheme {
                 Home(listOf(card(state = state)), Network.ALLOWED, onPress = { id, p -> presses += id to p })
             }
         }
@@ -205,7 +206,7 @@ class ScreenTest {
     @Test
     fun `game time stops at the daily limit and is absent without a budget`() {
         var state by mutableStateOf(STATE.copy(extra = Extra(gamesMinutesGiven = 90)))
-        screen.setContent { FamilymonTheme { Home(listOf(card(state = state)), Network.ALLOWED) } }
+        screen.setContent { MaterialTheme { Home(listOf(card(state = state)), Network.ALLOWED) } }
         screen.onNodeWithContentDescription("30 more minutes of games").assertIsEnabled()
         screen.onNodeWithContentDescription("60 more minutes of games").assertIsNotEnabled()
         screen.onNodeWithText("25 min of 1 h 30 min").assertIsDisplayed()
@@ -223,7 +224,7 @@ class ScreenTest {
         var state by mutableStateOf(STATE)
         val presses = mutableListOf<Press>()
         screen.setContent {
-            FamilymonTheme { Home(listOf(card(state = state)), Network.ALLOWED, onPress = { _, p -> presses += p }) }
+            MaterialTheme { Home(listOf(card(state = state)), Network.ALLOWED, onPress = { _, p -> presses += p }) }
         }
         screen.onNodeWithText("No games today").assertDoesNotExist() // an older laptop
         state = STATE.copy(games = Games())
@@ -259,7 +260,7 @@ class ScreenTest {
         val presses = mutableListOf<Press>()
         val labels = listOf("Block YouTube", "Allow YouTube", "YouTube as usual")
         screen.setContent {
-            FamilymonTheme { Home(listOf(card(state = state)), Network.ALLOWED, onPress = { _, p -> presses += p }) }
+            MaterialTheme { Home(listOf(card(state = state)), Network.ALLOWED, onPress = { _, p -> presses += p }) }
         }
         labels.forEach { screen.onNodeWithText(it).assertDoesNotExist() } // an older laptop
         fun press(now: YouTube, label: String, said: String?) {
@@ -317,7 +318,7 @@ class ScreenTest {
     @Test
     fun `the to-do list without buttons, broken or empty`() {
         var card by mutableStateOf(card(state = held.copy(control = Control(false, "Use another device."))))
-        screen.setContent { FamilymonTheme { Home(listOf(card), Network.ALLOWED) } }
+        screen.setContent { MaterialTheme { Home(listOf(card), Network.ALLOWED) } }
         fun assertNoButtons() {
             screen.onNodeWithText("Approve").assertDoesNotExist()
             screen.onNodeWithText("Send back").assertDoesNotExist()
@@ -352,7 +353,7 @@ class ScreenTest {
         val add = "Add study tasks"
         var card by mutableStateOf(card(state = held))
         val asked = mutableListOf<String>()
-        screen.setContent { FamilymonTheme { Home(listOf(card), Network.ALLOWED, onStudy = { asked += it }) } }
+        screen.setContent { MaterialTheme { Home(listOf(card), Network.ALLOWED, onStudy = { asked += it }) } }
         screen.onNodeWithText(add).assertDoesNotExist()
         card = card(state = STATE.copy(todo = Todo(studyTasks = true)))
         screen.waitForIdle()
@@ -392,7 +393,7 @@ class ScreenTest {
         var at by mutableStateOf(picking)
         val done = mutableListOf<String>()
         screen.setContent {
-            FamilymonTheme {
+            MaterialTheme {
                 Study(
                     at, card(),
                     onTick = { at = at.copy(ticked = at.list!!.tick(at.ticked, it)) },
@@ -440,7 +441,7 @@ class ScreenTest {
     fun `only a list that is ready can be added from`() {
         var at by mutableStateOf(picking.copy(list = STUDY.copy(state = "asking"), looking = true))
         var looks = 0
-        screen.setContent { FamilymonTheme { Study(at, card(), onLook = { looks++ }) } }
+        screen.setContent { MaterialTheme { Study(at, card(), onLook = { looks++ }) } }
         fun assertOnlyToRead(weeks: Boolean = true) {
             screen.waitForIdle()
             screen.onAllNodes(isToggleable()).assertCountEquals(0)
@@ -487,7 +488,7 @@ class ScreenTest {
         screen.onNode(hasText("Week 10") and isToggleable()).assertIsNotEnabled()
     }
 
-    private fun show(at: Screen.Study) = screen.setContent { FamilymonTheme { Study(at, card()) } }
+    private fun show(at: Screen.Study) = screen.setContent { MaterialTheme { Study(at, card()) } }
 
     @Test
     fun `the preview says what adding does, with every warning`() {
@@ -496,7 +497,7 @@ class ScreenTest {
         var card by mutableStateOf(card())
         var added = 0
         screen.setContent {
-            FamilymonTheme {
+            MaterialTheme {
                 Study(picking.copy(offer = Press.StudyAdd(tried, preview)), card, onAdd = { added++ })
             }
         }
@@ -532,7 +533,7 @@ class ScreenTest {
         val long = StudyWeek("Week 9 " + "and more ".repeat(12), "maths", 0, 14, 0, "week:x", themes = STUDY.weeks[1].themes)
         val list = STUDY.copy(weeks = List(12) { long.copy(title = "Week $it " + "and more ".repeat(12)) })
         var at by mutableStateOf(picking.copy(list = list, ticked = setOf("week:x")))
-        screen.setContent { FamilymonTheme { Study(at, card()) } }
+        screen.setContent { MaterialTheme { Study(at, card()) } }
         val width = screen.onRoot().fetchSemanticsNode().boundsInRoot.width
         screen.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("I look first"))
         screen.onNodeWithText("I look first").assertIsDisplayed()
@@ -565,7 +566,7 @@ class ScreenTest {
         )
         screen.setContent {
             val cards by model.cards.collectAsState()
-            FamilymonTheme { App(model, cards, Network.ALLOWED, "", null, null, confirm = { true }) {} }
+            MaterialTheme { App(model, cards, Network.ALLOWED, "", null, null, confirm = { true }) {} }
         }
         screen.waitUntil { model.cards.value?.size == 2 }
         model.refresh()
@@ -599,7 +600,7 @@ class ScreenTest {
         val before = held.copy(todo = Todo(tasks = listOf(dishes, shirts)))
         var state by mutableStateOf(before)
         screen.setContent {
-            FamilymonTheme {
+            MaterialTheme {
                 Home(listOf(card(state = state)), Network.ALLOWED, onPress = { id, p -> presses += id to p })
             }
         }
@@ -623,7 +624,7 @@ class ScreenTest {
         val tasks = List(12) { dishes.copy(id = "$it", title = "Task $it") }
         val press = Press.Approve(tasks[0], "2027-01-11", on = true)
         var card by mutableStateOf(card(state = held.copy(todo = Todo(tasks = tasks))))
-        screen.setContent { FamilymonTheme { Home(listOf(card), Network.ALLOWED) } }
+        screen.setContent { MaterialTheme { Home(listOf(card), Network.ALLOWED) } }
         card = card.copy(pressing = true, press = press)
         screen.onNodeWithText("Sending to the laptop…").assertIsDisplayed()
         card = card.copy(pressing = false, notice = Notice.Refused("that list was of another day"))
@@ -637,7 +638,7 @@ class ScreenTest {
     fun `the notice names the task, as plain text`() {
         val odd = dishes.copy(title = "Empty\u202E the\n dishwasher ")
         var card by mutableStateOf(card().copy(notice = Notice.Done(Press.Approve(odd, "2027-01-11", on = true))))
-        screen.setContent { FamilymonTheme { Home(listOf(card), Network.ALLOWED) } }
+        screen.setContent { MaterialTheme { Home(listOf(card), Network.ALLOWED) } }
         screen.onNodeWithText("✓ Approved: Empty the dishwasher").assertIsDisplayed()
         card = card.copy(notice = Notice.Done(Press.Approve(odd, "2027-01-11", on = false)))
         screen.waitForIdle()
@@ -694,7 +695,7 @@ class ScreenTest {
     @Test
     fun `the host's title, top and foot stand around the cards`() {
         screen.setContent {
-            FamilymonTheme {
+            MaterialTheme {
                 Home(listOf(card()), Network.ALLOWED, title = "Laptops", top = { Text("above") }, foot = { Text("below") })
             }
         }
@@ -706,7 +707,7 @@ class ScreenTest {
     @Test
     fun `extra time is named only where it is what closes the laptop`() {
         var state by mutableStateOf(STATE.copy(extra = Extra(openUntil = "24:00"), limits = Limits(openUntil = "24:00")))
-        screen.setContent { FamilymonTheme { Home(listOf(card(state = state)), Network.ALLOWED) } }
+        screen.setContent { MaterialTheme { Home(listOf(card(state = state)), Network.ALLOWED) } }
         screen.onNodeWithText("midnight (extra time)").assertIsDisplayed()
         // The notice of a break: the laptop closes when the break starts.
         state = state.copy(limits = Limits(openUntil = "16:23"), block = Block(true, null, "23:59"))
@@ -739,7 +740,7 @@ class ScreenTest {
     @Test
     fun `an open question survives turning the phone`() {
         val turning = StateRestorationTester(screen)
-        turning.setContent { FamilymonTheme { Home(listOf(card()), Network.ALLOWED) } }
+        turning.setContent { MaterialTheme { Home(listOf(card()), Network.ALLOWED) } }
         screen.onNodeWithText("Bedtime").performClick()
         turning.emulateSavedInstanceStateRestore()
         screen.onNodeWithText("Bedtime for Kid?").assertIsDisplayed()
@@ -764,7 +765,7 @@ class ScreenTest {
         )
         var asked: LocalDate? = null
         screen.setContent {
-            FamilymonTheme {
+            MaterialTheme {
                 Timeline(
                     Screen.Timeline(KID.id, LocalDate.of(2027, 1, 11), day, loading = false),
                     card(), {}, { asked = it },
@@ -783,7 +784,7 @@ class ScreenTest {
     @Test
     fun `the code is shown for comparing before the password is asked for`() {
         screen.setContent {
-            FamilymonTheme { Edit(Draft(label = "Kid", pin = KID.pin, step = Step.CODE), Network.ALLOWED) }
+            MaterialTheme { Edit(Draft(label = "Kid", pin = KID.pin, step = Step.CODE), Network.ALLOWED) }
         }
         screen.onNodeWithText("ABAB ABAB ABAB ABAB ABAB").assertIsDisplayed()
         screen.onNodeWithText("Password of the dashboard").assertDoesNotExist()
@@ -792,7 +793,7 @@ class ScreenTest {
 
     @Test
     fun `adding needs the permission first`() {
-        screen.setContent { FamilymonTheme { Edit(Draft(), Network.ASK) } }
+        screen.setContent { MaterialTheme { Edit(Draft(), Network.ASK) } }
         screen.onNodeWithText("Allow access").assertIsEnabled()
         screen.onNodeWithText("Connect").assertIsNotEnabled()
     }

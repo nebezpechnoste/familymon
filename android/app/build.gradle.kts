@@ -1,7 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
-    alias(libs.plugins.kotlin.serialization)
 }
 
 /** A setting from `-Pfamilymon.name=…`, gradle.properties or FAMILYMON_NAME. */
@@ -11,7 +10,8 @@ fun setting(name: String): String? =
         .orNull
 
 android {
-    namespace = "io.github.nebezpechnoste.familymon"
+    // The laptops module has "io.github.nebezpechnoste.familymon", and no two can have the same.
+    namespace = "io.github.nebezpechnoste.familymon.app"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
@@ -65,7 +65,6 @@ android {
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {
-            it.maxParallelForks = 3
             // Robolectric reaches into the JDK.
             it.jvmArgs(
                 "--add-opens=java.base/java.lang=ALL-UNNAMED",
@@ -83,6 +82,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":laptops"))
+    implementation(project(":update"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
@@ -90,15 +91,9 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.coroutines.android)
-    implementation(libs.serialization.json)
-    implementation(libs.okhttp)
 
-    debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
-    testImplementation(libs.coroutines.test)
     testImplementation(libs.compose.ui.test.junit4)
-    testImplementation(libs.mockwebserver)
-    testImplementation(libs.okhttp.tls)
 }

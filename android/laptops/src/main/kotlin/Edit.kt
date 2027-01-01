@@ -48,7 +48,7 @@ import kotlinx.coroutines.flow.drop
 /** Adding a laptop in three steps, or changing one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Edit(
+internal fun Edit(
     draft: Draft,
     network: Network,
     onAllow: () -> Unit = {},

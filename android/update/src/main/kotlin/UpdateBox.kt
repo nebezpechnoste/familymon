@@ -1,4 +1,4 @@
-package io.github.nebezpechnoste.familymon
+package io.github.nebezpechnoste.familymon.update
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

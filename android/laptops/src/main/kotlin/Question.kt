@@ -31,13 +31,13 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalTime
 
 /** The questions that are no routine: "games30", "no-games" and "open". */
-const val GAMES = "games"
-const val NO_GAMES = "no-games"
-const val OPEN = "open"
+internal const val GAMES = "games"
+internal const val NO_GAMES = "no-games"
+internal const val OPEN = "open"
 
 /** Asks before a press. Every title names the laptop: with two of them, the wrong one is near. */
 @Composable
-fun Question(card: Card, question: String, onDismiss: () -> Unit, onPress: (Press) -> Unit) {
+internal fun Question(card: Card, question: String, onDismiss: () -> Unit, onPress: (Press) -> Unit) {
     val name = card.laptop.label
     when {
         question.startsWith(GAMES) -> {
@@ -62,7 +62,7 @@ fun Question(card: Card, question: String, onDismiss: () -> Unit, onPress: (Pres
 
 /** Asks before a task from the study app goes off the list. */
 @Composable
-fun AskRemove(name: String, task: StudyTask, onDismiss: () -> Unit, onYes: () -> Unit) = Ask(
+internal fun AskRemove(name: String, task: StudyTask, onDismiss: () -> Unit, onYes: () -> Unit) = Ask(
     stringResource(R.string.ask_study_remove, name, childText(task.title)),
     stringResource(R.string.remove_do),
     onDismiss,
@@ -178,7 +178,7 @@ private fun Opens(state: State?, end: LocalTime?) {
 }
 
 @Composable
-fun Choice(text: String, chosen: Boolean, onChoose: () -> Unit) = Row(
+internal fun Choice(text: String, chosen: Boolean, onChoose: () -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp)
         .selectable(chosen, role = Role.RadioButton, onClick = onChoose),
     Arrangement.spacedBy(12.dp),

@@ -11,10 +11,20 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.nebezpechnoste.familymon.app.BuildConfig
+import io.github.nebezpechnoste.familymon.app.R
+import io.github.nebezpechnoste.familymon.update.PhoneInstaller
+import io.github.nebezpechnoste.familymon.update.UpdateBox
+import io.github.nebezpechnoste.familymon.update.UpdateModel
+import io.github.nebezpechnoste.familymon.update.Updates
+import io.github.nebezpechnoste.familymon.update.VersionLine
 import java.io.File
 import kotlinx.coroutines.launch
 
-/** The laptops, and the app's own updates around them. */
+/**
+ * The laptops, and the app's own updates around them. The icons of installed phones start this
+ * class by its full name, so it keeps it, though the module has another namespace.
+ */
 class MainActivity : ComponentActivity() {
     private val updates: UpdateModel by viewModels {
         val here = applicationContext

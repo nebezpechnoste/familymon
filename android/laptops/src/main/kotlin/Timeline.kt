@@ -37,7 +37,7 @@ import java.time.format.FormatStyle
 /** One day of one laptop, as the dashboard's timeline shows it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Timeline(
+internal fun Timeline(
     at: Screen.Timeline,
     card: Card?,
     onBack: () -> Unit,
@@ -123,7 +123,7 @@ private fun Head(at: Screen.Timeline, today: LocalDate, onDay: (LocalDate?) -> U
 
 /** The trouble on a screen that is not the card, which has more room for it. */
 @Composable
-fun troubleText(trouble: Trouble?): String = stringResource(
+internal fun troubleText(trouble: Trouble?): String = stringResource(
     when (trouble) {
         Trouble.WRONG_KEY -> R.string.wrong_key_text
         Trouble.WRONG_PASSWORD -> R.string.wrong_password_text

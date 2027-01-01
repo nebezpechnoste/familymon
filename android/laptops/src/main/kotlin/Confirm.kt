@@ -35,7 +35,7 @@ enum class PressKind {
 data class PressRequest(val laptop: String, val kind: PressKind, val mayGiveMore: Boolean)
 
 /** Null for a press that changes nothing: it only asks the laptop something. */
-fun Press.kind(): PressKind? = when (this) {
+internal fun Press.kind(): PressKind? = when (this) {
     is Press.Switch -> when (routine) {
         SCHOOL -> PressKind.SCHOOL_TIME
         FREE -> PressKind.FREE_TIME
@@ -60,7 +60,7 @@ fun Press.kind(): PressKind? = when (this) {
 }
 
 /** See [PressRequest.mayGiveMore]. `now`: the laptop's last known state. */
-fun Press.mayGiveMore(now: State?): Boolean = when (kind()) {
+internal fun Press.mayGiveMore(now: State?): Boolean = when (kind()) {
     null, PressKind.NO_GAMES, PressKind.YOUTUBE_BLOCK, PressKind.SEND_BACK, PressKind.ADD_TASKS -> false
     // They take the place of what is switched on, which may be stricter or last longer.
     PressKind.BREAK, PressKind.BEDTIME -> now == null || now.routine != null
@@ -74,7 +74,7 @@ fun Press.mayGiveMore(now: State?): Boolean = when (kind()) {
  * Stands between the buttons and the laptops: a press that changes something goes on only after
  * the host's yes. It waits for one answer at a time, and taps meanwhile do nothing.
  */
-class Gate(
+internal class Gate(
     private val scope: CoroutineScope,
     private val confirm: suspend (PressRequest) -> Boolean,
 ) {
@@ -98,7 +98,7 @@ class Gate(
 
 /** It goes with the screen: a question that is open then is a no. */
 @Composable
-fun rememberGate(confirm: suspend (PressRequest) -> Boolean): Gate {
+internal fun rememberGate(confirm: suspend (PressRequest) -> Boolean): Gate {
     val scope = rememberCoroutineScope()
     val now by rememberUpdatedState(confirm)
     return remember(scope) { Gate(scope) { now(it) } }

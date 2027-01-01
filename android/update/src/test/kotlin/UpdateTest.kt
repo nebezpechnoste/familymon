@@ -1,4 +1,4 @@
-package io.github.nebezpechnoste.familymon
+package io.github.nebezpechnoste.familymon.update
 
 import android.os.Looper
 import java.io.ByteArrayOutputStream

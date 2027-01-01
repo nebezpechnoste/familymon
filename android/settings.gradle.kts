@@ -28,4 +28,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "familymon-android"
 
-include(":app")
+include(":app", ":laptops", ":update")

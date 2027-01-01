@@ -8,7 +8,7 @@ import androidx.compose.ui.res.stringResource
 import kotlin.math.roundToInt
 
 /** A category as the dashboard paints it: pastel with dark text, readable on light and dark. */
-enum class Category(@param:StringRes val title: Int, val fill: Color, val text: Color) {
+internal enum class Category(@param:StringRes val title: Int, val fill: Color, val text: Color) {
     SCHOOL(R.string.cat_school, Color(0xFFC7FFD9), Color(0xFF114D2C)),
     HOMEWORK(R.string.cat_homework, Color(0xFFC7FFD9), Color(0xFF114D2C)),
     GAMES(R.string.cat_games, Color(0xFFFFD0D0), Color(0xFF7A1B1B)),
@@ -32,11 +32,11 @@ enum class Category(@param:StringRes val title: Int, val fill: Color, val text: 
 }
 
 @Composable
-fun categoryTitle(name: String): String =
+internal fun categoryTitle(name: String): String =
     Category.of(name)?.let { stringResource(it.title) } ?: childText(name).replace('_', ' ')
 
 @Composable
-fun duration(seconds: Double): String {
+internal fun duration(seconds: Double): String {
     val minutes = (seconds / 60).roundToInt()
     return when {
         seconds > 0 && seconds < 60 -> stringResource(R.string.under_a_minute)

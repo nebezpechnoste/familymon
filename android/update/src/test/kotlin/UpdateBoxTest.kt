@@ -1,6 +1,7 @@
-package io.github.nebezpechnoste.familymon
+package io.github.nebezpechnoste.familymon.update
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,7 +25,7 @@ class UpdateBoxTest {
         var update by mutableStateOf(UpdateState("1", enabled = true))
         var pressed = ""
         screen.setContent {
-            FamilymonTheme {
+            MaterialTheme {
                 Column {
                     UpdateBox(update, "this app", { pressed += "update " })
                     VersionLine(update, { pressed += "check " })

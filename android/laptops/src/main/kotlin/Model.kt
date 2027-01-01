@@ -15,10 +15,10 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** The version of docs/reference/dashboard-api.md this app understands. */
-const val API_VERSION = 1
+internal const val API_VERSION = 1
 
 @OptIn(ExperimentalSerializationApi::class)
-val json = Json {
+internal val json = Json {
     ignoreUnknownKeys = true
     coerceInputValues = true
     explicitNulls = false
@@ -27,7 +27,7 @@ val json = Json {
 
 /** A laptop the parent has paired. `pin` is the hex SHA-256 of its public key. */
 @Serializable
-data class Laptop(
+internal data class Laptop(
     val id: String,
     val label: String,
     val address: String,
@@ -42,7 +42,7 @@ data class Laptop(
 // --- GET /api/state ----------------------------------------------------------
 
 @Serializable
-data class State(
+internal data class State(
     val api: Int = API_VERSION,
     val date: String = "",
     val routine: Routine? = null,
@@ -65,7 +65,7 @@ data class State(
 )
 
 @Serializable
-data class Routine(
+internal data class Routine(
     val active: String,
     val label: String = "",
     val start: String = "",
@@ -76,13 +76,13 @@ data class Routine(
 )
 
 @Serializable
-data class Block(val up: Boolean = false, val subject: String? = null, val until: String? = null)
+internal data class Block(val up: Boolean = false, val subject: String? = null, val until: String? = null)
 
-const val CLOSED_TODAY = "today"
-const val TIME_USED_UP = "time"
+internal const val CLOSED_TODAY = "today"
+internal const val TIME_USED_UP = "time"
 
 @Serializable
-data class Limits(
+internal data class Limits(
     val gamesLeftSeconds: Double? = null,
     val gamesLimitSeconds: Double? = null,
     val gamesLimited: Boolean = false,
@@ -97,7 +97,7 @@ data class Limits(
 )
 
 @Serializable
-data class Extra(
+internal data class Extra(
     val gamesMinutesGiven: Int = 0,
     val gamesMinutesMax: Int = 120,
     val openUntil: String? = null,
@@ -108,14 +108,14 @@ data class Extra(
  * laptop could not take the game time away yet.
  */
 @Serializable
-data class Games(val off: Boolean = false, val from: String? = null, val failing: Boolean = false)
+internal data class Games(val off: Boolean = false, val from: String? = null, val failing: Boolean = false)
 
 /**
  * `byHand`: [BLOCK] or [ALLOW] for the rest of the day, null when the rules decide. `failing`:
  * Chrome on the laptop has not followed it.
  */
 @Serializable
-data class YouTube(
+internal data class YouTube(
     val byHand: String? = null,
     val blocked: Boolean = false,
     val failing: Boolean = false,
@@ -125,15 +125,15 @@ data class YouTube(
         get() = if (byHand != null) USUAL else if (blocked) ALLOW else BLOCK
 }
 
-const val CLAIMED = "claimed"
-const val APPROVED = "approved"
+internal const val CLAIMED = "claimed"
+internal const val APPROVED = "approved"
 
 /**
  * `holds`: the unfinished list is what keeps the laptop in school time right now. It follows a
  * press by a few seconds. `error`: why the list cannot be read; there are no tasks then.
  */
 @Serializable
-data class Todo(
+internal data class Todo(
     val holds: Boolean = false,
     val error: String? = null,
     val tasks: List<Task> = emptyList(),
@@ -148,7 +148,7 @@ data class Todo(
  * `study`: how far a task from the study app is; null for any other.
  */
 @Serializable
-data class Task(
+internal data class Task(
     val id: String = "",
     val title: String = "",
     val state: String = "open",
@@ -163,7 +163,7 @@ data class Task(
 
 /** Questions answered, and how many of them right. Null while there are no numbers yet. */
 @Serializable
-data class Progress(
+internal data class Progress(
     val closed: Int? = null,
     val total: Int? = null,
     val right: Int? = null,
@@ -172,7 +172,7 @@ data class Progress(
 )
 
 @Serializable
-data class Control(
+internal data class Control(
     val enabled: Boolean = false,
     val whyNot: String? = null,
     val breakMinutes: Int = 30,
@@ -182,17 +182,17 @@ data class Control(
 
 /** How the last press went, from whichever client it came: `id` says which one it was. */
 @Serializable
-data class LastRequest(val id: String? = null, val ok: Boolean = false, val error: String? = null)
+internal data class LastRequest(val id: String? = null, val ok: Boolean = false, val error: String? = null)
 
 @Serializable
-data class Heartbeat(
+internal data class Heartbeat(
     val status: String = "",
     val session: String? = null,
     val ageSeconds: Double? = null,
 )
 
 @Serializable
-data class Conflict(
+internal data class Conflict(
     val start: String = "",
     val end: String = "",
     val durationSeconds: Double = 0.0,
@@ -203,7 +203,7 @@ data class Conflict(
 // --- GET /api/day ------------------------------------------------------------
 
 @Serializable
-data class Day(
+internal data class Day(
     val date: String = "",
     val blocks: List<TimeBlock> = emptyList(),
     val secondsPerCategory: Map<String, Double> = emptyMap(),
@@ -212,10 +212,10 @@ data class Day(
 )
 
 @Serializable
-data class ManualRoutine(val label: String = "", val start: String = "", val end: String = "")
+internal data class ManualRoutine(val label: String = "", val start: String = "", val end: String = "")
 
 @Serializable
-data class TimeBlock(
+internal data class TimeBlock(
     val start: String = "",
     val end: String = "",
     val durationSeconds: Double = 0.0,
@@ -229,8 +229,8 @@ data class TimeBlock(
 
 // --- GET /api/study ----------------------------------------------------------
 
-const val READY = "ready"
-const val FAULT = "fault"
+internal const val READY = "ready"
+internal const val FAULT = "fault"
 
 /**
  * What the study app has to choose from. `state`: only a [READY] list can be added from; [FAULT],
@@ -239,7 +239,7 @@ const val FAULT = "fault"
  * `onList`: the unfinished tasks from it, which can be removed.
  */
 @Serializable
-data class StudyList(
+internal data class StudyList(
     val state: String = "",
     val at: String? = null,
     val fault: String? = null,
@@ -259,11 +259,11 @@ data class StudyList(
 }
 
 /** The laptop takes no more at once. */
-const val MOST_PICKS = 10
+internal const val MOST_PICKS = 10
 
 /** `pick`: what to send to add it. Null when that cannot be done, and `whyNot` says why. */
 @Serializable
-data class StudyWeek(
+internal data class StudyWeek(
     val title: String = "",
     val subject: String = "",
     val closed: Int = 0,
@@ -275,7 +275,7 @@ data class StudyWeek(
 )
 
 @Serializable
-data class StudyTheme(
+internal data class StudyTheme(
     val title: String = "",
     val closed: Int = 0,
     val total: Int = 0,
@@ -285,7 +285,7 @@ data class StudyTheme(
 )
 
 @Serializable
-data class StudyTask(
+internal data class StudyTask(
     val id: String = "",
     val title: String = "",
     val closed: Int? = null,
@@ -299,7 +299,7 @@ data class StudyTask(
  * list is switched off on the laptop and holds nothing.
  */
 @Serializable
-data class Preview(
+internal data class Preview(
     val tasks: List<NewTask> = emptyList(),
     val countsFrom: String = "",
     val opens: Boolean = true,
@@ -310,7 +310,7 @@ data class Preview(
 )
 
 @Serializable
-data class NewTask(
+internal data class NewTask(
     val title: String = "",
     val themes: Int = 0,
     val total: Int = 0,
@@ -322,7 +322,7 @@ data class NewTask(
 
 /** `preview`: only the answer to [Press.StudyTry] has one. */
 @Serializable
-data class Outcome(
+internal data class Outcome(
     val outcome: String = "",
     val error: String? = null,
     val id: String? = null,
@@ -330,10 +330,10 @@ data class Outcome(
 )
 
 @Serializable
-data class Detail(val detail: String? = null)
+internal data class Detail(val detail: String? = null)
 
 /** One press, as the form the laptop takes. */
-sealed interface Press {
+internal sealed interface Press {
     val path: String
     val fields: Map<String, String>
 
@@ -418,47 +418,47 @@ sealed interface Press {
     }
 }
 
-const val SCHOOL = "school"
-const val FREE = "free"
-const val BREAK = "break"
-const val BEDTIME = "bedtime"
-const val SCHEDULE = "schedule"
-const val END_BREAK = "end-break"
-const val BLOCK = "block"
-const val ALLOW = "allow"
-const val USUAL = "usual"
+internal const val SCHOOL = "school"
+internal const val FREE = "free"
+internal const val BREAK = "break"
+internal const val BEDTIME = "bedtime"
+internal const val SCHEDULE = "schedule"
+internal const val END_BREAK = "end-break"
+internal const val BLOCK = "block"
+internal const val ALLOW = "allow"
+internal const val USUAL = "usual"
 
 // --- text and addresses ------------------------------------------------------
 
 private val HHMM = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
-fun LocalTime.hhmm(): String = format(HHMM)
+internal fun LocalTime.hhmm(): String = format(HHMM)
 
 /** "2027-01-11T16:23:00" -> "16:23"; whatever is no time gives "". */
-fun clock(stamp: String): String =
+internal fun clock(stamp: String): String =
     runCatching { LocalDateTime.parse(stamp.take(19)).toLocalTime().hhmm() }.getOrDefault("")
 
 /** The time of `stamp`, with its date in front when that is not `today`. */
-fun seen(stamp: String, today: String): String {
+internal fun seen(stamp: String, today: String): String {
     val day = parseDate(stamp.take(10)) ?: return ""
     val time = clock(stamp)
     return if (time.isEmpty() || stamp.startsWith(today)) time
     else day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) + ", " + time
 }
 
-fun parseDate(day: String): LocalDate? = runCatching { LocalDate.parse(day) }.getOrNull()
+internal fun parseDate(day: String): LocalDate? = runCatching { LocalDate.parse(day) }.getOrNull()
 
-fun parseTime(text: String?): LocalTime? =
+internal fun parseTime(text: String?): LocalTime? =
     runCatching { LocalTime.parse(text.orEmpty()) }.getOrNull()
 
 /** What a title from the child's screen may take up here; it is their text, not ours. */
-fun childText(text: String): String =
+internal fun childText(text: String): String =
     text.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.trim().let {
         if (it.length <= 200) it else it.take(200) + "…"
     }
 
 /** What the parent typed as the address, as the base of all requests. Null when unusable. */
-fun parseAddress(text: String): HttpUrl? {
+internal fun parseAddress(text: String): HttpUrl? {
     val typed = text.trim()
     if (typed.isEmpty() || typed.startsWith("http://", ignoreCase = true)) return null
     val bare = if (typed.startsWith("https://", ignoreCase = true)) typed.drop(8) else typed
@@ -468,10 +468,10 @@ fun parseAddress(text: String): HttpUrl? {
 }
 
 /** The value of Host, and of Origin after "https://": a port only when it is not 443. */
-fun HttpUrl.authority(): String {
+internal fun HttpUrl.authority(): String {
     val name = if (':' in host) "[$host]" else host
     return if (port == 443) name else "$name:$port"
 }
 
 /** "3F2A 91C4 07BE 55D0 A1E9": what the parent compares when pairing. */
-fun phoneCode(pin: String): String = pin.take(20).uppercase(Locale.ROOT).chunked(4).joinToString(" ")
+internal fun phoneCode(pin: String): String = pin.take(20).uppercase(Locale.ROOT).chunked(4).joinToString(" ")

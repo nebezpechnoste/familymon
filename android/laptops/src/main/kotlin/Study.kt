@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 /** Adding tasks from the study app to a laptop's to-do list: tick, look at the preview, add. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Study(
+internal fun Study(
     at: Screen.Study,
     card: Card?,
     onBack: () -> Unit = {},
@@ -198,7 +198,7 @@ private fun Heading(text: String, modifier: Modifier) = Text(
 
 /** "10 of 28 questions, 8 right"; null while there are no numbers. */
 @Composable
-fun questions(closed: Int?, total: Int?, right: Int?): String? =
+internal fun questions(closed: Int?, total: Int?, right: Int?): String? =
     if (closed == null || total == null || right == null) null
     else stringResource(R.string.study_questions, closed, total, right)
 

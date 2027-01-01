@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 
 /** Whether the app may talk to the home network, and if not, how to get there. */
-enum class Network { ALLOWED, ASK, DENIED }
+internal enum class Network { ALLOWED, ASK, DENIED }
 
 private const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
 
@@ -57,7 +57,7 @@ fun LaptopsTab(
 ) = LaptopsTab(viewModel(key = "laptops ${file.path}") { AppModel(Store(file)) }, title, top, foot, confirm)
 
 @Composable
-fun LaptopsTab(
+internal fun LaptopsTab(
     model: AppModel,
     title: String,
     top: (@Composable () -> Unit)?,

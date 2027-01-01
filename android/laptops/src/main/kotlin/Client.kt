@@ -27,7 +27,7 @@ import okhttp3.Request
 import okhttp3.Response
 
 /** What a request came to. */
-sealed interface Reply<out T> {
+internal sealed interface Reply<out T> {
     data class Ok<T>(val value: T) : Reply<T>
 
     /** The laptop answered with a sentence for the parent. */
@@ -48,7 +48,7 @@ sealed interface Reply<out T> {
 }
 
 /** One laptop's dashboard. An interface for the tests of the screens. */
-interface Dashboard {
+internal interface Dashboard {
     suspend fun state(): Reply<State>
     suspend fun day(day: LocalDate?): Reply<Day>
     suspend fun study(): Reply<StudyList>
@@ -57,7 +57,7 @@ interface Dashboard {
 
 private class KeyMismatch : CertificateException("not the paired key")
 
-fun keyHash(cert: X509Certificate): String =
+internal fun keyHash(cert: X509Certificate): String =
     MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded)
         .joinToString("") { "%02x".format(it) }
 
@@ -111,14 +111,14 @@ private fun client(trust: KeyTrust, pin: String?): OkHttpClient {
 }
 
 /** The key at an address, without sending anything to it. Null when nobody answers with one. */
-suspend fun readKey(address: HttpUrl): String? {
+internal suspend fun readKey(address: HttpUrl): String? {
     val trust = KeyTrust(pin = null)
     // Ends in the handshake, before the request is written.
     client(trust, pin = null).newCall(Request.Builder().url(address).build()).await { }
     return trust.seen
 }
 
-class LaptopClient(private val base: HttpUrl, private val laptop: Laptop) : Dashboard {
+internal class LaptopClient(private val base: HttpUrl, private val laptop: Laptop) : Dashboard {
     private val http = client(KeyTrust(laptop.pin), laptop.pin)
 
     override suspend fun state() = ask(get("api/state"), State.serializer())

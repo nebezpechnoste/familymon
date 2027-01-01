@@ -28,10 +28,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 
 /** Why a card has nothing fresh to show. */
-enum class Trouble { NO_ANSWER, WRONG_KEY, WRONG_PASSWORD, TOO_MANY_TRIES, TOO_OLD, TOO_NEW, ODD_ANSWER }
+internal enum class Trouble { NO_ANSWER, WRONG_KEY, WRONG_PASSWORD, TOO_MANY_TRIES, TOO_OLD, TOO_NEW, ODD_ANSWER }
 
 /** What became of the last press, for the card to say in words. */
-sealed interface Notice {
+internal sealed interface Notice {
     val good get() = false
 
     data class Done(val press: Press) : Notice {
@@ -51,7 +51,7 @@ sealed interface Notice {
 }
 
 /** One laptop on the home screen. `state` is the last one read, however old. */
-data class Card(
+internal data class Card(
     val laptop: Laptop,
     val state: State? = null,
     val readAt: LocalDateTime? = null,
@@ -65,7 +65,7 @@ data class Card(
     val fresh get() = state != null && trouble == null
 }
 
-sealed interface Screen {
+internal sealed interface Screen {
     data object Home : Screen
 
     data class Timeline(
@@ -98,15 +98,15 @@ sealed interface Screen {
     data class Edit(val draft: Draft) : Screen
 }
 
-enum class Step { ADDRESS, CODE, LOGIN, CHANGE }
+internal enum class Step { ADDRESS, CODE, LOGIN, CHANGE }
 
-enum class DraftError {
+internal enum class DraftError {
     NO_LABEL, BAD_ADDRESS, NO_ANSWER, ALREADY_PAIRED, NO_LOGIN,
     WRONG_PASSWORD, TOO_MANY_TRIES, TOO_OLD, WRONG_KEY, ODD_ANSWER,
 }
 
 /** A laptop being added or changed. Nothing of it is stored before the end. */
-data class Draft(
+internal data class Draft(
     val id: String? = null,
     val label: String = "",
     val address: String = "",
@@ -130,7 +130,7 @@ private fun Reply<*>.trouble(): Trouble? = when (this) {
     Reply.TooOld -> Trouble.TOO_OLD
 }
 
-class AppModel(
+internal class AppModel(
     private val store: Store,
     private val connect: (HttpUrl, Laptop) -> Dashboard = ::LaptopClient,
     private val keyAt: suspend (HttpUrl) -> String? = ::readKey,
