@@ -156,7 +156,7 @@ fun Home(
     onChange: (String) -> Unit = {},
     onPairAgain: (String) -> Unit = {},
     onLostSeen: () -> Unit = {},
-    update: UpdateState = UpdateState(),
+    update: UpdateState = UpdateState(""),
     onUpdate: () -> Unit = {},
     onCheck: () -> Unit = {},
     place: LazyListState = rememberLazyListState(),

@@ -565,7 +565,7 @@ class ScreenTest {
         )
         val updates = UpdateModel(Updates(""), object : Installer {
             override suspend fun install(asking: () -> Unit, write: suspend (OutputStream) -> Unit) = false
-        })
+        }, installed = 1, version = "1")
         screen.setContent {
             val cards by model.cards.collectAsState()
             FamilymonTheme { App(model, updates, cards, Network.ALLOWED) {} }

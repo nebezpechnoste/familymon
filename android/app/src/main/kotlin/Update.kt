@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.io.OutputStream
+import java.security.MessageDigest
 import java.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -30,16 +31,29 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-/** What scripts/release-app.sh publishes beside the APK. */
+/**
+ * What scripts/release-app.sh publishes beside the APK. `sha256`: of the APK, in hex. Without one
+ * the file is not compared with anything.
+ */
 @Serializable
-data class Release(val versionCode: Int, val versionName: String, val apk: String)
+data class Release(
+    val versionCode: Int,
+    val versionName: String,
+    val apk: String,
+    val sha256: String? = null,
+)
 
 /**
  * The published releases. Nothing here has to be trusted: Android installs an update only when it
  * is signed with the key of the installed app and is newer.
+ *
+ * `url` is the address of a [Release] as JSON; empty: there are no updates. `login` is asked
+ * before each request for the value of its "Authorization" header; null: none is sent. Only the
+ * server of `url` gets it, over HTTPS, wherever the APK is.
  */
 class Updates(
     url: String,
+    private val login: () -> String? = { null },
     private val http: OkHttpClient = OkHttpClient.Builder()
         .followSslRedirects(false)
         .callTimeout(Duration.ofMinutes(10))
@@ -56,7 +70,10 @@ class Updates(
         }
     }
 
-    /** Copies the APK to `out` and tells how far it is, from 0 to 1. */
+    /**
+     * Copies the APK to `out` and tells how far it is, from 0 to 1. Throws at the end when it is
+     * not the file that the release names: then what is in `out` is not to be used.
+     */
     suspend fun download(release: Release, out: OutputStream, onProgress: suspend (Float) -> Unit) =
         withContext(Dispatchers.IO) {
             val at = url!!.resolve(release.apk) ?: throw IOException("no address")
@@ -64,6 +81,7 @@ class Updates(
                 val size = r.body.contentLength()
                 val input = r.body.byteStream()
                 val piece = ByteArray(64 * 1024)
+                val sum = MessageDigest.getInstance("SHA-256")
                 var done = 0L
                 var told = 0L
                 while (true) {
@@ -72,20 +90,31 @@ class Updates(
                     if (n < 0) break
                     done += n
                     if (done > MAX_APK) throw IOException("file too large")
+                    sum.update(piece, 0, n)
                     out.write(piece, 0, n)
                     if (size > 0 && (done - told) * 100 >= size) {
                         told = done
                         onProgress(done.toFloat() / size)
                     }
                 }
+                val got = sum.digest().joinToString("") { "%02x".format(it) }
+                if (release.sha256?.equals(got, ignoreCase = true) == false) {
+                    throw IOException("not the file that was offered")
+                }
             }
         }
 
     private inline fun <T> get(at: HttpUrl, read: (Response) -> T): T =
-        http.newCall(Request.Builder().url(at).build()).execute().use { r ->
+        http.newCall(request(at)).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             read(r)
         }
+
+    /** OkHttp takes the login off again when it is redirected to another server. */
+    private fun request(at: HttpUrl) = Request.Builder().url(at).apply {
+        val home = at.isHttps && at.host == url?.host && at.port == url.port
+        if (home) login()?.let { header("Authorization", it) }
+    }.build()
 
     private companion object {
         const val MAX_JSON = 64L * 1024
@@ -186,7 +215,7 @@ enum class UpdateNote { NEWEST, NO_ANSWER, FAILED }
  * Android asks the parent: then the button is there again, should the question get lost.
  */
 data class UpdateState(
-    val version: String = BuildConfig.VERSION_NAME,
+    val version: String,
     val enabled: Boolean = false,
     val checking: Boolean = false,
     val release: Release? = null,
@@ -194,13 +223,15 @@ data class UpdateState(
     val note: UpdateNote? = null,
 )
 
+/** `installed` and `version`: the code and the name of the version that is running. */
 class UpdateModel(
     private val updates: Updates,
     private val installer: Installer,
-    private val installed: Int = BuildConfig.VERSION_CODE,
+    private val installed: Int,
+    version: String,
     private val clock: () -> Long = System::nanoTime,
 ) : ViewModel() {
-    var state by mutableStateOf(UpdateState(enabled = updates.enabled))
+    var state by mutableStateOf(UpdateState(version, updates.enabled))
         private set
 
     private var checkedAt: Long? = null

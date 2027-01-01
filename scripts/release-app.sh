@@ -38,8 +38,9 @@ print(e["versionCode"], e["versionName"])' android/app/build/outputs/apk/release
     rm -rf "$OUT"
     mkdir -p "$OUT"
     cp android/app/build/outputs/apk/release/app-release.apk "$OUT/$APK"
-    printf '{"version_code": %s, "version_name": "%s", "apk": "%s"}\n' "$CODE" "$NAME" "$APK" \
-        > "$OUT/familymon.json"
+    SUM="$(sha256sum < "$OUT/$APK")"
+    printf '{"version_code": %s, "version_name": "%s", "apk": "%s", "sha256": "%s"}\n' \
+        "$CODE" "$NAME" "$APK" "${SUM%% *}" > "$OUT/familymon.json"
     echo "built $OUT/$APK ($NAME)"
     ;;
 publish)

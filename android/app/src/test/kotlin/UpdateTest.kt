@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import okio.Buffer
+import okio.ByteString.Companion.encodeUtf8
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -35,9 +36,14 @@ class UpdateTest {
         var got = ByteArrayOutputStream()
         var questionLost = false
 
+        /** The file was taken to its end, and Android would install it now. */
+        var committed = false
+
         override suspend fun install(asking: () -> Unit, write: suspend (OutputStream) -> Unit): Boolean {
             got = ByteArrayOutputStream()
+            committed = false
             write(got)
+            committed = true
             if (questionLost) {
                 asking()
                 awaitCancellation()
@@ -57,10 +63,14 @@ class UpdateTest {
     @After
     fun stop() = server.close()
 
-    private fun model(url: String = "${server.url("/releases/latest/download/familymon.json")}") = UpdateModel(
-        Updates(url, OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).build()),
+    private fun model(
+        url: String = "${server.url("/releases/latest/download/familymon.json")}",
+        login: () -> String? = { null },
+    ) = UpdateModel(
+        Updates(url, login, OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).build()),
         phone,
         installed = 7,
+        version = "seven",
         clock = { clock },
     )
 
@@ -73,6 +83,12 @@ class UpdateTest {
 
     private fun release(code: Int) =
         """{"version_code": $code, "version_name": "2027.01.11", "apk": "familymon-$code.apk", "new": 1}"""
+
+    /** An offer that says what the file is, and then a file. */
+    private fun offer(sha256: String, file: String) {
+        answer(release(8).replace("\"new\": 1", "\"sha256\": \"$sha256\""))
+        answer(file)
+    }
 
     private fun UpdateModel.until(done: (UpdateState) -> Boolean) {
         val end = System.nanoTime() + 10_000_000_000
@@ -216,5 +232,89 @@ class UpdateTest {
         model.check(asked = true)
         assertFalse(model.state.checking)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a file that is not the offered one is not installed`() {
+        val apk = "the app".encodeUtf8()
+        val model = model()
+        answer(release(8))
+        model.check()
+        model.until { it.release != null }
+        for (wrong in listOf("the apq".encodeUtf8().sha256().hex(), "", "no hash")) {
+            offer(wrong, "the app")
+            model.install()
+            model.until { it.note == UpdateNote.FAILED }
+            assertFalse(phone.committed)
+            assertNull(model.state.progress)
+        }
+        for (right in listOf(apk.sha256().hex(), apk.sha256().hex().uppercase())) {
+            offer(right, "the app")
+            model.install()
+            model.until { it.progress == null }
+            assertNull(model.state.note)
+            assertTrue(phone.committed)
+            assertEquals("the app", phone.got.toString())
+        }
+    }
+
+    @Test
+    fun `the version that runs is the one it was given`() {
+        val model = model()
+        assertEquals("seven", model.state.version)
+        assertTrue(model.state.enabled)
+    }
+
+    @Test
+    fun `the login goes to the server of the address, as it is at that moment`() {
+        var token: String? = "Bearer one"
+        val model = model(login = { token })
+        answer(release(8))
+        model.check()
+        model.until { it.release != null }
+        token = "Bearer two"
+        answer(release(8))
+        answer("apk")
+        model.install()
+        model.until { it.progress == null }
+        token = null
+        answer(release(7))
+        model.check(asked = true)
+        model.until { it.note == UpdateNote.NEWEST }
+        assertEquals(
+            listOf("Bearer one", "Bearer two", "Bearer two", null),
+            List(4) { server.takeRequest().headers["Authorization"] },
+        )
+    }
+
+    @Test
+    fun `no other server gets the login`() {
+        val other = MockWebServer()
+        other.useHttps(trust.sslSocketFactory())
+        other.start()
+        other.use {
+            val model = model(login = { "Bearer one" })
+            // Once the offer itself leads elsewhere, and once the server sends the phone there.
+            answer(release(8))
+            model.check()
+            model.until { it.release != null }
+            answer(release(8).replace("familymon-8.apk", "${other.url("/named.apk")}"))
+            other.enqueue(MockResponse.Builder().body("apk").build())
+            model.install()
+            model.until { it.progress == null }
+            answer(release(8))
+            server.enqueue(
+                MockResponse.Builder().code(302).addHeader("Location", other.url("/redirected.apk")).build()
+            )
+            other.enqueue(MockResponse.Builder().body("apk").build())
+            model.install()
+            model.until { it.progress == null }
+            assertNull(model.state.note)
+            for (path in listOf("/named.apk", "/redirected.apk")) {
+                val request = other.takeRequest()
+                assertEquals(path, request.target)
+                assertNull(request.headers["Authorization"])
+            }
+        }
     }
 }

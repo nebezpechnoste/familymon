@@ -39,7 +39,14 @@ class MainActivity : ComponentActivity() {
     private val updates: UpdateModel by viewModels {
         val here = applicationContext
         viewModelFactory {
-            initializer { UpdateModel(Updates(BuildConfig.UPDATE_URL), PhoneInstaller(here)) }
+            initializer {
+                UpdateModel(
+                    Updates(BuildConfig.UPDATE_URL),
+                    PhoneInstaller(here),
+                    BuildConfig.VERSION_CODE,
+                    BuildConfig.VERSION_NAME,
+                )
+            }
         }
     }
     private val allowed = MutableStateFlow(false)
