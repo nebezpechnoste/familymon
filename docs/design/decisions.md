@@ -428,7 +428,7 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 
 **Why:** the code must exist once. An app that shows more than laptops can have them as one of its screens, without a copy that grows apart.
 
-**What decides in between:** the host is asked before each press that changes something on a laptop, and is told whether the press may give the child more. So an app with a lock can ask for a fingerprint for just these. The module says it, not the host, because it depends on familymon's rules. When it is not sure, it says yes.
+**What decides in between:** the host is asked before each press that changes something on a laptop, and is told whether the press may give the child more. So an app with a lock can ask for a fingerprint for just these. The module says it, not the host, because it depends on familymon's rules. When it is not sure, it says yes. What a laptop said a while ago does not count as sure. The host also hears when a laptop takes a typed password, with that laptop's key, so that it can renew a lock. The key is needed because a child can pair a computer of their own.
 
 **The names of texts got a prefix,** because Android lets an app's text silently replace a module's text of the same name, and "Back" or "Close" are names that every app has.
 

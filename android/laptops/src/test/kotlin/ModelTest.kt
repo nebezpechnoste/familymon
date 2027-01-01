@@ -144,6 +144,47 @@ class ModelTest {
     }
 
     @Test
+    fun `only a typed password that the laptop takes is told to the host`() = test {
+        val model = model(KID)
+        val accepted = mutableListOf<String>()
+        backgroundScope.launch { model.accepted.collect { accepted += it } }
+        fun change(how: (Draft) -> Draft) {
+            model.edit(KID.id)
+            model.change(how)
+            model.next()
+            runCurrent()
+        }
+        // An ordinary read, a new name, and a new address with the stored password.
+        model.refresh()
+        runCurrent()
+        change { it.copy(label = "Kid 2") }
+        change { it.copy(address = "192.0.2.13") }
+        // Typed, but refused, or the laptop is off.
+        for (reply in listOf(Reply.WrongPassword, Reply.NoAnswer(false), Reply.TooManyTries)) {
+            kid.state = reply
+            change { it.copy(password = "typed") }
+        }
+        kid.state = Reply.Ok(STATE)
+        change { it.copy(label = "Kid") } // now with the one stored by the last try
+        assertEquals(emptyList<String>(), accepted)
+        change { it.copy(password = "typed") }
+        assertEquals(listOf(KID.pin), accepted)
+        // Pairing: the key is the one that was compared, here a new one.
+        model.pairAgain(KID.id)
+        model.next()
+        runCurrent()
+        model.next()
+        for (reply in listOf(Reply.WrongPassword, Reply.Ok(STATE))) {
+            assertEquals(1, accepted.size)
+            kid.state = reply
+            model.change { it.copy(password = "typed") }
+            model.next()
+            runCurrent()
+        }
+        assertEquals(listOf(KID.pin, key), accepted)
+    }
+
+    @Test
     fun `too many tries are waited out`() = test {
         val model = model(KID)
         kid.state = Reply.TooManyTries

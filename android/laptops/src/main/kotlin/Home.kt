@@ -89,7 +89,7 @@ internal fun App(
     confirm: suspend (PressRequest) -> Boolean,
     onAllow: () -> Unit,
 ) {
-    val gate = rememberGate(confirm)
+    val gate = rememberGate(model.now, confirm)
     fun card(id: String) = cards?.find { it.laptop.id == id }
     // Kept while another screen is open: what a press there came to is said on the laptop's card.
     val place = rememberLazyListState()

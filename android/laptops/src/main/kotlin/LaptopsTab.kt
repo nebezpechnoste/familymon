@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +38,10 @@ private const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
  * It fills the place it is given, has its own title bar and takes the back key while one of its
  * inner screens is open. It reads the laptops only while it is on the screen.
  *
+ * Its model lives in the `LocalViewModelStoreOwner`. That has to outlive a change of tabs (the
+ * activity does), or a press on its way is cut off and nobody learns whether it worked. The
+ * activity needs `windowSoftInputMode="adjustResize"`, or the keyboard covers the password field.
+ *
  * @param file where the paired laptops are kept, encrypted with a key that never leaves the phone.
  *   It belongs into `noBackupFilesDir`.
  * @param title stands in the title bar of the home screen.
@@ -44,8 +49,13 @@ private const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
  * @param foot stands below the cards.
  * @param confirm is asked before each press that changes something on a laptop, on the main thread.
  *   Only after `true` is it sent. When the tab leaves the screen or the phone is turned, the
- *   question is cancelled and nothing is sent.
+ *   question is cancelled and nothing is sent, not even after a late yes. Wait for a prompt with
+ *   `suspendCancellableCoroutine` and close it in `invokeOnCancellation`, or it stays open.
  *   Reading, pairing, changing and removing a laptop on this phone do not ask.
+ * @param onPasswordAccepted a laptop has just taken a password that was typed here, not the stored
+ *   one. It gets the laptop's key, a SHA-256 in hex. Anybody can pair a computer of their own and
+ *   knows its password, so it proves something only for a key that the host knew before. It is not
+ *   called when the laptop does not answer at once or the tab has left the screen meanwhile.
  */
 @Composable
 fun LaptopsTab(
@@ -54,7 +64,10 @@ fun LaptopsTab(
     top: (@Composable () -> Unit)?,
     foot: (@Composable () -> Unit)?,
     confirm: suspend (PressRequest) -> Boolean,
-) = LaptopsTab(viewModel(key = "laptops ${file.path}") { AppModel(Store(file)) }, title, top, foot, confirm)
+    onPasswordAccepted: (laptopKey: String) -> Unit = {},
+) = LaptopsTab(
+    viewModel(key = "laptops ${file.path}") { AppModel(Store(file)) }, title, top, foot, confirm, onPasswordAccepted,
+)
 
 @Composable
 internal fun LaptopsTab(
@@ -63,6 +76,7 @@ internal fun LaptopsTab(
     top: (@Composable () -> Unit)?,
     foot: (@Composable () -> Unit)?,
     confirm: suspend (PressRequest) -> Boolean,
+    onPasswordAccepted: (laptopKey: String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -74,6 +88,8 @@ internal fun LaptopsTab(
             allowed.collectLatest { if (it) model.poll() }
         }
     }
+    val accepted by rememberUpdatedState(onPasswordAccepted)
+    LaunchedEffect(model) { model.accepted.collect { accepted(it) } }
     val cards by model.cards.collectAsStateWithLifecycle()
     val mayUse by allowed.collectAsStateWithLifecycle()
     var refused by rememberSaveable { mutableStateOf(false) }

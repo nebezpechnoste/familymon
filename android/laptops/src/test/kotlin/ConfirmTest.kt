@@ -15,7 +15,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import java.io.File
+import java.time.LocalDateTime
 import java.time.LocalTime
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -37,11 +41,12 @@ class ConfirmTest {
     private val asked = mutableListOf<PressRequest>()
     private var answer: suspend () -> Boolean = { true }
     private var shown by mutableStateOf(true)
+    private var clock = LocalDateTime.of(2027, 1, 11, 16, 20)
 
     private val model by lazy {
         val file = File.createTempFile("laptops", null).apply { delete(); deleteOnExit() }
         val store = testStore(file).apply { save(listOf(KID)) }
-        AppModel(store, connect = { _, _ -> kid }, io = Dispatchers.Main)
+        AppModel(store, connect = { _, _ -> kid }, io = Dispatchers.Main, now = { clock })
     }
 
     private fun start() {
@@ -175,6 +180,28 @@ class ConfirmTest {
     }
 
     @Test
+    fun `nor does one from a prompt that cannot be cancelled`() {
+        start()
+        laptop(full)
+        val fingers = mutableListOf<Continuation<Boolean>>()
+        answer = { suspendCoroutine { fingers += it } }
+        tap("Block YouTube")
+        shown = false
+        screen.waitForIdle()
+        shown = true
+        screen.waitForIdle()
+        tap("Block YouTube")
+        screen.waitForIdle()
+        assertEquals(2, fingers.size) // the first is from the screen that has gone
+        fingers[0].resume(true)
+        screen.waitForIdle()
+        assertTrue(sent.isEmpty())
+        fingers[1].resume(true)
+        screen.waitForIdle()
+        assertEquals(listOf<Press>(Press.YouTubeToday(BLOCK)), sent)
+    }
+
+    @Test
     fun `a yes to adding tasks that the parent has left since adds nothing`() {
         start()
         laptop(full)
@@ -188,6 +215,45 @@ class ConfirmTest {
         screen.waitForIdle()
         assertEquals(1, asked.size)
         assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `an old state is not sure`() {
+        start()
+        fun schoolTime(more: Boolean, meanwhile: () -> Unit) {
+            laptop(full)
+            tap("School time")
+            meanwhile()
+            screen.waitForIdle()
+            tap("Start")
+            screen.waitForIdle()
+            assertEquals(PressRequest("Kid", PressKind.SCHOOL_TIME, more), asked.single())
+            asked.clear()
+        }
+        schoolTime(more = false) { clock = clock.plusSeconds(12) }
+        // Nobody has read since, as when the parent comes back to the app.
+        schoolTime(more = true) { clock = clock.plusSeconds(26) }
+        schoolTime(more = true) { clock = clock.minusMinutes(5) }
+        // The laptop has stopped to answer while the question was open.
+        schoolTime(more = true) {
+            kid.state = Reply.NoAnswer(false)
+            model.refresh()
+            screen.waitUntil { model.cards.value!!.single().trouble == Trouble.NO_ANSWER }
+        }
+    }
+
+    @Test
+    fun `school time shortly before the laptop closes may open it again`() {
+        fun more(until: String?, at: String) = Press.Switch(SCHOOL).mayGiveMore(
+            STATE.copy(limits = Limits(openUntil = until)), LocalDateTime.parse("2027-01-11T$at"),
+        )
+        assertEquals(false, more("21:00", "20:58:59"))
+        for (at in listOf("20:59:00", "21:00:30", "23:00:00")) assertEquals(at, true, more("21:00", at))
+        for (midnight in listOf("24:00", "00:00")) {
+            assertEquals(midnight, false, more(midnight, "21:00:00"))
+            assertEquals(midnight, true, more(midnight, "23:59:30"))
+        }
+        assertEquals(true, more(null, "12:00:00"))
     }
 
     @Test
@@ -215,11 +281,11 @@ class ConfirmTest {
             Triple(Press.Approve(task, STATE.date, on = false), STATE, false),
             Triple(Press.StudyRemove(STUDY.onList.single(), STATE.date), STATE, true),
         )
-        for ((press, state, more) in cases) assertEquals("$press", more, press.mayGiveMore(state))
+        for ((press, state, more) in cases) assertEquals("$press", more, press.mayGiveMore(state, clock))
         // Whatever is switched on may be the stricter one, and not known is not sure.
         for (name in listOf(SCHOOL, BREAK, BEDTIME)) {
-            assertTrue(name, Press.Switch(name).mayGiveMore(STATE.copy(routine = Routine(BEDTIME))))
-            assertTrue(name, Press.Switch(name).mayGiveMore(null))
+            assertTrue(name, Press.Switch(name).mayGiveMore(STATE.copy(routine = Routine(BEDTIME)), clock))
+            assertTrue(name, Press.Switch(name).mayGiveMore(null, clock))
         }
     }
 }

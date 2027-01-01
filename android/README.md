@@ -229,11 +229,15 @@ Your version catalogue `libs` needs these names, as in [`gradle/libs.versions.to
 
 Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receiver for updates come with the modules. They need no R8 rules of their own.
 
-**`LaptopsTab(file, title, top, foot, confirm)`** fills the place it gets, with a title bar of its own. In a `Scaffold`, give it the padding and mark that as used: `Modifier.padding(inside).consumeWindowInsets(inside)`. It takes its colours from your `MaterialTheme`.
+**`LaptopsTab(file, title, top, foot, confirm, onPasswordAccepted)`** fills the place it gets, with a title bar of its own. In a `Scaffold`, give it the padding and mark that as used: `Modifier.padding(inside).consumeWindowInsets(inside)`. It takes its colours from your `MaterialTheme`.
 
 - `file`: put it into `noBackupFilesDir`, and switch backup off in your manifest. Its key in the key store is called `laptops`, so give yours another name.
 - `top` and `foot` stand above and below the cards. Give null when there is nothing to show.
-- `confirm` is asked before each press that changes something on a laptop, and only `true` sends it. It gets a `PressRequest`: the laptop's name, the `PressKind`, and `mayGiveMore`. That is false only where the press surely gives the child nothing, such as a break while nothing is switched on by hand. Reading, pairing, and changing or removing a laptop on the phone are not asked about. This app has no lock, so it always answers `true`.
+- `confirm` is asked before each press that changes something on a laptop, and only `true` sends it. It gets a `PressRequest`: the laptop's name, the `PressKind`, and `mayGiveMore`. That is false only where the press surely gives the child nothing, such as blocking YouTube, or a break while nothing is switched on by hand. Where it hangs on what the laptop does now, it is false only if the laptop has just said so. Reading, pairing, and changing or removing a laptop on the phone are not asked about. This app has no lock, so it always answers `true`.
+- Wait for your prompt with `suspendCancellableCoroutine`, and close it in `invokeOnCancellation`: when the tab leaves the screen, the question is cancelled. A yes that comes later sends nothing.
+- `onPasswordAccepted` (optional) tells you that a laptop has just taken a password typed in the tab, for example to renew a key of your lock. It gets the SHA-256 of that laptop's key. **Compare it with the keys you knew before:** anybody can pair a computer of their own and knows its password. It is not called for the stored password, nor when the laptop does not answer at once or the tab has gone meanwhile.
+- Its model belongs to the `ViewModelStoreOwner` around it. That has to outlive a change of tabs: the activity, or a navigation destination with saved state. Otherwise a press on its way is cut off, and nobody learns whether it worked.
+- Your activity needs `android:windowSoftInputMode="adjustResize"`, or the keyboard covers the password field.
 
 **`UpdateModel(Updates(url, login), PhoneInstaller(context), versionCode, versionName)`** looks at `url` for a file like `familymon.json`:
 
@@ -243,7 +247,7 @@ Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receive
 
 - `apk` is an address, looked up beside `url`. `sha256` is optional; with it, another file is not installed.
 - `login` is asked before each request for the value of the `Authorization` header. It goes only to the server of `url`, and only over HTTPS.
-- Call `check()` when the app comes to the front. Show `UpdateBox` and `VersionLine` where you like.
+- Call `check()` when the app comes to the front. Show `UpdateBox` and `VersionLine` where you like. `note` ends the text of the box; this app says there that the laptops stay paired.
 
 Names of resources begin with `laptops_` and `update_`. Use other names: an app's text silently replaces one of the same name in a module.
 

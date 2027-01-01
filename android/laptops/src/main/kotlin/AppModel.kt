@@ -14,7 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -63,6 +65,18 @@ internal data class Card(
     val notice: Notice? = null,
 ) {
     val fresh get() = state != null && trouble == null
+
+    /**
+     * The state, unless it may have changed since: after trouble, or when nobody has read for a
+     * while, as when the parent comes back to the app. A time to come means that the phone's clock
+     * was set back.
+     */
+    fun known(at: LocalDateTime): State? =
+        state.takeIf { fresh && readAt != null && at >= readAt && at <= readAt.plusSeconds(TWO_READS) }
+
+    private companion object {
+        const val TWO_READS = 25L // one every ten seconds, and the time for the answer
+    }
 }
 
 internal sealed interface Screen {
@@ -135,7 +149,7 @@ internal class AppModel(
     private val connect: (HttpUrl, Laptop) -> Dashboard = ::LaptopClient,
     private val keyAt: suspend (HttpUrl) -> String? = ::readKey,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    private val now: () -> LocalDateTime = LocalDateTime::now,
+    val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
     private val _cards = MutableStateFlow<List<Card>?>(null)
 
@@ -151,6 +165,14 @@ internal class AppModel(
 
     var refreshing by mutableStateOf(false)
         private set
+
+    private val _accepted = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    /**
+     * The key (`pin`) of a laptop that has just taken a password typed here. It is not kept for
+     * later: an old proof must not count as a new one.
+     */
+    val accepted: SharedFlow<String> = _accepted
 
     private val dashboards = mutableMapOf<String, Pair<Laptop, Dashboard?>>()
     private val reading = mutableMapOf<String, Mutex>()
@@ -209,13 +231,14 @@ internal class AppModel(
         }
     }
 
-    private suspend fun read(id: String) = reading.getOrPut(id, ::Mutex).withLock {
-        val card = card(id) ?: return@withLock
+    /** The laptop as it was asked, if it gave an answer to that login; else null. */
+    private suspend fun read(id: String): Laptop? = reading.getOrPut(id, ::Mutex).withLock {
+        val card = card(id) ?: return@withLock null
         // Ten wrong passwords shut the phone out, so one is where asking stops.
-        if (card.trouble == Trouble.WRONG_PASSWORD) return@withLock
+        if (card.trouble == Trouble.WRONG_PASSWORD) return@withLock null
         if (card.trouble == Trouble.TOO_MANY_TRIES &&
             card.troubleSince?.plusSeconds(WAIT_SECONDS)?.isAfter(now()) == true
-        ) return@withLock
+        ) return@withLock null
         val reply = dashboard(card.laptop)?.state() ?: Reply.NoAnswer(sent = false)
         change(id) { c ->
             if (c.laptop != card.laptop) return@change c // edited meanwhile
@@ -235,6 +258,7 @@ internal class AppModel(
         if (card.notice is Notice.StillWorking && settled?.good == true) {
             viewModelScope.launch { fade(id, settled) }
         }
+        card.laptop.takeIf { reply is Reply.Ok }
     }
 
     /** Any other id is an earlier press, or one from another phone, and answers nothing here. */
@@ -509,6 +533,7 @@ internal class AppModel(
             when (val reply = connect(parseAddress(laptop.address)!!, laptop).state()) {
                 is Reply.Ok -> {
                     keep(laptop, reply.value.takeIf { it.api <= API_VERSION })
+                    _accepted.tryEmit(laptop.pin)
                     screen = Screen.Home
                 }
                 is Reply.NoAnswer -> fail(DraftError.NO_ANSWER)
@@ -538,7 +563,9 @@ internal class AppModel(
         else change(old.id) { it.copy(laptop = laptop) }
         persist()
         screen = Screen.Home
-        if (connectAgain) viewModelScope.launch { read(laptop.id) }
+        if (connectAgain) viewModelScope.launch {
+            if (read(laptop.id) == laptop && draft.password.isNotEmpty()) _accepted.tryEmit(laptop.pin)
+        }
     }
 
     private fun keep(laptop: Laptop, state: State?) {
