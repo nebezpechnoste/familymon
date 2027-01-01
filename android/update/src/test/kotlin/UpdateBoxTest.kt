@@ -23,11 +23,12 @@ class UpdateBoxTest {
     @Test
     fun `an update is offered, and a failed one says so`() {
         var update by mutableStateOf(UpdateState("1", enabled = true))
+        var note by mutableStateOf<String?>(null)
         var pressed = ""
         screen.setContent {
             MaterialTheme {
                 Column {
-                    UpdateBox(update, "this app", { pressed += "update " })
+                    UpdateBox(update, "this app", { pressed += "update " }, note = note)
                     VersionLine(update, { pressed += "check " })
                 }
             }
@@ -37,7 +38,12 @@ class UpdateBoxTest {
         update = update.copy(release = Release(2, "2", "a.apk"))
         screen.waitForIdle()
         screen.onNodeWithText("Version 2 of this app is ready").assertIsDisplayed()
-        screen.onNodeWithText("allow this app to install apps", substring = true).assertIsDisplayed()
+        val text = "The first time, Android asks you to allow this app to install apps: allow it, go back and " +
+            "press Update again. The app may close for a moment."
+        screen.onNodeWithText(text).assertIsDisplayed()
+        note = "All stays."
+        screen.waitForIdle()
+        screen.onNodeWithText("$text All stays.").assertIsDisplayed()
         screen.onNodeWithText("Update").performClick()
         assertEquals("check update ", pressed)
         update = update.copy(progress = 0.4f)

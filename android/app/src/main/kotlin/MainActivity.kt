@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
                     file = file,
                     title = name,
                     top = if (update.release == null) null else {
-                        { UpdateBox(update, name, updates::install) }
+                        { UpdateBox(update, name, updates::install, note = stringResource(R.string.stay_paired)) }
                     },
                     foot = { VersionLine(update, { updates.check(asked = true) }) },
                     // This app has no lock of its own: whoever holds the open phone may press.

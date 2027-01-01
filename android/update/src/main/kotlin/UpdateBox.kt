@@ -20,9 +20,18 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/** Offers the release in `update`; without one there is nothing to show. `app`: the app's name. */
+/**
+ * Offers the release in `update`; without one there is nothing to show. `app`: the app's name.
+ * `note` ends the text, for example with what the update leaves as it is.
+ */
 @Composable
-fun UpdateBox(update: UpdateState, app: String, onUpdate: () -> Unit, modifier: Modifier = Modifier) {
+fun UpdateBox(
+    update: UpdateState,
+    app: String,
+    onUpdate: () -> Unit,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+) {
     val release = update.release ?: return
     Surface(
         modifier.fillMaxWidth(),
@@ -36,7 +45,7 @@ fun UpdateBox(update: UpdateState, app: String, onUpdate: () -> Unit, modifier: 
                 Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )
-            Text(stringResource(R.string.update_text, app))
+            Text(listOfNotNull(stringResource(R.string.update_text, app), note).joinToString(" "))
             if (update.note == UpdateNote.FAILED) Text(stringResource(R.string.update_failed))
             if (update.progress == null) {
                 Button(onUpdate) { Text(stringResource(R.string.update_install)) }

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">familymon</string>
+    <!-- The end of the text that offers an update. -->
+    <string name="stay_paired">Your laptops stay paired.</string>
 </resources>
