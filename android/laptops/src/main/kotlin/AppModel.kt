@@ -585,7 +585,10 @@ internal class AppModel(
         _cards.update { all ->
             val known = all.orEmpty()
             if (known.any { it.laptop.id == laptop.id }) {
-                known.map { if (it.laptop.id == laptop.id) fresh else it }
+                known.map {
+                    // A press on its way is still that, whatever is typed here meanwhile.
+                    if (it.laptop.id == laptop.id) fresh.copy(undecided = it.undecided || it.pressing) else it
+                }
             } else {
                 known + fresh
             }

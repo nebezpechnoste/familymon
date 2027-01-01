@@ -279,6 +279,19 @@ class ConfirmTest {
     }
 
     @Test
+    fun `nor does anybody after the laptop's address or password was typed again`() {
+        start()
+        laptop(full)
+        kid.onPress = { Reply.NoAnswer(sent = true) }
+        breakAsked(more = false)
+        model.edit(KID.id)
+        model.change { it.copy(password = "secret") }
+        model.next()
+        laptop(full)
+        breakAsked(more = true)
+    }
+
+    @Test
     fun `a press that has come to mean more during the question is asked again`() {
         start()
         for (last in listOf(false, true)) {
