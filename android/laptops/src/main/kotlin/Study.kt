@@ -81,14 +81,17 @@ internal fun Study(
             TopAppBar(
                 title = {
                     Text(
-                        stringResource(if (at.offer == null) R.string.study_title else R.string.study_ask, name),
+                        stringResource(
+                            if (at.offer == null) R.string.laptops_study_title else R.string.laptops_study_ask,
+                            name,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
                     IconButton(onBack) {
-                        Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back))
+                        Icon(painterResource(R.drawable.laptops_ic_back), stringResource(R.string.laptops_back))
                     }
                 },
             )
@@ -111,13 +114,13 @@ internal fun Study(
             item { Head(at, onLook, Modifier.wide()) }
             val list = at.list ?: return@LazyColumn
             if (list.onList.isNotEmpty()) {
-                item { Heading(stringResource(R.string.study_on_list), Modifier.wide()) }
+                item { Heading(stringResource(R.string.laptops_study_on_list), Modifier.wide()) }
                 items(list.onList) { task ->
                     OnList(task, card?.pressing == false, Modifier.wide()) { removing = task.id }
                 }
             }
             if (at.looking || list.weeks.isEmpty()) return@LazyColumn
-            item { Heading(stringResource(R.string.study_choose), Modifier.wide()) }
+            item { Heading(stringResource(R.string.laptops_study_choose), Modifier.wide()) }
             val subjects = list.weeks.map { it.subject }.distinct().size > 1
             items(list.weeks) { week ->
                 val key = "${week.subject} ${week.title}"
@@ -146,14 +149,14 @@ private fun Head(at: Screen.Study, onLook: () -> Unit, modifier: Modifier) =
     Column(modifier, Arrangement.spacedBy(8.dp)) {
         if (at.looking) {
             Quiet(
-                stringResource(R.string.study_asking),
+                stringResource(R.string.laptops_study_asking),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
             LinearProgressIndicator(Modifier.fillMaxWidth())
             return@Column
         }
         val spoken = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
-        val nothing = stringResource(R.string.study_nothing)
+        val nothing = stringResource(R.string.laptops_study_nothing)
         val list = at.list
         when {
             at.refused != null -> Warning(at.refused.text(), spoken)
@@ -163,7 +166,7 @@ private fun Head(at: Screen.Study, onLook: () -> Unit, modifier: Modifier) =
                 // The laptop's own text says already that nothing was changed.
                 val fault = list.fault?.let(::childText)
                 if (fault != null) Warning(fault, spoken)
-                else Warning(stringResource(R.string.study_no_answer), spoken, nothing)
+                else Warning(stringResource(R.string.laptops_study_no_answer), spoken, nothing)
             }
         }
         val time = seen(list?.at.orEmpty(), at.day)
@@ -173,18 +176,23 @@ private fun Head(at: Screen.Study, onLook: () -> Unit, modifier: Modifier) =
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             if (list != null && time.isNotEmpty()) {
-                Quiet(stringResource(if (list.state == READY) R.string.study_as_of else R.string.study_old, time))
+                Quiet(
+                    stringResource(
+                        if (list.state == READY) R.string.laptops_study_as_of else R.string.laptops_study_old,
+                        time,
+                    )
+                )
             }
             // Another wrong password would bring the laptop closer to shutting this phone out.
             if (at.trouble != Trouble.WRONG_PASSWORD) {
-                TextButton(onLook, enabled = !at.busy) { Text(stringResource(R.string.study_look)) }
+                TextButton(onLook, enabled = !at.busy) { Text(stringResource(R.string.laptops_study_look)) }
             }
         }
         if (list?.state == READY) {
-            if (list.weeks.isEmpty()) Text(stringResource(R.string.study_empty))
-            if (list.missing == null) Quiet(stringResource(R.string.study_missing_unknown))
+            if (list.weeks.isEmpty()) Text(stringResource(R.string.laptops_study_empty))
+            if (list.missing == null) Quiet(stringResource(R.string.laptops_study_missing_unknown))
             else if (list.missing > 0) {
-                Quiet(pluralStringResource(R.plurals.study_missing, list.missing, list.missing))
+                Quiet(pluralStringResource(R.plurals.laptops_study_missing, list.missing, list.missing))
             }
         }
     }
@@ -200,19 +208,19 @@ private fun Heading(text: String, modifier: Modifier) = Text(
 @Composable
 internal fun questions(closed: Int?, total: Int?, right: Int?): String? =
     if (closed == null || total == null || right == null) null
-    else stringResource(R.string.study_questions, closed, total, right)
+    else stringResource(R.string.laptops_study_questions, closed, total, right)
 
 @Composable
 private fun OnList(task: StudyTask, can: Boolean, modifier: Modifier, onRemove: () -> Unit) =
     Row(modifier, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         val title = childText(task.title)
-        val spoken = stringResource(R.string.study_remove_spoken, title)
+        val spoken = stringResource(R.string.laptops_study_remove_spoken, title)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
             Text(title)
             questions(task.closed, task.total, task.right)?.let { Quiet(it) }
         }
         TextButton(onRemove, Modifier.semantics { contentDescription = spoken }, can) {
-            Text(stringResource(R.string.remove_do))
+            Text(stringResource(R.string.laptops_remove_do))
         }
     }
 
@@ -236,9 +244,11 @@ private fun Week(
             Modifier.weight(1f), FontWeight.SemiBold,
         )
         if (week.themes.isNotEmpty()) {
-            val spoken = stringResource(if (open) R.string.study_hide_spoken else R.string.study_themes_spoken, title)
+            val spoken = stringResource(
+                if (open) R.string.laptops_study_hide_spoken else R.string.laptops_study_themes_spoken, title,
+            )
             TextButton(onOpen, Modifier.semantics { contentDescription = spoken }) {
-                Text(stringResource(if (open) R.string.study_hide else R.string.study_themes))
+                Text(stringResource(if (open) R.string.laptops_study_hide else R.string.laptops_study_themes))
             }
         }
     }
@@ -288,10 +298,10 @@ private fun Pickable(
 @Composable
 private fun WhoLooks(at: Screen.Study, onOpens: (Boolean) -> Unit, modifier: Modifier) = Column(modifier) {
     HorizontalDivider()
-    Heading(stringResource(R.string.study_when_done), Modifier)
+    Heading(stringResource(R.string.laptops_study_when_done), Modifier)
     Column(Modifier.selectableGroup()) {
-        Choice(stringResource(R.string.study_opens), at.opens) { onOpens(true) }
-        Choice(stringResource(R.string.study_i_look), !at.opens) { onOpens(false) }
+        Choice(stringResource(R.string.laptops_study_opens), at.opens) { onOpens(true) }
+        Choice(stringResource(R.string.laptops_study_i_look), !at.opens) { onOpens(false) }
     }
 }
 
@@ -303,13 +313,13 @@ private fun NextBar(at: Screen.Study, onPreview: () -> Unit) = Surface(
     Column(Modifier.navigationBarsPadding().padding(16.dp, 8.dp), Arrangement.spacedBy(4.dp)) {
         val count = at.ticked.size
         if (at.trying) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (count >= MOST_PICKS) Quiet(stringResource(R.string.study_most, MOST_PICKS))
+        if (count >= MOST_PICKS) Quiet(stringResource(R.string.laptops_study_most, MOST_PICKS))
         Button(onPreview, Modifier.fillMaxWidth(), enabled = count > 0 && !at.busy) {
             Text(
                 when {
-                    at.trying -> stringResource(R.string.study_trying)
-                    count == 0 -> stringResource(R.string.study_tick)
-                    else -> pluralStringResource(R.plurals.study_next, count, count)
+                    at.trying -> stringResource(R.string.laptops_study_trying)
+                    count == 0 -> stringResource(R.string.laptops_study_tick)
+                    else -> pluralStringResource(R.plurals.laptops_study_next, count, count)
                 }
             )
         }
@@ -336,36 +346,36 @@ private fun Offer(
     for (task in preview.tasks) {
         Column(Modifier.wide().semantics(mergeDescendants = true) {}) {
             Text(childText(task.title), style = MaterialTheme.typography.titleMedium)
-            Quiet(pluralStringResource(R.plurals.study_theme_count, task.themes, task.themes))
-            Quiet(stringResource(R.string.study_left, task.left, task.total, task.right))
+            Quiet(pluralStringResource(R.plurals.laptops_study_theme_count, task.themes, task.themes))
+            Quiet(stringResource(R.string.laptops_study_left, task.left, task.total, task.right))
         }
     }
     HorizontalDivider(Modifier.wide())
     if (preview.enforced) {
         Text(
             stringResource(
-                if (preview.countsFrom == offer.tried.day) R.string.study_counts_today
-                else R.string.study_counts_tomorrow
+                if (preview.countsFrom == offer.tried.day) R.string.laptops_study_counts_today
+                else R.string.laptops_study_counts_tomorrow
             ),
             Modifier.wide(),
         )
     } else {
-        Warning(stringResource(R.string.study_not_enforced), Modifier.wide())
+        Warning(stringResource(R.string.laptops_study_not_enforced), Modifier.wide())
     }
     Text(
-        if (preview.opens) stringResource(R.string.study_opens_text, preview.minRight)
-        else stringResource(R.string.study_i_look_text),
+        if (preview.opens) stringResource(R.string.laptops_study_opens_text, preview.minRight)
+        else stringResource(R.string.laptops_study_i_look_text),
         Modifier.wide(),
     )
-    if (preview.blocked) Warning(stringResource(R.string.study_blocked), Modifier.wide())
+    if (preview.blocked) Warning(stringResource(R.string.laptops_study_blocked), Modifier.wide())
     if (preview.missing == null) {
-        Warning(stringResource(R.string.study_add_missing_unknown), Modifier.wide())
+        Warning(stringResource(R.string.laptops_study_add_missing_unknown), Modifier.wide())
     } else if (preview.missing > 0) {
         Warning(
-            pluralStringResource(R.plurals.study_add_missing, preview.missing, preview.missing),
+            pluralStringResource(R.plurals.laptops_study_add_missing, preview.missing, preview.missing),
             Modifier.wide(),
         )
     }
-    Button(onAdd, Modifier.wide(), enabled = can) { Text(stringResource(R.string.study_add)) }
-    TextButton(onBack) { Text(stringResource(R.string.study_back)) }
+    Button(onAdd, Modifier.wide(), enabled = can) { Text(stringResource(R.string.laptops_study_add)) }
+    TextButton(onBack) { Text(stringResource(R.string.laptops_study_back)) }
 }

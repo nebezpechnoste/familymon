@@ -48,7 +48,7 @@ internal fun Timeline(
             title = { Text(card?.laptop?.label.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
                 IconButton(onBack) {
-                    Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back))
+                    Icon(painterResource(R.drawable.laptops_ic_back), stringResource(R.string.laptops_back))
                 }
             },
         )
@@ -83,13 +83,13 @@ private fun Head(at: Screen.Timeline, today: LocalDate, onDay: (LocalDate?) -> U
         style = MaterialTheme.typography.titleMedium,
     )
     FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-        TextButton({ onDay(shown.minusDays(1)) }) { Text(stringResource(R.string.day_before)) }
+        TextButton({ onDay(shown.minusDays(1)) }) { Text(stringResource(R.string.laptops_day_before)) }
         TextButton({ onDay(shown.plusDays(1)) }, enabled = shown < today) {
-            Text(stringResource(R.string.day_after))
+            Text(stringResource(R.string.laptops_day_after))
         }
     }
     if (at.loading) {
-        Text(stringResource(R.string.timeline_loading))
+        Text(stringResource(R.string.laptops_timeline_loading))
         LinearProgressIndicator(Modifier.fillMaxWidth())
         return
     }
@@ -97,21 +97,21 @@ private fun Head(at: Screen.Timeline, today: LocalDate, onDay: (LocalDate?) -> U
     if (day == null) {
         Warning(troubleText(at.trouble)) {
             if (at.trouble != Trouble.WRONG_PASSWORD) {
-                TextButton({ onDay(at.date) }) { Text(stringResource(R.string.try_again)) }
+                TextButton({ onDay(at.date) }) { Text(stringResource(R.string.laptops_try_again)) }
             }
         }
         return
     }
-    day.schoolBreak?.let { Text(stringResource(R.string.school_break, it)) }
+    day.schoolBreak?.let { Text(stringResource(R.string.laptops_school_break, it)) }
     if (day.routines.isNotEmpty()) {
         val spans = day.routines.map {
-            it.label + " " + stringResource(R.string.time_span, clock(it.start), clock(it.end))
+            it.label + " " + stringResource(R.string.laptops_time_span, clock(it.start), clock(it.end))
         }
-        Text(stringResource(R.string.by_hand, spans.joinToString(", ")))
+        Text(stringResource(R.string.laptops_by_hand, spans.joinToString(", ")))
     }
     val totals = day.secondsPerCategory.filterValues { it > 0 }.toList().sortedByDescending { it.second }
     if (totals.isEmpty()) {
-        Text(stringResource(R.string.timeline_empty))
+        Text(stringResource(R.string.laptops_timeline_empty))
     } else {
         Shares(totals)
         FlowRow(
@@ -125,12 +125,12 @@ private fun Head(at: Screen.Timeline, today: LocalDate, onDay: (LocalDate?) -> U
 @Composable
 internal fun troubleText(trouble: Trouble?): String = stringResource(
     when (trouble) {
-        Trouble.WRONG_KEY -> R.string.wrong_key_text
-        Trouble.WRONG_PASSWORD -> R.string.wrong_password_text
-        Trouble.TOO_MANY_TRIES -> R.string.too_many_tries_text
-        Trouble.TOO_OLD -> R.string.too_old
-        Trouble.NO_ANSWER -> R.string.day_no_answer
-        else -> R.string.odd_answer
+        Trouble.WRONG_KEY -> R.string.laptops_wrong_key_text
+        Trouble.WRONG_PASSWORD -> R.string.laptops_wrong_password_text
+        Trouble.TOO_MANY_TRIES -> R.string.laptops_too_many_tries_text
+        Trouble.TOO_OLD -> R.string.laptops_too_old
+        Trouble.NO_ANSWER -> R.string.laptops_day_no_answer
+        else -> R.string.laptops_odd_answer
     }
 )
 
@@ -140,7 +140,7 @@ private fun Entry(block: TimeBlock, modifier: Modifier) =
         HorizontalDivider()
         FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Text(
-                stringResource(R.string.time_span, clock(block.start), clock(block.end)),
+                stringResource(R.string.laptops_time_span, clock(block.start), clock(block.end)),
                 fontWeight = FontWeight.SemiBold,
             )
             Text(duration(block.durationSeconds), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -153,15 +153,15 @@ private fun Entry(block: TimeBlock, modifier: Modifier) =
             if (block.also.isNotEmpty()) {
                 val names = block.also.map { categoryTitle(it) }
                 Text(
-                    stringResource(R.string.also, names.joinToString(", ")),
+                    stringResource(R.string.laptops_also, names.joinToString(", ")),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        block.conflictSubject?.let { Warning(stringResource(R.string.during_lesson, childText(it))) }
+        block.conflictSubject?.let { Warning(stringResource(R.string.laptops_during_lesson, childText(it))) }
         if (block.personalTime) {
-            Text(stringResource(R.string.personal_time), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.laptops_personal_time), style = MaterialTheme.typography.bodyMedium)
         } else {
             block.app?.let(::childText)?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium)

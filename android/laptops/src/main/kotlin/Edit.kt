@@ -64,11 +64,11 @@ internal fun Edit(
                 Text(
                     when (draft.step) {
                         Step.ADDRESS -> stringResource(
-                            if (draft.id == null) R.string.step_address else R.string.step_pair_again
+                            if (draft.id == null) R.string.laptops_step_address else R.string.laptops_step_pair_again
                         )
-                        Step.CODE -> stringResource(R.string.step_code)
-                        Step.LOGIN -> stringResource(R.string.step_login)
-                        Step.CHANGE -> stringResource(R.string.step_change, draft.label)
+                        Step.CODE -> stringResource(R.string.laptops_step_code)
+                        Step.LOGIN -> stringResource(R.string.laptops_step_login)
+                        Step.CHANGE -> stringResource(R.string.laptops_step_change, draft.label)
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -76,7 +76,7 @@ internal fun Edit(
             },
             navigationIcon = {
                 IconButton(onBack) {
-                    Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back))
+                    Icon(painterResource(R.drawable.laptops_ic_back), stringResource(R.string.laptops_back))
                 }
             },
         )
@@ -104,12 +104,12 @@ internal fun Edit(
                 LabelField(draft, onEdit)
                 AddressField(draft, onEdit)
                 UserField(draft, onEdit)
-                PasswordField(draft, stringResource(R.string.password_keep_hint), onEdit)
+                PasswordField(draft, stringResource(R.string.laptops_password_keep_hint), onEdit)
             }
         }
         draft.error?.let { Warning(stringResource(it.text())) }
         if (draft.busy) {
-            Text(stringResource(R.string.busy))
+            Text(stringResource(R.string.laptops_busy))
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         Button(
@@ -120,20 +120,20 @@ internal fun Edit(
             Text(
                 stringResource(
                     when (draft.step) {
-                        Step.ADDRESS -> R.string.connect
-                        Step.CODE -> R.string.code_same
-                        Step.LOGIN -> R.string.log_in
-                        Step.CHANGE -> R.string.save
+                        Step.ADDRESS -> R.string.laptops_connect
+                        Step.CODE -> R.string.laptops_code_same
+                        Step.LOGIN -> R.string.laptops_log_in
+                        Step.CHANGE -> R.string.laptops_save
                     }
                 )
             )
         }
         if (draft.step == Step.CODE) {
-            OutlinedButton(onBack, Modifier.fillMaxWidth()) { Text(stringResource(R.string.cancel)) }
+            OutlinedButton(onBack, Modifier.fillMaxWidth()) { Text(stringResource(R.string.laptops_cancel)) }
         }
         if (draft.step == Step.CHANGE) {
             OutlinedButton(onPairAgain, Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.pair_again))
+                Text(stringResource(R.string.laptops_pair_again))
             }
             Remove(draft.label, onForget)
         }
@@ -141,21 +141,21 @@ internal fun Edit(
 }
 
 private fun DraftError.text() = when (this) {
-    DraftError.NO_LABEL -> R.string.err_no_label
-    DraftError.BAD_ADDRESS -> R.string.err_bad_address
-    DraftError.NO_ANSWER -> R.string.err_no_answer
-    DraftError.ALREADY_PAIRED -> R.string.err_already_paired
-    DraftError.NO_LOGIN -> R.string.err_no_login
-    DraftError.WRONG_PASSWORD -> R.string.err_wrong_password
-    DraftError.TOO_MANY_TRIES -> R.string.too_many_tries_text
-    DraftError.TOO_OLD -> R.string.too_old
-    DraftError.WRONG_KEY -> R.string.err_wrong_key
-    DraftError.ODD_ANSWER -> R.string.odd_answer
+    DraftError.NO_LABEL -> R.string.laptops_err_no_label
+    DraftError.BAD_ADDRESS -> R.string.laptops_err_bad_address
+    DraftError.NO_ANSWER -> R.string.laptops_err_no_answer
+    DraftError.ALREADY_PAIRED -> R.string.laptops_err_already_paired
+    DraftError.NO_LOGIN -> R.string.laptops_err_no_login
+    DraftError.WRONG_PASSWORD -> R.string.laptops_err_wrong_password
+    DraftError.TOO_MANY_TRIES -> R.string.laptops_too_many_tries_text
+    DraftError.TOO_OLD -> R.string.laptops_too_old
+    DraftError.WRONG_KEY -> R.string.laptops_err_wrong_key
+    DraftError.ODD_ANSWER -> R.string.laptops_odd_answer
 }
 
 @Composable
 private fun Code(draft: Draft) {
-    Text(stringResource(R.string.code_text))
+    Text(stringResource(R.string.laptops_code_text))
     SelectionContainer {
         Text(
             phoneCode(draft.pin.orEmpty()),
@@ -164,9 +164,9 @@ private fun Code(draft: Draft) {
             fontWeight = FontWeight.Bold,
         )
     }
-    Text(stringResource(R.string.code_compare))
+    Text(stringResource(R.string.laptops_code_compare))
     Text("sudo familymonctl dashboard-cert", fontFamily = FontFamily.Monospace)
-    Text(stringResource(R.string.code_warning))
+    Text(stringResource(R.string.laptops_code_warning))
 }
 
 @Composable
@@ -190,20 +190,20 @@ private fun Field(
 
 @Composable
 private fun LabelField(draft: Draft, onEdit: ((Draft) -> Draft) -> Unit) = Field(
-    draft, draft.label, stringResource(R.string.label), stringResource(R.string.label_hint),
+    draft, draft.label, stringResource(R.string.laptops_label), stringResource(R.string.laptops_label_hint),
     { text -> onEdit { it.copy(label = text, error = null) } },
 )
 
 @Composable
 private fun AddressField(draft: Draft, onEdit: ((Draft) -> Draft) -> Unit) = Field(
-    draft, draft.address, stringResource(R.string.address), stringResource(R.string.address_hint),
+    draft, draft.address, stringResource(R.string.laptops_address), stringResource(R.string.laptops_address_hint),
     { text -> onEdit { it.copy(address = text, error = null) } },
     KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
 )
 
 @Composable
 private fun UserField(draft: Draft, onEdit: ((Draft) -> Draft) -> Unit) = Field(
-    draft, draft.user, stringResource(R.string.user), stringResource(R.string.user_hint),
+    draft, draft.user, stringResource(R.string.laptops_user), stringResource(R.string.laptops_user_hint),
     { text -> onEdit { it.copy(user = text, error = null) } },
     KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
 )
@@ -221,7 +221,7 @@ private fun PasswordField(draft: Draft, hint: String?, onEdit: ((Draft) -> Draft
         typed,
         Modifier.fillMaxWidth(),
         enabled = !draft.busy,
-        label = { Text(stringResource(R.string.password)) },
+        label = { Text(stringResource(R.string.laptops_password)) },
         supportingText = hint?.let { { Text(it) } },
     )
 }
@@ -230,19 +230,19 @@ private fun PasswordField(draft: Draft, hint: String?, onEdit: ((Draft) -> Draft
 private fun Remove(label: String, onForget: () -> Unit) {
     var asking by rememberSaveable { mutableStateOf(false) }
     TextButton({ asking = true }, Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
+        Text(stringResource(R.string.laptops_remove), color = MaterialTheme.colorScheme.error)
     }
     if (asking) {
         AlertDialog(
             onDismissRequest = { asking = false },
             confirmButton = {
-                TextButton(onForget) { Text(stringResource(R.string.remove_do)) }
+                TextButton(onForget) { Text(stringResource(R.string.laptops_remove_do)) }
             },
             dismissButton = {
-                TextButton({ asking = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton({ asking = false }) { Text(stringResource(R.string.laptops_cancel)) }
             },
-            title = { Text(stringResource(R.string.remove_ask, label)) },
-            text = { Text(stringResource(R.string.remove_text)) },
+            title = { Text(stringResource(R.string.laptops_remove_ask, label)) },
+            text = { Text(stringResource(R.string.laptops_remove_text)) },
         )
     }
 }

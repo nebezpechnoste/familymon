@@ -13,6 +13,8 @@ android {
     }
     buildToolsVersion = "36.0.0"
     defaultConfig { minSdk = 26 }
+    // An app's text silently wins over one of the same name here. Lint refuses names without this.
+    resourcePrefix = "update_"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

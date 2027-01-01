@@ -182,7 +182,7 @@ internal fun Home(
                 title = { Text(title) },
                 actions = {
                     IconButton(onAdd) {
-                        Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_laptop))
+                        Icon(painterResource(R.drawable.laptops_ic_add), stringResource(R.string.laptops_add_laptop))
                     }
                 },
             )
@@ -197,8 +197,8 @@ internal fun Home(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (lost) item {
-                    Warning(stringResource(R.string.lost_text), Modifier.wide()) {
-                        TextButton(onLostSeen) { Text(stringResource(R.string.close)) }
+                    Warning(stringResource(R.string.laptops_lost_text), Modifier.wide()) {
+                        TextButton(onLostSeen) { Text(stringResource(R.string.laptops_close)) }
                     }
                 }
                 if (top != null) item { Box(Modifier.wide()) { top() } }
@@ -212,11 +212,11 @@ internal fun Home(
                         Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            stringResource(R.string.empty_title),
+                            stringResource(R.string.laptops_empty_title),
                             style = MaterialTheme.typography.headlineSmall,
                         )
-                        Text(stringResource(R.string.empty_text))
-                        Button(onAdd) { Text(stringResource(R.string.add_laptop)) }
+                        Text(stringResource(R.string.laptops_empty_text))
+                        Button(onAdd) { Text(stringResource(R.string.laptops_add_laptop)) }
                     }
                 }
                 items(cards.orEmpty(), key = { it.laptop.id }) { card ->
@@ -261,14 +261,14 @@ internal fun NetworkRequest(network: Network, onAllow: () -> Unit, modifier: Mod
     ) {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
             Text(
-                stringResource(R.string.network_title),
+                stringResource(R.string.laptops_network_title),
                 Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )
-            Text(stringResource(if (denied) R.string.network_denied else R.string.network_text))
-            if (denied) Text(stringResource(R.string.network_settings_hint))
+            Text(stringResource(if (denied) R.string.laptops_network_denied else R.string.laptops_network_text))
+            if (denied) Text(stringResource(R.string.laptops_network_settings_hint))
             Button(onAllow) {
-                Text(stringResource(if (denied) R.string.network_settings else R.string.network_allow))
+                Text(stringResource(if (denied) R.string.laptops_network_settings else R.string.laptops_network_allow))
             }
         }
     }
@@ -325,12 +325,12 @@ private fun LaptopCard(
                 fontWeight = FontWeight.SemiBold,
             )
             if (card.readAt != null) {
-                Quiet(stringResource(R.string.as_of, card.readAt.toLocalTime().hhmm()))
+                Quiet(stringResource(R.string.laptops_as_of, card.readAt.toLocalTime().hhmm()))
             }
         }
         if (card.trouble != null) TroubleBox(card, onChange, onPairAgain)
         if (card.state == null) {
-            if (card.trouble == null && network) Quiet(stringResource(R.string.reading))
+            if (card.trouble == null && network) Quiet(stringResource(R.string.laptops_reading))
         } else {
             val known = Modifier.alpha(if (fresh) 1f else 0.55f)
             Column(known, Arrangement.spacedBy(10.dp)) {
@@ -347,9 +347,9 @@ private fun LaptopCard(
         if (!card.byList) card.notice?.let { NoticeBox(it, onNoticeSeen) }
         FillRow {
             TextButton(onTimeline, enabled = network && card.trouble != Trouble.WRONG_PASSWORD) {
-                Text(stringResource(R.string.timeline))
+                Text(stringResource(R.string.laptops_timeline))
             }
-            TextButton(onChange) { Text(stringResource(R.string.change)) }
+            TextButton(onChange) { Text(stringResource(R.string.laptops_change)) }
         }
     }
 }
@@ -366,26 +366,26 @@ internal fun Quiet(text: String, modifier: Modifier = Modifier) = Text(
 private fun TroubleBox(card: Card, onChange: () -> Unit, onPairAgain: () -> Unit) {
     val since = card.troubleSince?.toLocalTime()?.hhmm().orEmpty()
     val (title, text) = when (card.trouble) {
-        Trouble.NO_ANSWER -> stringResource(R.string.no_answer_since, since) to
+        Trouble.NO_ANSWER -> stringResource(R.string.laptops_no_answer_since, since) to
             stringResource(
-                if (card.state != null) R.string.no_answer_text else R.string.no_answer_never
+                if (card.state != null) R.string.laptops_no_answer_text else R.string.laptops_no_answer_never
             )
         Trouble.WRONG_KEY ->
-            stringResource(R.string.wrong_key) to stringResource(R.string.wrong_key_text)
+            stringResource(R.string.laptops_wrong_key) to stringResource(R.string.laptops_wrong_key_text)
         Trouble.WRONG_PASSWORD ->
-            stringResource(R.string.wrong_password) to stringResource(R.string.wrong_password_text)
+            stringResource(R.string.laptops_wrong_password) to stringResource(R.string.laptops_wrong_password_text)
         Trouble.TOO_MANY_TRIES ->
-            stringResource(R.string.too_many_tries) to stringResource(R.string.too_many_tries_text)
-        Trouble.TOO_OLD -> stringResource(R.string.too_old) to stringResource(R.string.too_old_text)
-        Trouble.TOO_NEW -> stringResource(R.string.too_new) to stringResource(R.string.too_new_text)
-        Trouble.ODD_ANSWER, null -> stringResource(R.string.odd_answer) to ""
+            stringResource(R.string.laptops_too_many_tries) to stringResource(R.string.laptops_too_many_tries_text)
+        Trouble.TOO_OLD -> stringResource(R.string.laptops_too_old) to stringResource(R.string.laptops_too_old_text)
+        Trouble.TOO_NEW -> stringResource(R.string.laptops_too_new) to stringResource(R.string.laptops_too_new_text)
+        Trouble.ODD_ANSWER, null -> stringResource(R.string.laptops_odd_answer) to ""
     }
     Warning(text, title = title, buttons = when (card.trouble) {
         Trouble.WRONG_KEY -> {
-            { TextButton(onPairAgain) { Text(stringResource(R.string.pair_again)) } }
+            { TextButton(onPairAgain) { Text(stringResource(R.string.laptops_pair_again)) } }
         }
         Trouble.WRONG_PASSWORD -> {
-            { TextButton(onChange) { Text(stringResource(R.string.enter_password)) } }
+            { TextButton(onChange) { Text(stringResource(R.string.laptops_enter_password)) } }
         }
         else -> null
     })
@@ -395,17 +395,17 @@ private fun TroubleBox(card: Card, onChange: () -> Unit, onPairAgain: () -> Unit
 
 @Composable
 internal fun routineTitle(name: String, fallback: String = name): String = when (name) {
-    SCHOOL -> stringResource(R.string.school)
-    FREE -> stringResource(R.string.free)
-    BEDTIME -> stringResource(R.string.bedtime)
-    BREAK -> stringResource(R.string.take_break)
+    SCHOOL -> stringResource(R.string.laptops_school)
+    FREE -> stringResource(R.string.laptops_free)
+    BEDTIME -> stringResource(R.string.laptops_bedtime)
+    BREAK -> stringResource(R.string.laptops_take_break)
     else -> fallback
 }
 
 @Composable
 private fun span(r: Routine): String =
-    if (r.restOfDay) stringResource(R.string.rest_of_day)
-    else stringResource(R.string.until, clock(r.end))
+    if (r.restOfDay) stringResource(R.string.laptops_rest_of_day)
+    else stringResource(R.string.laptops_until, clock(r.end))
 
 @Composable
 private fun Now(state: State) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -413,45 +413,45 @@ private fun Now(state: State) = Column(verticalArrangement = Arrangement.spacedB
     val title = routine?.let { routineTitle(it.active, it.label) }.orEmpty()
     Text(
         when {
-            routine == null -> stringResource(R.string.on_schedule)
+            routine == null -> stringResource(R.string.laptops_on_schedule)
             routine.pending ->
-                stringResource(R.string.routine_pending, title, clock(routine.start), span(routine))
-            else -> stringResource(R.string.routine_now, title, span(routine))
+                stringResource(R.string.laptops_routine_pending, title, clock(routine.start), span(routine))
+            else -> stringResource(R.string.laptops_routine_now, title, span(routine))
         },
         style = MaterialTheme.typography.titleMedium,
     )
     routine?.then?.let {
-        Text(stringResource(R.string.routine_then, routineTitle(it.active, it.label), span(it)))
+        Text(stringResource(R.string.laptops_routine_then, routineTitle(it.active, it.label), span(it)))
     }
     val subject = state.block.subject?.takeIf { it.isNotBlank() }?.let(::childText)
     val until = state.block.until?.takeIf { it.isNotBlank() }
     Text(
         when {
-            state.todo?.holds == true -> stringResource(R.string.block_todo)
-            !state.block.up -> stringResource(R.string.block_down)
+            state.todo?.holds == true -> stringResource(R.string.laptops_block_todo)
+            !state.block.up -> stringResource(R.string.laptops_block_down)
             subject != null && until != null ->
-                stringResource(R.string.block_up_subject_until, subject, until)
-            subject != null -> stringResource(R.string.block_up_subject, subject)
-            until != null -> stringResource(R.string.block_up_until, until)
-            else -> stringResource(R.string.block_up)
+                stringResource(R.string.laptops_block_up_subject_until, subject, until)
+            subject != null -> stringResource(R.string.laptops_block_up_subject, subject)
+            until != null -> stringResource(R.string.laptops_block_up_until, until)
+            else -> stringResource(R.string.laptops_block_up)
         }
     )
     if (state.games?.off == true) {
         val from = clock(state.games.from.orEmpty())
         Text(
-            if (from.isEmpty()) stringResource(R.string.no_games)
-            else stringResource(R.string.no_games_from, from),
+            if (from.isEmpty()) stringResource(R.string.laptops_no_games)
+            else stringResource(R.string.laptops_no_games_from, from),
             fontWeight = FontWeight.SemiBold,
         )
-        if (state.games.failing) Text(stringResource(R.string.no_games_failing))
+        if (state.games.failing) Text(stringResource(R.string.laptops_no_games_failing))
     }
     when (state.youtube?.byHand) {
-        BLOCK -> R.string.youtube_blocked
-        ALLOW -> R.string.youtube_allowed
+        BLOCK -> R.string.laptops_youtube_blocked
+        ALLOW -> R.string.laptops_youtube_allowed
         else -> null
     }?.let { Text(stringResource(it), fontWeight = FontWeight.SemiBold) }
-    if (state.youtube?.failing == true) Text(stringResource(R.string.youtube_failing))
-    state.schoolBreak?.let { Text(stringResource(R.string.school_break, it)) }
+    if (state.youtube?.failing == true) Text(stringResource(R.string.laptops_youtube_failing))
+    state.schoolBreak?.let { Text(stringResource(R.string.laptops_school_break, it)) }
     Recording(state)
 }
 
@@ -460,13 +460,13 @@ private fun Recording(state: State) {
     val beat = state.heartbeat
     val text = stringResource(
         when (beat?.status) {
-            "ok" -> R.string.capture_ok
-            "idle" -> R.string.capture_idle
-            "never" -> R.string.capture_never
-            "stale" -> R.string.capture_stale
-            "dead" -> R.string.capture_dead
-            "watcher_down" -> R.string.capture_watcher
-            else -> R.string.capture_unknown
+            "ok" -> R.string.laptops_capture_ok
+            "idle" -> R.string.laptops_capture_idle
+            "never" -> R.string.laptops_capture_never
+            "stale" -> R.string.laptops_capture_stale
+            "dead" -> R.string.laptops_capture_dead
+            "watcher_down" -> R.string.laptops_capture_watcher
+            else -> R.string.laptops_capture_unknown
         }
     )
     if (beat?.status in setOf("ok", "idle", "never")) {
@@ -474,13 +474,13 @@ private fun Recording(state: State) {
     } else {
         val age = beat?.ageSeconds
         Warning(
-            if (age == null) text else stringResource(R.string.capture_last, text, duration(age))
+            if (age == null) text else stringResource(R.string.laptops_capture_last, text, duration(age))
         )
     }
     val failed = state.captureProblems["capture_failed"] ?: 0
     val forged = state.captureProblems["capture_tamper"] ?: 0
-    if (failed > 0) Warning(stringResource(R.string.capture_failed, failed))
-    if (forged > 0) Warning(stringResource(R.string.capture_tamper, forged))
+    if (failed > 0) Warning(stringResource(R.string.laptops_capture_failed, failed))
+    if (forged > 0) Warning(stringResource(R.string.laptops_capture_tamper, forged))
 }
 
 @Composable
@@ -495,31 +495,31 @@ private fun Figure(name: String, value: String) = FlowRow(
 
 @Composable
 private fun timeName(hhmm: String) =
-    if (hhmm == "24:00") stringResource(R.string.midnight) else hhmm
+    if (hhmm == "24:00") stringResource(R.string.laptops_midnight) else hhmm
 
 @Composable
 private fun Figures(state: State) {
-    val limits = state.limits ?: return Quiet(stringResource(R.string.limits_unknown))
+    val limits = state.limits ?: return Quiet(stringResource(R.string.laptops_limits_unknown))
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val left = limits.gamesLeftSeconds
         val limit = limits.gamesLimitSeconds
         if (left != null && limit != null) {
             Figure(
-                stringResource(R.string.games_left),
-                if (left < 1) stringResource(R.string.games_none_left, duration(limit))
-                else stringResource(R.string.games_left_value, duration(left), duration(limit)),
+                stringResource(R.string.laptops_games_left),
+                if (left < 1) stringResource(R.string.laptops_games_none_left, duration(limit))
+                else stringResource(R.string.laptops_games_left_value, duration(left), duration(limit)),
             )
         }
-        limits.timeLeftSeconds?.let { Figure(stringResource(R.string.time_left), duration(it)) }
+        limits.timeLeftSeconds?.let { Figure(stringResource(R.string.laptops_time_left), duration(it)) }
         val until = limits.openUntil
         when {
             !limits.openNow ->
-                Figure(stringResource(R.string.laptop), stringResource(R.string.closed_now))
+                Figure(stringResource(R.string.laptops_laptop), stringResource(R.string.laptops_closed_now))
             until != null -> Figure(
-                stringResource(R.string.open_until),
+                stringResource(R.string.laptops_open_until),
                 timeName(until).let {
                     // During the notice of a break it closes earlier than the extra time says.
-                    if (state.extra.openUntil == until) stringResource(R.string.open_until_extra, it)
+                    if (state.extra.openUntil == until) stringResource(R.string.laptops_open_until_extra, it)
                     else it
                 },
             )
@@ -538,12 +538,12 @@ private fun TodoList(
     onStudy: () -> Unit,
 ) {
     val todo = state.todo ?: return
-    if (todo.error != null) return Warning(todo.error, title = stringResource(R.string.todo))
+    if (todo.error != null) return Warning(todo.error, title = stringResource(R.string.laptops_todo))
     val buttons = card.trouble == null && state.control.enabled
     val add = buttons && todo.studyTasks
     if (todo.tasks.isEmpty() && !add) return
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Quiet(stringResource(R.string.todo))
+        Quiet(stringResource(R.string.laptops_todo))
         for (task in todo.tasks) {
             // So that a finger already on a button never presses that of the task that takes its place.
             key(state.date, task.id) {
@@ -554,7 +554,7 @@ private fun TodoList(
         }
         if (add) FillRow {
             OutlinedButton(onStudy, enabled = fresh && !card.pressing) {
-                Text(stringResource(R.string.study_add_tasks))
+                Text(stringResource(R.string.laptops_study_add_tasks))
             }
         }
     }
@@ -608,37 +608,41 @@ private fun TaskRow(
             claimed -> Text(
                 stringResource(
                     // The study app said so, not the child.
-                    if (task.study?.finished == true) R.string.todo_finished else R.string.todo_claimed
+                    if (task.study?.finished == true) R.string.laptops_todo_finished else R.string.laptops_todo_claimed
                 ),
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
             )
-            approved -> Quiet(stringResource(R.string.todo_approved))
-            else -> Quiet(stringResource(R.string.todo_open))
+            approved -> Quiet(stringResource(R.string.laptops_todo_approved))
+            else -> Quiet(stringResource(R.string.laptops_todo_open))
         }
         if (!approved && !task.counts) {
-            Quiet(stringResource(if (task.staysAfter(day)) R.string.todo_tomorrow else R.string.todo_not_today))
+            Quiet(
+                stringResource(
+                    if (task.staysAfter(day)) R.string.laptops_todo_tomorrow else R.string.laptops_todo_not_today
+                )
+            )
         }
     }
     if (buttons) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val approve = stringResource(R.string.approve_spoken, title)
-        val sendBack = stringResource(R.string.send_back_spoken, title)
+        val approve = stringResource(R.string.laptops_approve_spoken, title)
+        val sendBack = stringResource(R.string.laptops_send_back_spoken, title)
         val approveHow = Modifier.semantics { contentDescription = approve }
         val sendBackHow = Modifier.semantics { contentDescription = sendBack }
         if (claimed) {
             Button({ onApprove(true) }, approveHow, can, contentPadding = TIGHT) {
-                Text(stringResource(R.string.approve))
+                Text(stringResource(R.string.laptops_approve))
             }
             OutlinedButton({ onApprove(false) }, sendBackHow, can, contentPadding = TIGHT) {
-                Text(stringResource(R.string.send_back))
+                Text(stringResource(R.string.laptops_send_back))
             }
         } else if (approved) {
             TextButton({ onApprove(false) }, sendBackHow, can, contentPadding = TIGHT) {
-                Text(stringResource(R.string.send_back))
+                Text(stringResource(R.string.laptops_send_back))
             }
         } else {
             OutlinedButton({ onApprove(true) }, approveHow, can, contentPadding = TIGHT) {
-                Text(stringResource(R.string.approve))
+                Text(stringResource(R.string.laptops_approve))
             }
         }
     }
@@ -650,7 +654,7 @@ private fun TaskRow(
 private fun Today(state: State) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val all = state.secondsPerCategory.filterValues { it > 0 }.toList().sortedByDescending { it.second }
     if (all.isEmpty()) {
-        Quiet(stringResource(R.string.nothing_today))
+        Quiet(stringResource(R.string.laptops_nothing_today))
     } else {
         Shares(all)
         val rest = all.drop(MOST_PILLS)
@@ -662,7 +666,7 @@ private fun Today(state: State) = Column(verticalArrangement = Arrangement.space
             all.take(MOST_PILLS).forEach { (name, seconds) -> Pill(name, duration(seconds)) }
             if (rest.isNotEmpty()) {
                 Quiet(
-                    stringResource(R.string.other_categories) + " " +
+                    stringResource(R.string.laptops_other_categories) + " " +
                         duration(rest.sumOf { it.second })
                 )
             }
@@ -670,7 +674,7 @@ private fun Today(state: State) = Column(verticalArrangement = Arrangement.space
     }
     if (state.conflicts.isNotEmpty()) {
         Warning(
-            pluralStringResource(R.plurals.conflicts, state.conflicts.size, state.conflicts.size)
+            pluralStringResource(R.plurals.laptops_conflicts, state.conflicts.size, state.conflicts.size)
         )
     }
 }
@@ -723,7 +727,7 @@ private fun Buttons(
     val active = state.routine?.active
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (state.limits?.staysClosed == TIME_USED_UP) {
-            Text(stringResource(R.string.time_used_up), fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.laptops_time_used_up), fontWeight = FontWeight.SemiBold)
         }
         FillRow {
             for (name in listOf(SCHOOL, FREE, BREAK, BEDTIME)) {
@@ -734,11 +738,11 @@ private fun Buttons(
             }
             if (active == BREAK) {
                 OutlinedButton({ onPress(Press.Switch(END_BREAK)) }, enabled = can) {
-                    Text(stringResource(R.string.end_break))
+                    Text(stringResource(R.string.laptops_end_break))
                 }
             } else if (active != null) {
                 OutlinedButton({ onPress(Press.Switch(SCHEDULE)) }, enabled = can) {
-                    Text(stringResource(R.string.back_to_schedule))
+                    Text(stringResource(R.string.laptops_back_to_schedule))
                 }
             }
         }
@@ -750,32 +754,32 @@ private fun Buttons(
         FillRow {
             if (state.games?.off == true) {
                 Button({ onPress(Press.GamesToday(on = true)) }, enabled = can, colors = gamesColors) {
-                    Text(stringResource(R.string.games_again))
+                    Text(stringResource(R.string.laptops_games_again))
                 }
             } else if (limited && state.games != null) {
                 Button({ onAsk(NO_GAMES) }, enabled = can, colors = gamesColors) {
-                    Text(stringResource(R.string.no_games))
+                    Text(stringResource(R.string.laptops_no_games))
                 }
             }
             state.youtube?.let { YouTubeButton(it, can, onPress) }
         }
         if (budget && state.games?.off != true) {
-            Quiet(stringResource(R.string.extra_games))
+            Quiet(stringResource(R.string.laptops_extra_games))
             FillRow {
                 val room = state.extra.gamesMinutesMax - state.extra.gamesMinutesGiven
                 for (minutes in GAME_MINUTES) {
-                    val spoken = stringResource(R.string.plus_minutes_spoken, minutes)
+                    val spoken = stringResource(R.string.laptops_plus_minutes_spoken, minutes)
                     OutlinedButton(
                         { onAsk("$GAMES$minutes") },
                         Modifier.semantics { contentDescription = spoken },
                         can && minutes <= room,
-                    ) { Text(stringResource(R.string.plus_minutes, minutes)) }
+                    ) { Text(stringResource(R.string.laptops_plus_minutes, minutes)) }
                 }
             }
             if (state.extra.gamesMinutesGiven > 0) {
                 Quiet(
                     stringResource(
-                        R.string.extra_given,
+                        R.string.laptops_extra_given,
                         state.extra.gamesMinutesGiven,
                         state.extra.gamesMinutesMax,
                     )
@@ -784,7 +788,7 @@ private fun Buttons(
         }
         FillRow {
             OutlinedButton({ onAsk(OPEN) }, enabled = can) {
-                Text(stringResource(R.string.open_later))
+                Text(stringResource(R.string.laptops_open_later))
             }
         }
         if (card.pressing && !card.byList) Pressing()
@@ -794,7 +798,7 @@ private fun Buttons(
 @Composable
 private fun Pressing() {
     Quiet(
-        stringResource(R.string.pressing),
+        stringResource(R.string.laptops_pressing),
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -852,9 +856,9 @@ private fun YouTubeButton(now: YouTube, can: Boolean, onPress: (Press) -> Unit) 
     Text(
         stringResource(
             when (now.next) {
-                BLOCK -> R.string.youtube_block
-                ALLOW -> R.string.youtube_allow
-                else -> R.string.youtube_usual
+                BLOCK -> R.string.laptops_youtube_block
+                ALLOW -> R.string.laptops_youtube_allow
+                else -> R.string.laptops_youtube_usual
             }
         )
     )
@@ -862,50 +866,50 @@ private fun YouTubeButton(now: YouTube, can: Boolean, onPress: (Press) -> Unit) 
 
 @Composable
 internal fun Notice.Refused.text(): String =
-    reason?.let { stringResource(R.string.refused, it) } ?: stringResource(R.string.refused_no_reason)
+    reason?.let { stringResource(R.string.laptops_refused, it) } ?: stringResource(R.string.laptops_refused_no_reason)
 
 @Composable
 private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
     val text = when (notice) {
         is Notice.Done -> when (val p = notice.press) {
-            is Press.Games -> stringResource(R.string.done_games, p.minutes)
+            is Press.Games -> stringResource(R.string.laptops_done_games, p.minutes)
             is Press.GamesToday ->
-                stringResource(if (p.on) R.string.done_games_on else R.string.done_games_off)
+                stringResource(if (p.on) R.string.laptops_done_games_on else R.string.laptops_done_games_off)
             is Press.YouTubeToday -> stringResource(
                 when (p.to) {
-                    BLOCK -> R.string.done_youtube_block
-                    ALLOW -> R.string.done_youtube_allow
-                    else -> R.string.done_youtube_usual
+                    BLOCK -> R.string.laptops_done_youtube_block
+                    ALLOW -> R.string.laptops_done_youtube_allow
+                    else -> R.string.laptops_done_youtube_usual
                 }
             )
             is Press.Approve -> stringResource(
-                if (p.on) R.string.done_approve else R.string.done_send_back,
+                if (p.on) R.string.laptops_done_approve else R.string.laptops_done_send_back,
                 childText(p.task.title),
             )
             is Press.StudyAdd -> p.preview.tasks.let { tasks ->
-                if (tasks.size == 1) stringResource(R.string.done_study_add, childText(tasks[0].title))
-                else stringResource(R.string.done_study_adds, tasks.size)
+                if (tasks.size == 1) stringResource(R.string.laptops_done_study_add, childText(tasks[0].title))
+                else stringResource(R.string.laptops_done_study_adds, tasks.size)
             }
-            is Press.StudyRemove -> stringResource(R.string.done_study_remove, childText(p.task.title))
+            is Press.StudyRemove -> stringResource(R.string.laptops_done_study_remove, childText(p.task.title))
             Press.StudyLook, is Press.StudyTry -> return // these have a screen of their own
             is Press.OpenUntil -> stringResource(
-                R.string.done_open,
-                if (p.until.hhmm() == "00:00") stringResource(R.string.midnight) else p.until.hhmm(),
+                R.string.laptops_done_open,
+                if (p.until.hhmm() == "00:00") stringResource(R.string.laptops_midnight) else p.until.hhmm(),
             )
             is Press.Switch -> stringResource(
                 when (p.routine) {
-                    SCHOOL -> R.string.done_school
-                    FREE -> R.string.done_free
-                    END_BREAK -> R.string.done_end_break
-                    SCHEDULE -> R.string.done_schedule
-                    else -> R.string.done_locking
+                    SCHOOL -> R.string.laptops_done_school
+                    FREE -> R.string.laptops_done_free
+                    END_BREAK -> R.string.laptops_done_end_break
+                    SCHEDULE -> R.string.laptops_done_schedule
+                    else -> R.string.laptops_done_locking
                 }
             )
         }
         is Notice.Refused -> notice.text()
-        is Notice.StillWorking -> stringResource(R.string.still_working)
-        Notice.NothingHappened -> stringResource(R.string.nothing_happened)
-        Notice.NotKnown -> stringResource(R.string.not_known)
+        is Notice.StillWorking -> stringResource(R.string.laptops_still_working)
+        Notice.NothingHappened -> stringResource(R.string.laptops_nothing_happened)
+        Notice.NotKnown -> stringResource(R.string.laptops_not_known)
     }
     val spoken = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
     if (notice.good || notice is Notice.StillWorking) {
@@ -916,7 +920,7 @@ private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
         ) { Text(if (notice.good) "✓ $text" else text, Modifier.padding(12.dp, 8.dp)) }
     } else {
         Warning(text, spoken) {
-            TextButton(onSeen) { Text(stringResource(R.string.close)) }
+            TextButton(onSeen) { Text(stringResource(R.string.laptops_close)) }
         }
     }
 }

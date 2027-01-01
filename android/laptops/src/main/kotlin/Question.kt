@@ -43,18 +43,18 @@ internal fun Question(card: Card, question: String, onDismiss: () -> Unit, onPre
         question.startsWith(GAMES) -> {
             val minutes = question.removePrefix(GAMES).toIntOrNull() ?: return
             Ask(
-                stringResource(R.string.ask_games, name, minutes),
-                stringResource(R.string.give),
+                stringResource(R.string.laptops_ask_games, name, minutes),
+                stringResource(R.string.laptops_give),
                 onDismiss,
                 { onPress(Press.Games(minutes)) },
-            ) { Text(stringResource(R.string.ask_games_text)) }
+            ) { Text(stringResource(R.string.laptops_ask_games_text)) }
         }
         question == NO_GAMES -> Ask(
-            stringResource(R.string.ask_no_games, name),
-            stringResource(R.string.switch_off),
+            stringResource(R.string.laptops_ask_no_games, name),
+            stringResource(R.string.laptops_switch_off),
             onDismiss,
             { onPress(Press.GamesToday(on = false)) },
-        ) { Text(stringResource(R.string.ask_no_games_text)) }
+        ) { Text(stringResource(R.string.laptops_ask_no_games_text)) }
         question == OPEN -> AskOpen(name, card.state?.limits?.openUntil, onDismiss, onPress)
         else -> AskRoutine(name, question, card.state, onDismiss, onPress)
     }
@@ -63,11 +63,11 @@ internal fun Question(card: Card, question: String, onDismiss: () -> Unit, onPre
 /** Asks before a task from the study app goes off the list. */
 @Composable
 internal fun AskRemove(name: String, task: StudyTask, onDismiss: () -> Unit, onYes: () -> Unit) = Ask(
-    stringResource(R.string.ask_study_remove, name, childText(task.title)),
-    stringResource(R.string.remove_do),
+    stringResource(R.string.laptops_ask_study_remove, name, childText(task.title)),
+    stringResource(R.string.laptops_remove_do),
     onDismiss,
     onYes,
-) { Text(stringResource(R.string.ask_study_remove_text)) }
+) { Text(stringResource(R.string.laptops_ask_study_remove_text)) }
 
 @Composable
 private fun Ask(
@@ -79,7 +79,7 @@ private fun Ask(
 ) = AlertDialog(
     onDismissRequest = onDismiss,
     confirmButton = { TextButton(onYes) { Text(yes) } },
-    dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
+    dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.laptops_cancel)) } },
     title = { Text(title) },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
@@ -124,18 +124,18 @@ private fun AskRoutine(
     val first = soon()
     val picked = rememberTimePickerState(first.hour, first.minute, is24Hour = true)
     Ask(
-        stringResource(R.string.ask_routine, name, routineTitle(routine)),
-        stringResource(R.string.start),
+        stringResource(R.string.laptops_ask_routine, name, routineTitle(routine)),
+        stringResource(R.string.laptops_start),
         onDismiss,
         { onPress(Press.Switch(routine, if (timed) end(routine, picked.time()) else null)) },
     ) {
         Text(
             stringResource(
                 when (routine) {
-                    SCHOOL -> R.string.ask_school
-                    FREE -> R.string.ask_free
-                    BEDTIME -> R.string.ask_bedtime
-                    else -> R.string.ask_break
+                    SCHOOL -> R.string.laptops_ask_school
+                    FREE -> R.string.laptops_ask_free
+                    BEDTIME -> R.string.laptops_ask_bedtime
+                    else -> R.string.laptops_ask_break
                 }
             )
         )
@@ -143,13 +143,13 @@ private fun AskRoutine(
         Column(Modifier.selectableGroup()) {
             Choice(
                 if (routine == BREAK) {
-                    stringResource(R.string.ask_for_minutes, state?.control?.breakMinutes ?: 30)
+                    stringResource(R.string.laptops_ask_for_minutes, state?.control?.breakMinutes ?: 30)
                 } else {
-                    stringResource(R.string.ask_for_day)
+                    stringResource(R.string.laptops_ask_for_day)
                 },
                 !timed,
             ) { timed = false }
-            Choice(stringResource(R.string.ask_until), timed) { timed = true }
+            Choice(stringResource(R.string.laptops_ask_until), timed) { timed = true }
         }
         if (timed) TimeInput(picked)
     }
@@ -164,14 +164,15 @@ private fun Opens(state: State?, end: LocalTime?) {
     val limits = state?.limits ?: return
     val closes = parseTime(limits.openUntil)
     val text = when {
-        limits.staysClosed == TIME_USED_UP -> stringResource(R.string.time_used_up)
+        limits.staysClosed == TIME_USED_UP -> stringResource(R.string.laptops_time_used_up)
         !state.control.opensLaptop ->
-            if (limits.staysClosed != null) stringResource(R.string.opens_not) else return
-        limits.staysClosed == CLOSED_TODAY && end == null -> stringResource(R.string.opens_till_midnight)
-        limits.staysClosed == CLOSED_TODAY -> stringResource(R.string.opens_until)
-        limits.staysClosed != null && end != null -> stringResource(R.string.opens_until_morning)
-        limits.staysClosed != null -> stringResource(R.string.opens_all_night)
-        closes != null && end != null && end > closes -> stringResource(R.string.opens_longer, limits.openUntil.orEmpty())
+            if (limits.staysClosed != null) stringResource(R.string.laptops_opens_not) else return
+        limits.staysClosed == CLOSED_TODAY && end == null -> stringResource(R.string.laptops_opens_till_midnight)
+        limits.staysClosed == CLOSED_TODAY -> stringResource(R.string.laptops_opens_until)
+        limits.staysClosed != null && end != null -> stringResource(R.string.laptops_opens_until_morning)
+        limits.staysClosed != null -> stringResource(R.string.laptops_opens_all_night)
+        closes != null && end != null && end > closes ->
+            stringResource(R.string.laptops_opens_longer, limits.openUntil.orEmpty())
         else -> return
     }
     Text(text, fontWeight = FontWeight.SemiBold)
@@ -199,20 +200,20 @@ private fun AskOpen(
     val first = parseTime(closes)?.takeIf { it.hour < 23 }?.plusMinutes(30) ?: soon()
     val picked = rememberTimePickerState(first.hour, first.minute, is24Hour = true)
     Ask(
-        stringResource(R.string.ask_open, name),
-        stringResource(R.string.set),
+        stringResource(R.string.laptops_ask_open, name),
+        stringResource(R.string.laptops_set),
         onDismiss,
         { onPress(Press.OpenUntil(picked.time())) },
     ) {
         if (closes != null) {
             Text(
                 stringResource(
-                    R.string.ask_open_now,
-                    if (closes == "24:00") stringResource(R.string.midnight) else closes,
+                    R.string.laptops_ask_open_now,
+                    if (closes == "24:00") stringResource(R.string.laptops_midnight) else closes,
                 )
             )
         }
         TimeInput(picked)
-        Text(stringResource(R.string.ask_open_text))
+        Text(stringResource(R.string.laptops_ask_open_text))
     }
 }

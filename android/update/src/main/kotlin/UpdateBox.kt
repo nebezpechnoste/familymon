@@ -56,14 +56,14 @@ fun VersionLine(update: UpdateState, onCheck: () -> Unit, modifier: Modifier = M
 ) {
     Text(
         when (update.note) {
-            UpdateNote.NEWEST -> stringResource(R.string.version_newest, update.version)
-            UpdateNote.NO_ANSWER -> stringResource(R.string.version_no_answer, update.version)
-            else -> stringResource(R.string.version, update.version)
+            UpdateNote.NEWEST -> stringResource(R.string.update_version_newest, update.version)
+            UpdateNote.NO_ANSWER -> stringResource(R.string.update_version_no_answer, update.version)
+            else -> stringResource(R.string.update_version, update.version)
         },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,
     )
     if (update.enabled && update.release == null) {
-        TextButton(onCheck, enabled = !update.checking) { Text(stringResource(R.string.check)) }
+        TextButton(onCheck, enabled = !update.checking) { Text(stringResource(R.string.update_check)) }
     }
 }
