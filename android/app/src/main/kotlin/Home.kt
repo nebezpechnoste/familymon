@@ -81,9 +81,11 @@ private val YOUTUBE_RED = Color(0xFFCC0000)
 @Composable
 fun App(
     model: AppModel,
-    updates: UpdateModel,
     cards: List<Card>?,
     network: Network,
+    title: String,
+    top: (@Composable () -> Unit)?,
+    foot: (@Composable () -> Unit)?,
     onAllow: () -> Unit,
 ) {
     // Kept while another screen is open: what a press there came to is said on the laptop's card.
@@ -104,9 +106,9 @@ fun App(
             onChange = model::edit,
             onPairAgain = model::pairAgain,
             onLostSeen = model::forgetNoticeOfLoss,
-            update = updates.state,
-            onUpdate = updates::install,
-            onCheck = { updates.check(asked = true) },
+            title = title,
+            top = top,
+            foot = foot,
             place = place,
         )
         is Screen.Timeline -> Timeline(
@@ -139,6 +141,7 @@ fun App(
     }
 }
 
+/** `top` and `foot` stand above and below the cards, as wide as they are. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Home(
@@ -156,9 +159,9 @@ fun Home(
     onChange: (String) -> Unit = {},
     onPairAgain: (String) -> Unit = {},
     onLostSeen: () -> Unit = {},
-    update: UpdateState = UpdateState(""),
-    onUpdate: () -> Unit = {},
-    onCheck: () -> Unit = {},
+    title: String = "",
+    top: (@Composable () -> Unit)? = null,
+    foot: (@Composable () -> Unit)? = null,
     place: LazyListState = rememberLazyListState(),
 ) {
     // "<laptop id> <question>", as text so that a turned phone keeps the question open.
@@ -167,7 +170,7 @@ fun Home(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = { Text(title) },
                 actions = {
                     IconButton(onAdd) {
                         Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_laptop))
@@ -189,7 +192,7 @@ fun Home(
                         TextButton(onLostSeen) { Text(stringResource(R.string.close)) }
                     }
                 }
-                if (update.release != null) item { UpdateBox(update, onUpdate, Modifier.wide()) }
+                if (top != null) item { Box(Modifier.wide()) { top() } }
                 if (network != Network.ALLOWED && !cards.isNullOrEmpty()) item {
                     NetworkRequest(network, onAllow, Modifier.wide())
                 }
@@ -221,7 +224,7 @@ fun Home(
                         onPairAgain = { onPairAgain(card.laptop.id) },
                     )
                 }
-                item { Version(update, onCheck, Modifier.wide()) }
+                if (foot != null) item { Box(Modifier.wide()) { foot() } }
             }
         }
     }
@@ -259,47 +262,6 @@ fun NetworkRequest(network: Network, onAllow: () -> Unit, modifier: Modifier = M
                 Text(stringResource(if (denied) R.string.network_settings else R.string.network_allow))
             }
         }
-    }
-}
-
-@Composable
-private fun UpdateBox(update: UpdateState, onUpdate: () -> Unit, modifier: Modifier) = Surface(
-    modifier,
-    RoundedCornerShape(12.dp),
-    MaterialTheme.colorScheme.primaryContainer,
-    MaterialTheme.colorScheme.onPrimaryContainer,
-) {
-    Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(R.string.update_title, update.release?.versionName.orEmpty()),
-            Modifier.semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Text(stringResource(R.string.update_text))
-        if (update.note == UpdateNote.FAILED) Text(stringResource(R.string.update_failed))
-        if (update.progress == null) {
-            Button(onUpdate) { Text(stringResource(R.string.update_install)) }
-        } else {
-            LinearProgressIndicator({ update.progress }, Modifier.fillMaxWidth())
-        }
-    }
-}
-
-@Composable
-private fun Version(update: UpdateState, onCheck: () -> Unit, modifier: Modifier) = FlowRow(
-    modifier,
-    Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-    itemVerticalAlignment = Alignment.CenterVertically,
-) {
-    Quiet(
-        when (update.note) {
-            UpdateNote.NEWEST -> stringResource(R.string.version_newest, update.version)
-            UpdateNote.NO_ANSWER -> stringResource(R.string.version_no_answer, update.version)
-            else -> stringResource(R.string.version, update.version)
-        }
-    )
-    if (update.enabled && update.release == null) {
-        TextButton(onCheck, enabled = !update.checking) { Text(stringResource(R.string.check)) }
     }
 }
 

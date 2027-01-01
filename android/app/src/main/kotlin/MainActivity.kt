@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -75,8 +76,12 @@ class MainActivity : ComponentActivity() {
             FamilymonTheme {
                 App(
                     model = model,
-                    updates = updates,
                     cards = cards,
+                    title = stringResource(R.string.app_name),
+                    top = if (updates.state.release == null) null else {
+                        { UpdateBox(updates.state, stringResource(R.string.app_name), updates::install) }
+                    },
+                    foot = { VersionLine(updates.state, { updates.check(asked = true) }) },
                     network = when {
                         mayUse -> Network.ALLOWED
                         refused -> Network.DENIED

@@ -1,5 +1,6 @@
 package io.github.nebezpechnoste.familymon
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +26,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import java.io.File
-import java.io.OutputStream
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.CompletableDeferred
@@ -563,12 +563,9 @@ class ScreenTest {
             store, connect = { _, l -> if (l.id == SISTER.id) sister else FakeDashboard() },
             io = Dispatchers.Main,
         )
-        val updates = UpdateModel(Updates(""), object : Installer {
-            override suspend fun install(asking: () -> Unit, write: suspend (OutputStream) -> Unit) = false
-        }, installed = 1, version = "1")
         screen.setContent {
             val cards by model.cards.collectAsState()
-            FamilymonTheme { App(model, updates, cards, Network.ALLOWED) {} }
+            FamilymonTheme { App(model, cards, Network.ALLOWED, "", null, null) {} }
         }
         screen.waitUntil { model.cards.value?.size == 2 }
         model.refresh()
@@ -695,31 +692,15 @@ class ScreenTest {
     }
 
     @Test
-    fun `an update is offered, and a failed one says so`() {
-        var update by mutableStateOf(UpdateState("1", enabled = true))
-        var pressed = ""
+    fun `the host's title, top and foot stand around the cards`() {
         screen.setContent {
             FamilymonTheme {
-                Home(listOf(card()), Network.ALLOWED, update = update,
-                    onUpdate = { pressed += "update " }, onCheck = { pressed += "check " })
+                Home(listOf(card()), Network.ALLOWED, title = "Laptops", top = { Text("above") }, foot = { Text("below") })
             }
         }
-        screen.onNodeWithText("Version 1").assertIsDisplayed()
-        screen.onNodeWithText("Check for updates").performClick()
-        update = update.copy(release = Release(2, "2", "a.apk"))
-        screen.waitForIdle()
-        screen.onNodeWithText("Version 2 of this app is ready").assertIsDisplayed()
-        screen.onNodeWithText("Update").performClick()
-        assertEquals("check update ", pressed)
-        update = update.copy(progress = 0.4f)
-        screen.waitForIdle()
-        screen.onNodeWithText("Update").assertDoesNotExist()
-        update = update.copy(progress = null, note = UpdateNote.FAILED)
-        screen.waitForIdle()
-        screen.onNodeWithText("The update did not work", substring = true).assertIsDisplayed()
-        update = UpdateState("1")
-        screen.waitForIdle()
-        screen.onNodeWithText("Check for updates").assertDoesNotExist() // a build of one's own
+        fun top(text: String) = screen.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        val places = listOf("Laptops", "above", "Kid", "below").map(::top)
+        assertEquals(places.sorted(), places)
     }
 
     @Test
