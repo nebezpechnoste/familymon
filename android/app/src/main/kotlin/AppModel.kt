@@ -409,16 +409,15 @@ class AppModel(
         }
     }
 
-    fun addStudy() = pressStudy { it.offer }
-
-    fun removeStudy(task: StudyTask) = pressStudy { Press.StudyRemove(task, it.day) }
-
-    /** Goes home, where the card says what came of it. */
-    private fun pressStudy(which: (Screen.Study) -> Press?) {
+    /**
+     * Sends what the parent was asked on the screen of the study tasks, if it still shows that,
+     * and goes home, where the card says what came of it.
+     */
+    fun pressStudy(id: String, press: Press) {
         val at = screen as? Screen.Study ?: return
-        val press = which(at) ?: return
-        if (card(at.id)?.pressing != false) return
-        press(at.id, press)
+        if (at.id != id || press is Press.StudyAdd && press != at.offer) return
+        if (card(id)?.pressing != false) return
+        press(id, press)
         home()
     }
 

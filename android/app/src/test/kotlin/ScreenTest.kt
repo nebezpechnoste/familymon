@@ -565,7 +565,7 @@ class ScreenTest {
         )
         screen.setContent {
             val cards by model.cards.collectAsState()
-            FamilymonTheme { App(model, cards, Network.ALLOWED, "", null, null) {} }
+            FamilymonTheme { App(model, cards, Network.ALLOWED, "", null, null, confirm = { true }) {} }
         }
         screen.waitUntil { model.cards.value?.size == 2 }
         model.refresh()

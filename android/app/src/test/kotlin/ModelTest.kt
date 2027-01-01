@@ -237,6 +237,10 @@ class ModelTest {
 
     private val AppModel.study get() = screen as Screen.Study
 
+    private fun AppModel.addStudy() = (screen as? Screen.Study)?.let { at -> at.offer?.let { pressStudy(at.id, it) } }
+
+    private fun AppModel.removeStudy(task: StudyTask) = pressStudy(study.id, Press.StudyRemove(task, study.day))
+
     /** The screen of the study tasks, with a list to choose from. */
     private fun TestScope.studying(vararg laptops: Laptop = arrayOf(KID)): AppModel {
         val model = model(*laptops)

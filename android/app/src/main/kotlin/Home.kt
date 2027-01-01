@@ -86,8 +86,11 @@ fun App(
     title: String,
     top: (@Composable () -> Unit)?,
     foot: (@Composable () -> Unit)?,
+    confirm: suspend (PressRequest) -> Boolean,
     onAllow: () -> Unit,
 ) {
+    val gate = rememberGate(confirm)
+    fun card(id: String) = cards?.find { it.laptop.id == id }
     // Kept while another screen is open: what a press there came to is said on the laptop's card.
     val place = rememberLazyListState()
     when (val at = model.screen) {
@@ -98,7 +101,7 @@ fun App(
             refreshing = model.refreshing,
             onAllow = onAllow,
             onRefresh = model::refresh,
-            onPress = model::press,
+            onPress = { id, press -> card(id)?.let { gate.pass(it, press) { model.press(id, press) } } },
             onNoticeSeen = model::forgetNotice,
             onAdd = model::add,
             onTimeline = { model.timeline(it, null) },
@@ -113,20 +116,26 @@ fun App(
         )
         is Screen.Timeline -> Timeline(
             at = at,
-            card = cards?.find { it.laptop.id == at.id },
+            card = card(at.id),
             onBack = model::home,
             onDay = { model.timeline(at.id, it) },
         )
         is Screen.Study -> Study(
             at = at,
-            card = cards?.find { it.laptop.id == at.id },
+            card = card(at.id),
             onBack = model::back,
             onLook = model::look,
             onTick = model::tick,
             onOpens = model::opens,
             onPreview = model::preview,
-            onAdd = model::addStudy,
-            onRemove = model::removeStudy,
+            onAdd = {
+                val offer = at.offer
+                if (offer != null) card(at.id)?.let { gate.pass(it, offer) { model.pressStudy(at.id, offer) } }
+            },
+            onRemove = { task ->
+                val press = Press.StudyRemove(task, at.day)
+                card(at.id)?.let { gate.pass(it, press) { model.pressStudy(at.id, press) } }
+            },
         )
         is Screen.Edit -> Edit(
             draft = at.draft,
