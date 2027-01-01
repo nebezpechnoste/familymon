@@ -14,7 +14,8 @@ from familymon.cli import main
 from familymon.config import child_list_dir, study_path, todo_path
 from familymon.policy.claims import write_claim
 from familymon.policy.study import StudyError, parse_progress
-from familymon.policy.todo import TodoError, TodoStore
+from familymon.policy.todo import TodoStore
+from familymon.policy.todo_rules import TodoError
 from familymon.policy.webblock import parse_web_block, plan_web_block
 from tests.test_claims import _states, _today, claims  # noqa: F401
 from tests.test_dashboard import sessions  # noqa: F401
@@ -322,7 +323,7 @@ def test_all_themes_or_none(app, events, monkeypatch):
     app.themes = StudyApp().themes
     ops.todo_add("Bins")
     before = todo_path().read_bytes()
-    monkeypatch.setattr("familymon.policy.todo.TASKS_MAX", 2)  # room for one more
+    monkeypatch.setattr("familymon.policy.todo_rules.TASKS_MAX", 2)  # room for one more
     with pytest.raises(ops.OpsError, match="the list is full"):
         _themes(app, "algebra", "ratio")
     assert todo_path().read_bytes() == before
@@ -466,7 +467,7 @@ def test_a_finished_week(app, events, monkeypatch, tmp_path, opens, best, state_
 
 
 def test_the_day_opens_only_when_all_is_done(state, claims, tmp_path):  # noqa: F811
-    from familymon.policy.todo import Goal
+    from familymon.policy.todo_rules import Goal
 
     _policy()
     app, goal = StudyApp(), Goal(("algebra", "ratio"))
@@ -507,7 +508,7 @@ def test_a_request_cannot_take_an_id_of_the_study_app(app, name):
     assert todo.log == ()
     if name.startswith("study-goal-"):
         with pytest.raises(TodoError, match="kept for"):
-            now = datetime.now()
+            now = datetime.now().astimezone()
             todo.say("approve", task, TODAY, now=now, by="dashboard", entry_id=name)
 
 
@@ -758,7 +759,7 @@ def test_other_texts_do_not_say_that_only_a_parent_can_open(app):
 
 
 def test_the_dashboard(web, state, monkeypatch, tmp_path):  # noqa: F811
-    from familymon.policy.todo import Goal
+    from familymon.policy.todo_rules import Goal
 
     app = StudyApp()
     _policy()

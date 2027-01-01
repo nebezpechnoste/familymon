@@ -2336,7 +2336,8 @@ def _every(text: str) -> tuple[int, ...]:
 def _todo_change(how, now: datetime):
     """The list as `how` made it: saving it may drop a task that is long over,
     also the one that was changed."""
-    from familymon.policy.todo import TodoError, TodoStore
+    from familymon.policy.todo import TodoStore
+    from familymon.policy.todo_rules import TodoError
 
     made = []
 
@@ -2394,7 +2395,8 @@ def _write_child_list(path: Path, now: datetime) -> None:
     import fcntl
 
     from familymon.policy.study import load_numbers
-    from familymon.policy.todo import TodoError, TodoStore
+    from familymon.policy.todo import TodoStore
+    from familymon.policy.todo_rules import TodoError
 
     try:
         holds = routine_show(now)["todo_holds"]
@@ -2468,7 +2470,8 @@ def todo_show(day: str | date | None = None) -> dict[str, Any]:
     """The list of `day` (default today) and how each task stands. `unfinished`:
     a parent has yet to approve something that counts on that day."""
     from familymon.policy.study import load_numbers
-    from familymon.policy.todo import TodoError, TodoStore
+    from familymon.policy.todo import TodoStore
+    from familymon.policy.todo_rules import TodoError
 
     when = _day(day)
     try:
@@ -2532,7 +2535,8 @@ def _put_on_list(
     one change, or none. `check` sees the list just before, with nobody in between,
     and may refuse with a TodoError. So does another first day than `counts_from`,
     the one a parent has seen. `source` is for the log."""
-    from familymon.policy.todo import TodoError, TodoStore
+    from familymon.policy.todo import TodoStore
+    from familymon.policy.todo_rules import TodoError
 
     today = now.date()
     first = today if start is None else _day(start)
@@ -2543,9 +2547,8 @@ def _put_on_list(
     def how(todo):
         if check is not None:
             check(todo)
-        opened = first == today and not school_time and not todo.holds(today)
-        holds_from = today + timedelta(days=1) if opened else None
-        if counts_from not in (None, holds_from or first):
+        holds_from = todo.counts_from(first, today, school_time=school_time)
+        if counts_from not in (None, holds_from):
             raise TodoError(CHANGED)
         for title, goal in new:
             todo = todo.add(title, first, days, holds_from=holds_from, study=goal)
@@ -2594,7 +2597,8 @@ def todo_study(*, fetch=None) -> dict[str, Any]:
     already; `covered`: they have all of it, so it cannot be added again. `missing`
     as in `todo_add_study`. Changes nothing."""
     from familymon.policy import study
-    from familymon.policy.todo import TodoError, TodoStore
+    from familymon.policy.todo import TodoStore
+    from familymon.policy.todo_rules import TodoError
 
     _, got = _ask_study_app(fetch)
     try:
@@ -2651,7 +2655,7 @@ def todo_add_study(
     study app has but cannot use now (None: not known); `blocked` when the web block
     closes the study app."""
     from familymon.policy import study
-    from familymon.policy.todo import MIN_RIGHT, Goal, TodoError
+    from familymon.policy.todo_rules import MIN_RIGHT, Goal, TodoError, progress
 
     if (week is None) == (not themes):
         raise OpsError("give a week of the study app or themes of it, not both")
@@ -2673,7 +2677,7 @@ def todo_add_study(
     except (TodoError, ValueError) as e:
         raise OpsError(str(e)) from None
     known = {t.id: t for t in got.themes}
-    far = [p for goal in goals if (p := study.progress(goal, known)) is not None]  # never None
+    far = [p for goal in goals if (p := progress(goal, known)) is not None]  # never None
     if done := [
         f"{name} is finished already, {p.best.right} of {p.total} right"
         for (name, _, _), p in zip(picks, far, strict=True)
@@ -2742,7 +2746,7 @@ def todo_add_studies(
     (`listed_at`). Without `counts_from` this is the preview and saves nothing; with
     it, it must still be the first day that counts."""
     from familymon.policy import study
-    from familymon.policy.todo import MIN_RIGHT, TASKS_MAX, Goal, TodoError
+    from familymon.policy.todo_rules import MIN_RIGHT, TASKS_MAX, Goal, TodoError, progress
 
     now = now or datetime.now()
     cfg = _need_study_config()
@@ -2786,7 +2790,7 @@ def todo_add_studies(
         _keep_listed_numbers(cfg, themes, listed.at)
         publish_child_list(now)
     known = {t.id: t for t in themes}
-    far = [study.progress(goal, known) for goal in goals]
+    far = [progress(goal, known) for goal in goals]
     return {
         "tasks": [
             {
@@ -2852,7 +2856,8 @@ def _keep_numbers(cfg, themes, now: datetime, fault: tuple[str, str] | None = No
     from dataclasses import replace as changed
 
     from familymon.policy.study import Fault, Numbers, change_numbers
-    from familymon.policy.todo import TodoError, TodoStore
+    from familymon.policy.todo import TodoStore
+    from familymon.policy.todo_rules import TodoError
 
     try:
         tasks = TodoStore(todo_path()).load().tasks
@@ -2885,7 +2890,8 @@ def _keep_numbers(cfg, themes, now: datetime, fault: tuple[str, str] | None = No
 
 def _study_tasks(now: datetime) -> list:
     """The unfinished study tasks of today; none when the list cannot be read."""
-    from familymon.policy.todo import APPROVED, TodoError, TodoStore
+    from familymon.policy.todo import TodoStore
+    from familymon.policy.todo_rules import APPROVED, TodoError
 
     try:
         due = TodoStore(todo_path()).load().due(now.date())
@@ -2922,7 +2928,7 @@ def _leave_answer(out: Path, cfg, ask) -> None:
 def study_apply(answer: Path, *, now: datetime | None = None, tell=None) -> list[dict[str, Any]]:
     """Judge today's study tasks by what `study_fetch` left, and say what changed."""
     from familymon.policy import study
-    from familymon.policy.todo import APPROVE
+    from familymon.policy.todo_rules import APPROVE, judge, progress
 
     now = now or datetime.now()
     cfg = _study_config()
@@ -2950,7 +2956,7 @@ def study_apply(answer: Path, *, now: datetime | None = None, tell=None) -> list
 
         def how(todo, task=task, before=before):
             before.append(todo)
-            return study.judge(todo, task, themes, now)
+            return judge(todo, task, themes, now.astimezone())
 
         try:
             todo = _todo_change(how, now)
@@ -2960,7 +2966,7 @@ def study_apply(answer: Path, *, now: datetime | None = None, tell=None) -> list
         if todo is before[0]:
             continue
         entry = todo.log[-1]
-        p = study.progress(task.study, themes)
+        p = progress(task.study, themes)
         numbers = {"total": p.total, "closed": p.best.closed, "right": p.best.right}
         _after_saying(
             todo, entry.said, task.id, entry.day, entry.by, now, numbers=numbers, tell=tell
@@ -3071,7 +3077,7 @@ def todo_remove(task_id: str, *, now: datetime | None = None) -> dict[str, Any]:
 
 def _take_off_list(task_id: str, now: datetime, source: str | None = None) -> dict[str, Any]:
     """With a `source`, the dashboard, only a study task that is not finished."""
-    from familymon.policy.todo import TodoError
+    from familymon.policy.todo_rules import TodoError
 
     def how(todo):
         if source is not None:
@@ -3115,7 +3121,7 @@ def _todo_say(
         raise OpsError("that id is kept for the study app")
 
     todo = _todo_change(
-        lambda t: t.say(said, task_id, when, now=now, by=by, entry_id=entry_id), now
+        lambda t: t.say(said, task_id, when, now=now.astimezone(), by=by, entry_id=entry_id), now
     )
     _after_saying(todo, said, task_id, when, by, now, tell=tell)
     return {
@@ -3200,7 +3206,7 @@ def todo_claim(
         goal = next((t.study for t in todo.tasks if t.id == task_id), None)
         if goal is not None and not summary(goal, numbers)["finished"]:
             raise OpsError("the study app says when this task is done")
-        return todo.say("claim", task_id, day, now=now, by=by, entry_id=entry_id)
+        return todo.say("claim", task_id, day, now=now.astimezone(), by=by, entry_id=entry_id)
 
     todo = _todo_change(how, now)
     if todo is before[0]:

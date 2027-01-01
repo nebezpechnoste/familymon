@@ -3,12 +3,15 @@
 import json
 import multiprocessing
 import random
-from datetime import date, datetime, timedelta
+import time
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from familymon.policy.enforcement import PolicyError
-from familymon.policy.todo import (
+from familymon.policy.todo import TodoStore, parse_todo
+from familymon.policy.todo_rules import (
     APPROVED,
     CLAIMED,
     KEEP_DAYS,
@@ -17,11 +20,10 @@ from familymon.policy.todo import (
     TITLE_MAX,
     TodoError,
     TodoList,
-    TodoStore,
     clean_title,
-    parse_todo,
 )
 
+BERLIN = ZoneInfo("Europe/Berlin")
 MON = date(2026, 6, 1)
 TUE = MON + timedelta(days=1)
 WED = MON + timedelta(days=2)
@@ -29,7 +31,7 @@ DAILY = range(7)
 
 
 def at(day: date, hour: int = 15) -> datetime:
-    return datetime(day.year, day.month, day.day, hour)
+    return datetime(day.year, day.month, day.day, hour, tzinfo=BERLIN)
 
 
 def claim(todo, task, day, now=None, entry=None):
@@ -153,6 +155,26 @@ def test_nothing_can_be_said_about_a_day_to_come(todo):
     for say in (claim, approve):
         with pytest.raises(TodoError, match="not come yet"):
             say(todo, "a", TUE, at(MON))
+
+
+@pytest.fixture
+def computer_in_utc(monkeypatch):
+    with monkeypatch.context() as m:
+        m.setenv("TZ", "UTC")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+def test_the_day_is_the_familys_and_not_the_computers(todo, computer_in_utc):
+    past_midnight = datetime(2026, 6, 2, 0, 30, tzinfo=BERLIN)
+    assert approve(todo, "a", TUE, past_midnight).log[0].day == TUE
+    evening = datetime(2026, 6, 1, 21, 0, tzinfo=ZoneInfo("America/New_York"))
+    assert evening.astimezone(UTC).date() == TUE
+    with pytest.raises(TodoError, match="not come yet"):
+        approve(todo, "a", TUE, evening)
+    with pytest.raises(ValueError, match="time zone"):
+        approve(todo, "a", MON, evening.replace(tzinfo=None))
 
 
 def test_a_removed_task_leaves_earlier_days_alone(todo):

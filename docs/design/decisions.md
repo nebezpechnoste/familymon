@@ -435,3 +435,15 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **Rejected:** a published package: every small change would need a release, and there is one more service to trust.
 
 **Consequences:** the application id and the full class name of `MainActivity` are fixed, though the module `app` has another namespace. `familymon.json` has a `sha256`, which the app compares with the file it has downloaded.
+
+## 2027-01-02 · The rules of the to-do list in a file of their own
+
+**Decided:** `policy/todo_rules.py` has the rules: which tasks a day has, how they stand, whether they hold the day, and when a study task is done. It imports nothing of familymon, opens no files and does not look at the clock. `policy/todo.py` keeps the switch in the policy and `todo.json`. For the parent and the child nothing changes.
+
+**Why:** the rules must exist once. Another program that keeps the list, such as a server of one's own, can take the file as it is. [Shared examples](../develop/testing-and-shipping.md#shared-examples-of-the-to-do-list) show whether it still gives the same answers, also in another language.
+
+**The time zone comes from the caller.** Until now the rules took the zone of the computer. On the child's laptop that is the family's. On a computer in UTC an approval at 00:30 in Berlin was refused with "that day has not come yet". Now `now` must have its zone, and one without is an error, so nobody forgets it.
+
+**Rejected:** a package of its own: a second project to release for one file. Passing the zone as a second value next to the time: the two could disagree.
+
+**Consequences:** `tests/data/todo_examples.json`, `tests/test_todo_examples.py`. The format of `todo.json` is the same.

@@ -86,7 +86,8 @@ from familymon.policy.study import (
     summary,
     when_seen,
 )
-from familymon.policy.todo import TodoError, TodoList, TodoStore
+from familymon.policy.todo import TodoStore
+from familymon.policy.todo_rules import TodoError, TodoList
 from familymon.policy.webblock import (
     CHROME_POLICY_DIR,
     POLICY_FILE_NAME,

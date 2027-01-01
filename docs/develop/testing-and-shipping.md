@@ -22,6 +22,28 @@ Test files live in `tests/` and mirror modules (for example `test_heuristics.py`
 
 The docs are tested too. `tests/test_docs_links.py` checks every relative link and heading anchor in the Markdown files at the repository root and under `docs/`, that `docs/README.md` names every page under `docs/`, and that the `docs/` paths named in `familymon/`, `scripts/` and `deploy/` exist. It does not check external links. Run the tests after moving a page or renaming a heading.
 
+## Shared examples of the to-do list
+
+`tests/data/todo_examples.json` says what the rules of the to-do list (`familymon/policy/todo_rules.py`) give in cases that are easy to get wrong: midnight in three time zones, the days when the clocks change, a task added to an open day, something sent twice. Any program that has these rules can run them, whatever language it is in. familymon does it in `tests/test_todo_examples.py`, with the computer in two time zones that are not the family's.
+
+Each example has a `name`, the family's time `zone`, and `steps` that begin with an empty list. A step has:
+
+- `at`: the moment, in UTC. "Today" is its date in `zone`.
+- `do`, with the fields that it needs:
+
+| `do` | Fields |
+|---|---|
+| `add` | `task` (the id, and the title too). `weekdays`, 0 is Monday; without them it is a one-off task. `start`, without it today. `study`, the goal as in `todo.json`. `school_time`: is it school time now, by the lessons? |
+| `claim`, `approve`, `send_back` | `task`, `day`, and the `id` of what is said |
+| `remove` | `task` |
+| `study` | `themes`: for each theme the questions in all (`total`), `closed` and `right`. Every study task of today is judged by them |
+| `look` | none, it changes nothing |
+
+- `gives`, except for `look`: `changed`, `nothing new` (the list is the same as before) or `refused`.
+- `then`, where there is something to check after the step. `today` is the date. `days` has for each date whether the list `holds` it, and how each of its `tasks` stands. `held` names the days that are held, of today and the 13 days after it.
+
+A program must refuse an example with a field that it does not know, or it would pass without checking it. Write down what is right by the rules and not what the program says.
+
 ## Test rules
 
 Safety: tests and dev runs must never touch real processes or real user state.

@@ -135,7 +135,9 @@ def test_removing_a_task_that_is_long_over(school_time):
         when = _mon(9) + timedelta(days=n)
         if n % 40 == 0:  # often enough that the clock is not taken for a wrong one
             store.change(
-                lambda t, w=when: t.say("approve", daily["id"], w.date(), now=w, by="p"),
+                lambda t, w=when: t.say(
+                    "approve", daily["id"], w.date(), now=w.astimezone(), by="p"
+                ),
                 when.date(),
             )
     late = _mon(9) + timedelta(days=401)

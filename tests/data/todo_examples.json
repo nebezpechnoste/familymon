@@ -1,0 +1,353 @@
+{
+  "about": [
+    "What the rules of the to-do list say in cases that are easy to get wrong. Every program that has these rules runs all of it.",
+    "The format is described in docs/develop/testing-and-shipping.md, under 'Shared examples of the to-do list'."
+  ],
+  "examples": [
+    {
+      "name": "midnight in Berlin",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "dishes", "weekdays": [0, 1, 2, 3, 4, 5, 6], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T21:59:59Z", "do": "approve", "task": "dishes", "day": "2026-06-02", "id": "1", "gives": "refused", "then": {"today": "2026-06-01"}},
+        {"at": "2026-06-01T22:00:00Z", "do": "approve", "task": "dishes", "day": "2026-06-02", "id": "2", "gives": "changed", "then": {
+          "today": "2026-06-02",
+          "days": {
+            "2026-06-01": {"holds": true, "tasks": {"dishes": "open"}},
+            "2026-06-02": {"holds": false, "tasks": {"dishes": "approved"}},
+            "2026-06-03": {"holds": true, "tasks": {"dishes": "open"}}
+          }
+        }}
+      ]
+    },
+    {
+      "name": "midnight in New York",
+      "zone": "America/New_York",
+      "steps": [
+        {"at": "2026-06-01T12:00:00Z", "do": "add", "task": "dishes", "weekdays": [0, 1, 2, 3, 4, 5, 6], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-02T03:59:59Z", "do": "approve", "task": "dishes", "day": "2026-06-02", "id": "1", "gives": "refused", "then": {"today": "2026-06-01"}},
+        {"at": "2026-06-02T04:00:00Z", "do": "approve", "task": "dishes", "day": "2026-06-02", "id": "2", "gives": "changed", "then": {
+          "today": "2026-06-02",
+          "days": {
+            "2026-06-01": {"holds": true, "tasks": {"dishes": "open"}},
+            "2026-06-02": {"holds": false, "tasks": {"dishes": "approved"}}
+          }
+        }}
+      ]
+    },
+    {
+      "name": "midnight in Auckland",
+      "zone": "Pacific/Auckland",
+      "steps": [
+        {"at": "2026-06-01T00:00:00Z", "do": "add", "task": "dishes", "weekdays": [0, 1, 2, 3, 4, 5, 6], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T11:59:59Z", "do": "approve", "task": "dishes", "day": "2026-06-02", "id": "1", "gives": "refused", "then": {"today": "2026-06-01"}},
+        {"at": "2026-06-01T12:00:00Z", "do": "approve", "task": "dishes", "day": "2026-06-02", "id": "2", "gives": "changed", "then": {
+          "today": "2026-06-02",
+          "days": {
+            "2026-06-01": {"holds": true, "tasks": {"dishes": "open"}},
+            "2026-06-02": {"holds": false, "tasks": {"dishes": "approved"}}
+          }
+        }}
+      ]
+    },
+    {
+      "name": "the clocks go forward: a day of 23 hours",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-03-28T22:59:59Z", "do": "add", "task": "dishes", "weekdays": [0, 1, 2, 3, 4, 5, 6], "school_time": true, "gives": "changed", "then": {"today": "2026-03-28"}},
+        {"at": "2026-03-28T23:00:00Z", "do": "look", "then": {"today": "2026-03-29"}},
+        {"at": "2026-03-29T01:00:00Z", "do": "approve", "task": "dishes", "day": "2026-03-29", "id": "1", "gives": "changed", "then": {"today": "2026-03-29"}},
+        {"at": "2026-03-29T21:59:59Z", "do": "approve", "task": "dishes", "day": "2026-03-30", "id": "2", "gives": "refused", "then": {
+          "today": "2026-03-29",
+          "days": {"2026-03-29": {"holds": false, "tasks": {"dishes": "approved"}}}
+        }},
+        {"at": "2026-03-29T22:00:00Z", "do": "look", "then": {
+          "today": "2026-03-30",
+          "days": {"2026-03-30": {"holds": true, "tasks": {"dishes": "open"}}}
+        }}
+      ]
+    },
+    {
+      "name": "the clocks go back: a day of 25 hours, with half past two twice",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-10-24T21:59:59Z", "do": "add", "task": "dishes", "weekdays": [0, 1, 2, 3, 4, 5, 6], "school_time": true, "gives": "changed", "then": {"today": "2026-10-24"}},
+        {"at": "2026-10-25T00:30:00Z", "do": "approve", "task": "dishes", "day": "2026-10-25", "id": "1", "gives": "changed", "then": {
+          "today": "2026-10-25",
+          "days": {"2026-10-25": {"holds": false, "tasks": {"dishes": "approved"}}}
+        }},
+        {"at": "2026-10-25T01:30:00Z", "do": "send_back", "task": "dishes", "day": "2026-10-25", "id": "2", "gives": "changed", "then": {
+          "today": "2026-10-25",
+          "days": {"2026-10-25": {"holds": true, "tasks": {"dishes": "open"}}}
+        }},
+        {"at": "2026-10-25T22:59:59Z", "do": "approve", "task": "dishes", "day": "2026-10-26", "id": "3", "gives": "refused", "then": {"today": "2026-10-25"}},
+        {"at": "2026-10-25T23:00:00Z", "do": "approve", "task": "dishes", "day": "2026-10-26", "id": "4", "gives": "changed", "then": {"today": "2026-10-26"}}
+      ]
+    },
+    {
+      "name": "each weekday has its own task",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "mon", "weekdays": [0], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "tue", "weekdays": [1], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "wed", "weekdays": [2], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "thu", "weekdays": [3], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "fri", "weekdays": [4], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "sat", "weekdays": [5], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "sun", "weekdays": [6], "school_time": true, "gives": "changed", "then": {
+          "today": "2026-06-01",
+          "days": {
+            "2026-05-31": {"holds": false, "tasks": {}},
+            "2026-06-01": {"holds": true, "tasks": {"mon": "open"}},
+            "2026-06-02": {"holds": true, "tasks": {"tue": "open"}},
+            "2026-06-03": {"holds": true, "tasks": {"wed": "open"}},
+            "2026-06-04": {"holds": true, "tasks": {"thu": "open"}},
+            "2026-06-05": {"holds": true, "tasks": {"fri": "open"}},
+            "2026-06-06": {"holds": true, "tasks": {"sat": "open"}},
+            "2026-06-07": {"holds": true, "tasks": {"sun": "open"}},
+            "2026-06-08": {"holds": true, "tasks": {"mon": "open"}}
+          }
+        }}
+      ]
+    },
+    {
+      "name": "a repeating task that was not done is not carried over",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "bins", "weekdays": [0, 3], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-02T10:00:00Z", "do": "look", "then": {
+          "today": "2026-06-02",
+          "days": {"2026-06-02": {"holds": false, "tasks": {}}},
+          "held": ["2026-06-04", "2026-06-08", "2026-06-11", "2026-06-15"]
+        }},
+        {"at": "2026-06-02T10:00:00Z", "do": "approve", "task": "bins", "day": "2026-06-02", "id": "1", "gives": "refused"}
+      ]
+    },
+    {
+      "name": "a one-off task stays until it is approved, and is gone the day after",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "bananas", "school_time": true, "gives": "changed"},
+        {"at": "2026-06-03T10:00:00Z", "do": "claim", "task": "bananas", "day": "2026-06-03", "id": "1", "gives": "changed", "then": {
+          "today": "2026-06-03",
+          "days": {
+            "2026-06-02": {"holds": true, "tasks": {"bananas": "open"}},
+            "2026-06-03": {"holds": true, "tasks": {"bananas": "claimed"}},
+            "2026-06-04": {"holds": true, "tasks": {"bananas": "claimed"}}
+          }
+        }},
+        {"at": "2026-06-04T10:00:00Z", "do": "approve", "task": "bananas", "day": "2026-06-04", "id": "2", "gives": "changed", "then": {
+          "today": "2026-06-04",
+          "days": {
+            "2026-06-03": {"holds": true, "tasks": {"bananas": "open"}},
+            "2026-06-04": {"holds": false, "tasks": {"bananas": "approved"}},
+            "2026-06-05": {"holds": false, "tasks": {}}
+          },
+          "held": []
+        }}
+      ]
+    },
+    {
+      "name": "a task added to a day that is open counts from tomorrow",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T15:00:00Z", "do": "add", "task": "essay", "school_time": false, "gives": "changed", "then": {
+          "today": "2026-06-01",
+          "days": {
+            "2026-06-01": {"holds": false, "tasks": {"essay": "open"}},
+            "2026-06-02": {"holds": true, "tasks": {"essay": "open"}}
+          }
+        }}
+      ]
+    },
+    {
+      "name": "a day that opened by the last approval is not closed again by a new task",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "bananas", "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T15:00:00Z", "do": "approve", "task": "bananas", "day": "2026-06-01", "id": "1", "gives": "changed"},
+        {"at": "2026-06-01T16:00:00Z", "do": "add", "task": "essay", "school_time": false, "gives": "changed", "then": {
+          "today": "2026-06-01",
+          "days": {
+            "2026-06-01": {"holds": false, "tasks": {"bananas": "approved", "essay": "open"}},
+            "2026-06-02": {"holds": true, "tasks": {"essay": "open"}}
+          }
+        }}
+      ]
+    },
+    {
+      "name": "a task added to a day that the list holds already counts today",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "bananas", "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T15:00:00Z", "do": "add", "task": "essay", "school_time": false, "gives": "changed"},
+        {"at": "2026-06-01T16:00:00Z", "do": "approve", "task": "bananas", "day": "2026-06-01", "id": "1", "gives": "changed", "then": {
+          "today": "2026-06-01",
+          "days": {"2026-06-01": {"holds": true, "tasks": {"bananas": "approved", "essay": "open"}}}
+        }}
+      ]
+    },
+    {
+      "name": "a task for a later day counts from that day",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T15:00:00Z", "do": "add", "task": "essay", "start": "2026-06-03", "school_time": false, "gives": "changed", "then": {
+          "today": "2026-06-01",
+          "days": {
+            "2026-06-02": {"holds": false, "tasks": {}},
+            "2026-06-03": {"holds": true, "tasks": {"essay": "open"}}
+          }
+        }}
+      ]
+    },
+    {
+      "name": "a school holiday on a Wednesday: the tasks of the day hold it, a new one counts from Thursday",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T06:30:00Z", "do": "add", "task": "dishes", "weekdays": [0, 1, 2, 3, 4], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-03T07:00:00Z", "do": "look", "then": {
+          "today": "2026-06-03",
+          "days": {"2026-06-03": {"holds": true, "tasks": {"dishes": "open"}}}
+        }},
+        {"at": "2026-06-03T08:00:00Z", "do": "approve", "task": "dishes", "day": "2026-06-03", "id": "1", "gives": "changed"},
+        {"at": "2026-06-03T09:00:00Z", "do": "add", "task": "essay", "school_time": false, "gives": "changed", "then": {
+          "today": "2026-06-03",
+          "days": {
+            "2026-06-03": {"holds": false, "tasks": {"dishes": "approved", "essay": "open"}},
+            "2026-06-04": {"holds": true, "tasks": {"dishes": "open", "essay": "open"}}
+          }
+        }}
+      ]
+    },
+    {
+      "name": "what is sent twice counts once, also after it was taken back",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "dishes", "weekdays": [0, 1, 2, 3, 4, 5, 6], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "dishes", "weekdays": [0, 1, 2, 3, 4, 5, 6], "school_time": true, "gives": "nothing new"},
+        {"at": "2026-06-01T15:00:00Z", "do": "approve", "task": "dishes", "day": "2026-06-01", "id": "mother-1", "gives": "changed"},
+        {"at": "2026-06-01T15:00:05Z", "do": "approve", "task": "dishes", "day": "2026-06-01", "id": "mother-1", "gives": "nothing new"},
+        {"at": "2026-06-01T15:01:00Z", "do": "approve", "task": "dishes", "day": "2026-06-01", "id": "father-1", "gives": "changed", "then": {
+          "days": {"2026-06-01": {"holds": false, "tasks": {"dishes": "approved"}}}
+        }},
+        {"at": "2026-06-01T15:02:00Z", "do": "send_back", "task": "dishes", "day": "2026-06-01", "id": "father-2", "gives": "changed"},
+        {"at": "2026-06-01T15:03:00Z", "do": "approve", "task": "dishes", "day": "2026-06-01", "id": "father-1", "gives": "nothing new", "then": {
+          "days": {"2026-06-01": {"holds": true, "tasks": {"dishes": "open"}}}
+        }}
+      ]
+    },
+    {
+      "name": "sent back after the approval, the day is held again",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "bananas", "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T15:00:00Z", "do": "approve", "task": "bananas", "day": "2026-06-01", "id": "1", "gives": "changed", "then": {"today": "2026-06-01", "held": []}},
+        {"at": "2026-06-02T08:00:00Z", "do": "send_back", "task": "bananas", "day": "2026-06-01", "id": "2", "gives": "changed", "then": {
+          "today": "2026-06-02",
+          "days": {"2026-06-02": {"holds": true, "tasks": {"bananas": "open"}}}
+        }},
+        {"at": "2026-06-02T09:00:00Z", "do": "approve", "task": "bananas", "day": "2026-06-02", "id": "3", "gives": "changed", "then": {
+          "days": {"2026-06-02": {"holds": false, "tasks": {"bananas": "approved"}}}
+        }}
+      ]
+    },
+    {
+      "name": "a late claim does not undo an approval",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "dishes", "weekdays": [0, 1, 2, 3, 4, 5, 6], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T15:00:00Z", "do": "approve", "task": "dishes", "day": "2026-06-01", "id": "1", "gives": "changed"},
+        {"at": "2026-06-01T15:05:00Z", "do": "claim", "task": "dishes", "day": "2026-06-01", "id": "2", "gives": "changed", "then": {
+          "days": {"2026-06-01": {"holds": false, "tasks": {"dishes": "approved"}}}
+        }}
+      ]
+    },
+    {
+      "name": "what arrives after midnight is about the day it names",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "dishes", "weekdays": [0, 1, 2, 3, 4, 5, 6], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T22:10:00Z", "do": "claim", "task": "dishes", "day": "2026-06-01", "id": "1", "gives": "changed"},
+        {"at": "2026-06-01T22:20:00Z", "do": "approve", "task": "dishes", "day": "2026-06-01", "id": "2", "gives": "changed", "then": {
+          "today": "2026-06-02",
+          "days": {
+            "2026-06-01": {"holds": false, "tasks": {"dishes": "approved"}},
+            "2026-06-02": {"holds": true, "tasks": {"dishes": "open"}}
+          }
+        }}
+      ]
+    },
+    {
+      "name": "fourteen days ahead, and a task that is taken off the list",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "bins", "weekdays": [0, 3], "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "essay", "start": "2026-06-12", "school_time": true, "gives": "changed", "then": {
+          "today": "2026-06-01",
+          "held": ["2026-06-01", "2026-06-04", "2026-06-08", "2026-06-11", "2026-06-12", "2026-06-13", "2026-06-14"]
+        }},
+        {"at": "2026-06-04T10:00:00Z", "do": "remove", "task": "bins", "gives": "changed", "then": {
+          "today": "2026-06-04",
+          "days": {
+            "2026-06-01": {"holds": true, "tasks": {"bins": "open"}},
+            "2026-06-04": {"holds": false, "tasks": {}}
+          },
+          "held": ["2026-06-12", "2026-06-13", "2026-06-14", "2026-06-15", "2026-06-16", "2026-06-17"]
+        }},
+        {"at": "2026-06-04T10:01:00Z", "do": "remove", "task": "bins", "gives": "nothing new"},
+        {"at": "2026-06-04T10:02:00Z", "do": "remove", "task": "nobody", "gives": "refused"}
+      ]
+    },
+    {
+      "name": "a study task is approved when all is answered and enough is right",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "week 3", "study": {"themes": ["ratio", "algebra"], "min_right": 60, "opens": true}, "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T11:00:00Z", "do": "study", "themes": {"ratio": {"total": 10, "closed": 10, "right": 10}}, "gives": "nothing new"},
+        {"at": "2026-06-01T12:00:00Z", "do": "study", "themes": {"ratio": {"total": 10, "closed": 10, "right": 10}, "algebra": {"total": 10, "closed": 9, "right": 9}}, "gives": "nothing new"},
+        {"at": "2026-06-01T13:00:00Z", "do": "study", "themes": {"ratio": {"total": 10, "closed": 10, "right": 10}, "algebra": {"total": 10, "closed": 10, "right": 2}}, "gives": "changed", "then": {
+          "days": {"2026-06-01": {"holds": false, "tasks": {"week 3": "approved"}}}
+        }},
+        {"at": "2026-06-01T13:02:00Z", "do": "study", "themes": {"ratio": {"total": 10, "closed": 10, "right": 10}, "algebra": {"total": 10, "closed": 10, "right": 2}}, "gives": "nothing new"}
+      ]
+    },
+    {
+      "name": "a study task with too few right waits for a parent",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "ratio", "study": {"themes": ["ratio"], "min_right": 60, "opens": true}, "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T11:00:00Z", "do": "study", "themes": {"ratio": {"total": 10, "closed": 10, "right": 5}}, "gives": "changed", "then": {
+          "days": {"2026-06-01": {"holds": true, "tasks": {"ratio": "claimed"}}}
+        }},
+        {"at": "2026-06-01T12:00:00Z", "do": "study", "themes": {"ratio": {"total": 10, "closed": 10, "right": 6}}, "gives": "changed", "then": {
+          "days": {"2026-06-01": {"holds": false, "tasks": {"ratio": "approved"}}}
+        }}
+      ]
+    },
+    {
+      "name": "a study task that a parent wants to see is only claimed",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "ratio", "study": {"themes": ["ratio"], "min_right": 60, "opens": false}, "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T11:00:00Z", "do": "study", "themes": {"ratio": {"total": 10, "closed": 10, "right": 10}}, "gives": "changed", "then": {
+          "days": {"2026-06-01": {"holds": true, "tasks": {"ratio": "claimed"}}}
+        }}
+      ]
+    },
+    {
+      "name": "a study task that was sent back is approved by a parent only",
+      "zone": "Europe/Berlin",
+      "steps": [
+        {"at": "2026-06-01T10:00:00Z", "do": "add", "task": "ratio", "study": {"themes": ["ratio"], "min_right": 60, "opens": true}, "school_time": true, "gives": "changed"},
+        {"at": "2026-06-01T11:00:00Z", "do": "study", "themes": {"ratio": {"total": 10, "closed": 10, "right": 5}}, "gives": "changed"},
+        {"at": "2026-06-01T12:00:00Z", "do": "send_back", "task": "ratio", "day": "2026-06-01", "id": "1", "gives": "changed"},
+        {"at": "2026-06-01T12:02:00Z", "do": "study", "themes": {"ratio": {"total": 10, "closed": 10, "right": 10}}, "gives": "nothing new", "then": {
+          "days": {"2026-06-01": {"holds": true, "tasks": {"ratio": "open"}}}
+        }},
+        {"at": "2026-06-01T13:00:00Z", "do": "approve", "task": "ratio", "day": "2026-06-01", "id": "2", "gives": "changed", "then": {
+          "days": {"2026-06-01": {"holds": false, "tasks": {"ratio": "approved"}}}
+        }}
+      ]
+    }
+  ]
+}

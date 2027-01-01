@@ -34,7 +34,8 @@ from familymon.policy.study import (
     load_numbers,
     picker,
 )
-from familymon.policy.todo import Goal, TodoStore
+from familymon.policy.todo import TodoStore
+from familymon.policy.todo_rules import Goal
 from tests.test_claims import claims  # noqa: F401
 from tests.test_dashboard import sessions  # noqa: F401
 from tests.test_dashboard_control import AUTH, ORIGIN, _client
@@ -619,9 +620,7 @@ def test_only_an_unfinished_study_task_can_be_removed(app, events, tmp_path):  #
 
 
 def test_adding_and_removing_all_day_has_an_end(app, monkeypatch, tmp_path):  # noqa: F811
-    from familymon.policy import todo
-
-    monkeypatch.setattr(todo, "TASKS_MAX", 2)
+    monkeypatch.setattr("familymon.policy.todo_rules.TASKS_MAX", 2)
     name = _pick_list(app, tmp_path)
     for _ in range(2):
         _add(name, "theme:ratio", counts_from=TODAY)

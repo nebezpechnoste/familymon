@@ -21,7 +21,7 @@ TODAY = date.today().isoformat()
 
 def _add(*titles, claimed=()):
     """Tasks that count today, whatever the time of the test."""
-    now, ids = datetime.now(), []
+    now, ids = datetime.now().astimezone(), []
 
     def how(t):
         for title in titles:
@@ -224,7 +224,7 @@ def test_a_task_that_was_removed_cannot_be_sent_back(state, monkeypatch):  # noq
 
 def test_an_approval_of_yesterday_can_be_taken_back(state, monkeypatch):  # noqa: F811
     told = _told(monkeypatch)
-    now = datetime.now()
+    now = datetime.now().astimezone()
     before = now - timedelta(days=1)
 
     def how(t):

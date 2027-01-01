@@ -6,7 +6,7 @@ import json
 import ssl
 import threading
 import time
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -17,24 +17,29 @@ from familymon.policy import study
 from familymon.policy.enforcement import PolicyError
 from familymon.policy.study import (
     Answer,
-    Counts,
     Numbers,
     StudyConfig,
     StudyError,
-    Theme,
     choose,
     fetch,
     fetch_for_new_task,
-    judge,
     load_numbers,
     parse_progress,
     parse_study,
+)
+from familymon.policy.todo import TodoStore
+from familymon.policy.todo_rules import (
+    Counts,
+    Goal,
+    Theme,
+    TodoError,
+    TodoList,
+    judge,
     progress,
 )
-from familymon.policy.todo import Goal, TodoError, TodoList, TodoStore
 
 TODAY = date(2026, 10, 12)
-NOW = datetime(2026, 10, 12, 15)
+NOW = datetime(2026, 10, 12, 15, tzinfo=UTC)
 
 
 def theme(id="ratio", closed=10, right=8, first=6, best=None, **more):

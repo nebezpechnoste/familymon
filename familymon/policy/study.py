@@ -2,7 +2,7 @@
 
 The study app is a program of its own on the home network, with questions by theme
 and by school week. A task of the to-do list can name themes of it (`Goal` in
-policy/todo.py). Every few minutes root asks how far the child is, and when every
+policy/todo_rules.py). Every few minutes root asks how far the child is, and when every
 question is answered and enough are right, the task is approved, or only claimed if
 the parent wants to look first. With too few right it is always claimed
 (familymon-study.service).
@@ -28,22 +28,19 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from familymon.policy.enforcement import PolicyError
-from familymon.policy.todo import (
-    APPROVE,
-    APPROVED,
-    CLAIM,
-    CLAIMED,
+from familymon.policy.todo import file_lock, save_json
+from familymon.policy.todo_rules import (
     TITLE_MAX,
+    Counts,
     Goal,
     Task,
+    Theme,
     TodoError,
     TodoList,
     clean_title,
-    file_lock,
-    save_json,
+    progress,
 )
 
-STUDY_APP: Final = "study app"  # who says it, in the log
 API_VERSION = 1
 MAX_BYTES = 256 * 1024
 MAX_THEMES = 1000
@@ -118,36 +115,6 @@ def parse_study(policy: dict[str, Any]) -> StudyConfig | None:
 
 
 # ---- the answer ------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Counts:
-    """Questions of one round. Each part is contained in the one before."""
-
-    closed: int  # right, or wrong twice, or the solution was asked for
-    right: int
-    first: int  # right at the first try
-
-
-@dataclass(frozen=True)
-class Theme:
-    id: str
-    title: str
-    subject: str
-    week: int
-    total: int
-    now: Counts
-    best: Counts  # of all rounds together, each question by its first tries
-
-    @property
-    def finished(self) -> bool:
-        """By all rounds together: doing it again does not undo it."""
-        return self.total > 0 and self.best.closed >= self.total
-
-    def to_dict(self) -> dict[str, Any]:
-        """As the study app sends it."""
-        d = {"id": self.id, "title": self.title, "subject": self.subject, "week": self.week}
-        return {**d, "total": self.total, **vars(self.now), "best": dict(vars(self.best))}
 
 
 @dataclass(frozen=True)
@@ -513,41 +480,6 @@ def change_list(path: Path, source: str, how) -> StudyList:
 # ---- a task ----------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Progress:
-    total: int
-    best: Counts
-    finished: bool
-    enough: bool
-    next: str | None  # the first theme that is not finished
-
-    @property
-    def left(self) -> int:
-        return self.total - self.best.closed
-
-
-def progress(goal: Goal, themes: Mapping[str, Theme]) -> Progress | None:
-    """How far a goal is, or None while a theme of it is unknown. The least share
-    counts over all its questions together."""
-    try:
-        got = [themes[i] for i in goal.themes]
-    except KeyError:
-        return None
-    total = sum(t.total for t in got)
-    best = Counts(
-        sum(t.best.closed for t in got),
-        sum(t.best.right for t in got),
-        sum(t.best.first for t in got),
-    )
-    return Progress(
-        total,
-        best,
-        all(t.finished for t in got),
-        best.right * 100 >= goal.min_right * total,
-        next((t.id for t in got if not t.finished), None),
-    )
-
-
 def summary(goal: Goal, numbers: Numbers, *, sent_back: bool = False) -> dict[str, Any]:
     """A goal with the last numbers, for the command line, the dashboard and the
     child's page. `total` and the rest are None while there are none. `opens` as
@@ -596,25 +528,6 @@ def describe(got: dict[str, Any], today: date) -> str:
     if not got["finished"]:
         parts.append("then approved by itself" if got["opens"] else "then waits for you")
     return ", ".join(parts)
-
-
-def judge(todo: TodoList, task: Task, themes: Mapping[str, Theme], now: datetime) -> TodoList:
-    """What the study app says about one task of today, by a fresh answer: an
-    approval, a claim, or nothing, and then it is the same list.
-
-    A task that a parent has ever sent back is theirs from then on. The ids are
-    fixed, so that each thing is said once whatever happens in between."""
-    today = now.date()
-    due = next((d for d in todo.due(today) if d.task.id == task.id), None)
-    if due is None or due.state == APPROVED or due.sent_back or task.study is None:
-        return todo
-    p = progress(task.study, themes)
-    if p is None or not p.finished:
-        return todo
-    said = APPROVE if task.study.opens and p.enough else CLAIM
-    if said == CLAIM and due.state == CLAIMED:
-        return todo
-    return todo.say(said, task.id, today, now=now, by=STUDY_APP, entry_id=f"study-{said}-{task.id}")
 
 
 def by_week(themes: Iterable[Theme]) -> dict[tuple[int, str], list[Theme]]:
