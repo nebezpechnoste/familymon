@@ -45,6 +45,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -90,7 +91,9 @@ internal fun App(
     onAllow: () -> Unit,
 ) {
     val gate = rememberGate(model.now, confirm)
-    fun card(id: String) = cards?.find { it.laptop.id == id }
+    // The newest also for a question that has been open for a while.
+    val latest by rememberUpdatedState(cards)
+    fun card(id: String) = latest?.find { it.laptop.id == id }
     // Kept while another screen is open: what a press there came to is said on the laptop's card.
     val place = rememberLazyListState()
     when (val at = model.screen) {
@@ -101,7 +104,7 @@ internal fun App(
             refreshing = model.refreshing,
             onAllow = onAllow,
             onRefresh = model::refresh,
-            onPress = { id, press -> card(id)?.let { gate.pass(it, press) { model.press(id, press) } } },
+            onPress = { id, press -> gate.pass({ card(id) }, press) { model.press(id, press) } },
             onNoticeSeen = model::forgetNotice,
             onAdd = model::add,
             onTimeline = { model.timeline(it, null) },
@@ -130,11 +133,11 @@ internal fun App(
             onPreview = model::preview,
             onAdd = {
                 val offer = at.offer
-                if (offer != null) card(at.id)?.let { gate.pass(it, offer) { model.pressStudy(at.id, offer) } }
+                if (offer != null) gate.pass({ card(at.id) }, offer) { model.pressStudy(at.id, offer) }
             },
             onRemove = { task ->
                 val press = Press.StudyRemove(task, at.day)
-                card(at.id)?.let { gate.pass(it, press) { model.pressStudy(at.id, press) } }
+                gate.pass({ card(at.id) }, press) { model.pressStudy(at.id, press) }
             },
         )
         is Screen.Edit -> Edit(

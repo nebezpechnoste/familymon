@@ -217,43 +217,87 @@ class ConfirmTest {
         assertTrue(sent.isEmpty())
     }
 
+    private fun startBreak() {
+        tap("Break")
+        tap("Start")
+        screen.waitForIdle()
+    }
+
+    private fun breakAsked(more: Boolean) {
+        startBreak()
+        assertEquals(listOf(PressRequest("Kid", PressKind.BREAK, more)), asked)
+        asked.clear()
+    }
+
     @Test
     fun `an old state is not sure`() {
         start()
-        fun schoolTime(more: Boolean, meanwhile: () -> Unit) {
+        answer = { false }
+        fun case(more: Boolean, meanwhile: () -> Unit) {
             laptop(full)
-            tap("School time")
+            tap("Break")
             meanwhile()
             screen.waitForIdle()
             tap("Start")
             screen.waitForIdle()
-            assertEquals(PressRequest("Kid", PressKind.SCHOOL_TIME, more), asked.single())
+            assertEquals(listOf(PressRequest("Kid", PressKind.BREAK, more)), asked)
             asked.clear()
         }
-        schoolTime(more = false) { clock = clock.plusSeconds(12) }
+        case(more = false) { clock = clock.plusSeconds(12) }
         // Nobody has read since, as when the parent comes back to the app.
-        schoolTime(more = true) { clock = clock.plusSeconds(26) }
-        schoolTime(more = true) { clock = clock.minusMinutes(5) }
+        case(more = true) { clock = clock.plusSeconds(26) }
+        case(more = true) { clock = clock.minusMinutes(5) }
         // The laptop has stopped to answer while the question was open.
-        schoolTime(more = true) {
+        case(more = true) {
             kid.state = Reply.NoAnswer(false)
             model.refresh()
             screen.waitUntil { model.cards.value!!.single().trouble == Trouble.NO_ANSWER }
         }
     }
 
+    /** It may still begin, and the next one would take its place. */
     @Test
-    fun `school time shortly before the laptop closes may open it again`() {
-        fun more(until: String?, at: String) = Press.Switch(SCHOOL).mayGiveMore(
-            STATE.copy(limits = Limits(openUntil = until)), LocalDateTime.parse("2027-01-11T$at"),
-        )
-        assertEquals(false, more("21:00", "20:58:59"))
-        for (at in listOf("20:59:00", "21:00:30", "23:00:00")) assertEquals(at, true, more("21:00", at))
-        for (midnight in listOf("24:00", "00:00")) {
-            assertEquals(midnight, false, more(midnight, "21:00:00"))
-            assertEquals(midnight, true, more(midnight, "23:59:30"))
+    fun `while nobody knows what the last press did, a break may give more`() {
+        start()
+        for (reply in listOf(Reply.Ok(Outcome("pending", id = "a")), Reply.NoAnswer(sent = true))) {
+            laptop(full)
+            kid.onPress = { reply }
+            breakAsked(more = false)
+            model.forgetNotice(KID.id) // whoever takes the note away knows no more
+            breakAsked(more = true)
+            kid.onPress = { Reply.Ok(Outcome("refused", error = "no")) }
+            breakAsked(more = true)
+            kid.onPress = { Reply.Ok(Outcome("ok")) }
+            breakAsked(more = true)
+            breakAsked(more = false)
         }
-        assertEquals(true, more(null, "12:00:00"))
+        kid.onPress = { Reply.Ok(Outcome("pending", id = "a")) }
+        breakAsked(more = false)
+        laptop(full.copy(lastRequest = LastRequest(id = "a", ok = true)))
+        kid.onPress = { Reply.Ok(Outcome("ok")) }
+        breakAsked(more = false)
+    }
+
+    @Test
+    fun `a press that has come to mean more during the question is asked again`() {
+        start()
+        for (last in listOf(false, true)) {
+            laptop(full)
+            val answers = ArrayDeque(listOf(CompletableDeferred<Boolean>(), CompletableDeferred()))
+            val (first, second) = answers.toList()
+            answer = { answers.removeFirst().await() }
+            startBreak()
+            laptop(full.copy(routine = Routine(BEDTIME))) // by the other parent
+            first.complete(true)
+            screen.waitForIdle()
+            assertEquals(listOf(false, true), asked.map { it.mayGiveMore })
+            assertTrue(sent.isEmpty())
+            second.complete(last)
+            screen.waitForIdle()
+            assertEquals(2, asked.size)
+            assertEquals(if (last) listOf(PressKind.BREAK) else emptyList(), sent.map { it.kind() })
+            asked.clear()
+        }
     }
 
     @Test
@@ -261,10 +305,10 @@ class ConfirmTest {
         val closed = STATE.copy(limits = Limits(openNow = false, staysClosed = "hours"))
         val later = LocalTime.of(22, 0)
         val cases = listOf(
-            Triple(Press.Switch(SCHOOL), STATE, false),
+            // It opens a laptop that is closed, and that it is open is never quite sure.
+            Triple(Press.Switch(SCHOOL), STATE, true),
             Triple(Press.Switch(SCHOOL, later), STATE, true),
             Triple(Press.Switch(SCHOOL), closed, true),
-            Triple(Press.Switch(SCHOOL), STATE.copy(limits = null), true),
             Triple(Press.Switch(FREE), STATE, true),
             Triple(Press.Switch(BREAK, later), STATE, false),
             Triple(Press.Switch(BEDTIME), closed, false),
@@ -281,11 +325,11 @@ class ConfirmTest {
             Triple(Press.Approve(task, STATE.date, on = false), STATE, false),
             Triple(Press.StudyRemove(STUDY.onList.single(), STATE.date), STATE, true),
         )
-        for ((press, state, more) in cases) assertEquals("$press", more, press.mayGiveMore(state, clock))
+        for ((press, state, more) in cases) assertEquals("$press", more, press.mayGiveMore(state))
         // Whatever is switched on may be the stricter one, and not known is not sure.
-        for (name in listOf(SCHOOL, BREAK, BEDTIME)) {
-            assertTrue(name, Press.Switch(name).mayGiveMore(STATE.copy(routine = Routine(BEDTIME)), clock))
-            assertTrue(name, Press.Switch(name).mayGiveMore(null, clock))
+        for (name in listOf(BREAK, BEDTIME)) {
+            assertTrue(name, Press.Switch(name).mayGiveMore(STATE.copy(routine = Routine(BEDTIME))))
+            assertTrue(name, Press.Switch(name).mayGiveMore(null))
         }
     }
 }

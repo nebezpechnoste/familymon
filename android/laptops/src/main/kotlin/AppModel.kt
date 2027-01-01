@@ -63,16 +63,18 @@ internal data class Card(
     /** The last one sent from here: `pressing` and `notice` are about it. */
     val press: Press? = null,
     val notice: Notice? = null,
+    /** A press was sent of which nobody knows yet what it did. It outlives `notice`. */
+    val undecided: Boolean = false,
 ) {
     val fresh get() = state != null && trouble == null
 
     /**
-     * The state, unless it may have changed since: after trouble, or when nobody has read for a
-     * while, as when the parent comes back to the app. A time to come means that the phone's clock
-     * was set back.
+     * The state, unless it may have changed since or is about to: after trouble, while a press is
+     * undecided, or when nobody has read for a while, as when the parent comes back to the app. A
+     * time to come means that the phone's clock was set back.
      */
     fun known(at: LocalDateTime): State? =
-        state.takeIf { fresh && readAt != null && at >= readAt && at <= readAt.plusSeconds(TWO_READS) }
+        state.takeIf { fresh && !undecided && readAt != null && at >= readAt && at <= readAt.plusSeconds(TWO_READS) }
 
     private companion object {
         const val TWO_READS = 25L // one every ten seconds, and the time for the answer
@@ -261,11 +263,21 @@ internal class AppModel(
         card.laptop.takeIf { reply is Reply.Ok }
     }
 
+    /** The laptop does one press after the other, so one that it has done ends the doubt. */
+    private fun Card.undecidedAfter(notice: Notice) = when {
+        notice is Notice.StillWorking || notice == Notice.NotKnown -> true
+        notice.good -> false
+        else -> undecided
+    }
+
     /** Any other id is an earlier press, or one from another phone, and answers nothing here. */
     private fun Card.settled(): Card {
         val open = notice as? Notice.StillWorking ?: return this
         val last = state?.lastRequest?.takeIf { it.id != null && it.id == open.id } ?: return this
-        return copy(notice = if (last.ok) Notice.Done(open.press) else Notice.Refused(last.error))
+        return copy(
+            notice = if (last.ok) Notice.Done(open.press) else Notice.Refused(last.error),
+            undecided = false,
+        )
     }
 
     // --- the buttons ---------------------------------------------------------
@@ -280,7 +292,7 @@ internal class AppModel(
             val notice = reply.notice(press)
             cardTrouble(id, reply)
             read(id)
-            change(id) { it.copy(pressing = false, notice = notice).settled() }
+            change(id) { it.copy(pressing = false, notice = notice, undecided = it.undecidedAfter(notice)).settled() }
             if (notice.good) {
                 // The lesson block follows a few seconds after the answer.
                 delay(4.seconds)

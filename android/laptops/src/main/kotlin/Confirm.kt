@@ -6,7 +6,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import java.time.LocalDateTime
-import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.isActive
@@ -64,27 +63,19 @@ internal fun Press.kind(): PressKind? = when (this) {
 }
 
 /** See [PressRequest.mayGiveMore]. `now`: the laptop's state, null when it is not surely known. */
-internal fun Press.mayGiveMore(now: State?, at: LocalDateTime): Boolean = when (kind()) {
+internal fun Press.mayGiveMore(now: State?): Boolean = when (kind()) {
     null, PressKind.NO_GAMES, PressKind.YOUTUBE_BLOCK, PressKind.SEND_BACK, PressKind.ADD_TASKS -> false
     // They take the place of what is switched on, which may be stricter or last longer.
     PressKind.BREAK, PressKind.BEDTIME -> now == null || now.routine != null
-    // It opens a closed laptop, and with an end it can move the closing time.
-    PressKind.SCHOOL_TIME ->
-        now == null || now.routine != null || now.limits?.staysOpen(at) != true ||
-            (this as Press.Switch).until != null
+    // Also school time: it opens a closed laptop, and the state does not surely say that it is open
+    // and stays so. That can be old, or the rest of hours that were taken back.
     else -> true
-}
-
-/** Open now and not about to close: what the laptop says of it can be a minute old. */
-private fun Limits.staysOpen(at: LocalDateTime): Boolean {
-    val soon = at.plusMinutes(1)
-    if (!openNow || soon.toLocalDate() != at.toLocalDate()) return false
-    return openUntil == "24:00" || parseTime(openUntil)?.let { it == LocalTime.MIDNIGHT || soon.toLocalTime() < it } == true
 }
 
 /**
  * Stands between the buttons and the laptops: a press that changes something goes on only after
- * the host's yes. It waits for one answer at a time, and taps meanwhile do nothing.
+ * the host's yes. It waits for one answer at a time, and taps meanwhile do nothing. When the
+ * press has come to mean more while the question was open, it asks again.
  */
 internal class Gate(
     private val scope: CoroutineScope,
@@ -93,20 +84,30 @@ internal class Gate(
 ) {
     private var waiting = false
 
-    fun pass(card: Card, press: Press, send: () -> Unit) {
+    /** `card`: as it is when called, null once the laptop is gone. */
+    fun pass(card: () -> Card?, press: Press, send: () -> Unit) {
         val kind = press.kind() ?: return send()
         if (waiting) return
         waiting = true
         // At once, so that a yes without a question leaves no time for a second tap.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val yes = try {
-                val at = now()
-                confirm(PressRequest(card.laptop.label, kind, press.mayGiveMore(card.known(at), at)))
+                ask(card, kind, press)
             } finally {
                 waiting = false
             }
             // A host's prompt that cannot be cancelled may say yes after the screen has gone.
             if (yes && isActive) send()
+        }
+    }
+
+    private suspend fun ask(card: () -> Card?, kind: PressKind, press: Press): Boolean {
+        fun more(of: Card) = press.mayGiveMore(of.known(now()))
+        while (true) {
+            val before = card() ?: return false
+            val more = more(before)
+            if (!confirm(PressRequest(before.laptop.label, kind, more))) return false
+            if (more || !more(card() ?: return false)) return true
         }
     }
 }
