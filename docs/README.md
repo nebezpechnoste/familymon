@@ -105,7 +105,7 @@ Start with [AGENTS.md](../AGENTS.md): it has the rules that are never optional.
 - [How the parts fit together](concepts.md) - read this first
 - [Code layout and data flow](develop/architecture.md)
 - [The dashboard's API](reference/dashboard-api.md) - the contract with the app
-- [Build the Android app](../android/README.md#put-it-on-a-phone), and [test it](../android/README.md#test)
+- [Build the Android app](../android/README.md#put-it-on-a-phone), and [test it](../android/README.md#test), or [use its modules in another app](../android/README.md#use-the-modules-in-another-app)
 - [Add a category](develop/architecture.md#add-a-category)
 - [Why the child can't switch it off](develop/tamper-resistance.md) - read it before you touch capture, units, state or permissions
 - [Run the tests](develop/testing-and-shipping.md#running-tests)

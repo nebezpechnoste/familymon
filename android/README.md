@@ -16,7 +16,7 @@ The app talks straight to the [dashboard](../docs/dashboard/README.md) of each l
 - [Update the app](#update-the-app), [remove it](#remove-it)
 - [A phone is lost](#a-phone-is-lost)
 - [What the app says when something is wrong](#what-the-app-says-when-something-is-wrong)
-- For developers: [test](#test)
+- For developers: [test](#test), [use the modules in another app](#use-the-modules-in-another-app)
 
 ## Put it on a phone
 
@@ -115,7 +115,7 @@ scripts/release-app.sh build      # tests, then dist/app/familymon-N.apk and fam
 scripts/release-app.sh publish    # the GitHub release app-N
 ```
 
-The version is the number of commits. The app always reads the *latest* release of the repository, so a release of something else must not be marked as latest.
+`familymon.json` names the APK and its SHA-256. The app does not install a file that is another one. The version is the number of commits. The app always reads the *latest* release of the repository, so a release of something else must not be marked as latest.
 
 **Your own build** looks nowhere unless you set `familymon.updateUrl` to the address of such a `familymon.json`. The APK's name in it is looked up beside it. Without that, build with a higher `versionCode` and install it by cable:
 
@@ -191,15 +191,61 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 In the app their addresses are `10.0.2.2:8441` and `10.0.2.2:8442`. The head of the script says how to make them refuse, hang or break, and the study app slow, silent or old.
 
-| File in `app/src/main/kotlin` | What is in it |
+The app has three modules. Each has its code in `src/main/kotlin` and its tests in `src/test/kotlin`:
+
+| File | What is in it |
 |---|---|
+| **`laptops/`** | Everything about the laptops |
 | `Model.kt` | The API's data, addresses, small text helpers |
 | `Client.kt` | The connection: the key check and the kinds of answers |
 | `Store.kt` | The encrypted file |
-| `Update.kt` | Looking for a new version of the app and installing it |
 | `AppModel.kt` | When to read, what a press came to, pairing |
-| `Home.kt`, `Question.kt`, `Study.kt`, `Timeline.kt`, `Edit.kt`, `Theme.kt` | The screens |
-| `MainActivity.kt` | Start, permission, reading only while visible |
+| `LaptopsTab.kt` | All of it as one composable: permission, back key, reading only while visible |
+| `Confirm.kt` | The kinds of presses, and the question to the host before each |
+| `Home.kt`, `Question.kt`, `Study.kt`, `Timeline.kt`, `Edit.kt`, `Category.kt` | The screens |
+| **`update/`** | Looking for a new version of the app that it is in, and installing it |
+| `Update.kt`, `UpdateBox.kt` | The work, and how it is shown |
+| **`app/`** | What is only this app: name, icon, build settings, signing |
+| `MainActivity.kt`, `Theme.kt` | The two modules put together, and the colours |
+
+Installed phones hang on some names. Do not change them: the application id, the full name of `MainActivity` (the icon starts it), the file `laptops` and the key `laptops` in the key store (the paired laptops), and `familymon.json` in the releases.
+
+## Use the modules in another app
+
+`laptops` and `update` do not know each other or the app, and can be built from any Gradle build that has this repository beside it, for example as a git submodule:
+
+```kotlin
+// settings.gradle.kts
+include(":laptops", ":update")
+project(":laptops").projectDir = file("familymon/android/laptops")
+project(":update").projectDir = file("familymon/android/update")
+```
+
+Your version catalogue `libs` needs these names, as in [`gradle/libs.versions.toml`](gradle/libs.versions.toml), and your root build file the four plugins with `apply false`. Keep the versions close to the ones here: the modules are tested only with these.
+
+- **Plugins:** `android-library`, `compose-compiler`, `kotlin-serialization`, and `android-application` for your app.
+- **Libraries:** `activity-compose`, `compose-bom`, `compose-material3`, `compose-ui`, `coroutines-android`, `lifecycle-runtime-compose`, `lifecycle-viewmodel-compose`, `okhttp`, `serialization-json`.
+- **For their tests:** `compose-ui-test-junit4`, `compose-ui-test-manifest`, `coroutines-test`, `junit`, `mockwebserver`, `okhttp-tls`, `robolectric`.
+
+Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receiver for updates come with the modules. They need no R8 rules of their own.
+
+**`LaptopsTab(file, title, top, foot, confirm)`** fills the place it gets, with a title bar of its own. In a `Scaffold`, give it the padding and mark that as used: `Modifier.padding(inside).consumeWindowInsets(inside)`. It takes its colours from your `MaterialTheme`.
+
+- `file`: put it into `noBackupFilesDir`, and switch backup off in your manifest. Its key in the key store is called `laptops`, so give yours another name.
+- `top` and `foot` stand above and below the cards. Give null when there is nothing to show.
+- `confirm` is asked before each press that changes something on a laptop, and only `true` sends it. It gets a `PressRequest`: the laptop's name, the `PressKind`, and `mayGiveMore`. That is false only where the press surely gives the child nothing, such as a break while nothing is switched on by hand. Reading, pairing, and changing or removing a laptop on the phone are not asked about. This app has no lock, so it always answers `true`.
+
+**`UpdateModel(Updates(url, login), PhoneInstaller(context), versionCode, versionName)`** looks at `url` for a file like `familymon.json`:
+
+```json
+{"version_code": 8, "version_name": "1.8", "apk": "app-8.apk", "sha256": "…"}
+```
+
+- `apk` is an address, looked up beside `url`. `sha256` is optional; with it, another file is not installed.
+- `login` is asked before each request for the value of the `Authorization` header. It goes only to the server of `url`, and only over HTTPS.
+- Call `check()` when the app comes to the front. Show `UpdateBox` and `VersionLine` where you like.
+
+Names of resources begin with `laptops_` and `update_`. Use other names: an app's text silently replaces one of the same name in a module.
 
 ## Not there yet
 

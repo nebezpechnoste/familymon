@@ -14,7 +14,7 @@ uv run pytest -q
 
 The MCP server needs the optional `mcp` extra (`mcp>=2.3`, the official Python SDK, 2.x `MCPServer` API). Without it `tests/test_mcp_server.py` cannot run, so use `uv run --extra mcp pytest -q`; `familymonctl mcp` in a checkout without the extra exits with "the MCP server needs the 'mcp' extra". CI uses `uv run --python 3.14 --all-extras --locked pytest -q`, which includes it. `tests/test_ops.py` and `tests/test_mcp_server.py` call the operations and the tools in-process with a fake timekpr transport; nothing real is touched. The extension rules are tested with node (`tests/js/rules.test.mjs`) and are run from pytest by `tests/test_extension_js.py`, which is skipped when `node` is not installed. It passes files, not a directory, to `node --test` because older node treats a directory as a module. CI installs node 22 and nothing else system-wide.
 
-The Android app is built and tested on its own: [android/README.md](../../android/README.md). The dashboard routes it uses are a contract ([Dashboard API](../reference/dashboard-api.md)), and `tests/test_extra_time.py` checks the example there against the real answer.
+The Android app is built and tested on its own: [android/README.md](../../android/README.md#test). Name no module in the Gradle command, so that the tests and the lint of all three run. The dashboard routes it uses are a contract ([Dashboard API](../reference/dashboard-api.md)), and `tests/test_extra_time.py` checks the example there against the real answer.
 
 The unit tests use mocks for the desktop. A change to capture, blocking, limits, units or packaging is also tried on the [test laptop](test-vm.md), a virtual machine with a real KDE session: `scripts/vm/vm.sh check dist/familymon_<version>_amd64.deb`.
 

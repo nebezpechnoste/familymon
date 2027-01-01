@@ -64,7 +64,7 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `chrome_extension/` | MV3 extension (`background.js`, `rules.js`, `blocked.html/js`, `schema.json`, `manifest.json`). |
 | `defaults/*.yaml` | Bundled defaults (messaging apps, games, brands, domains, extras, example policy). |
 
-Outside `familymon/`: `android/` is the parent's Android app, a client of the dashboard's API with a build of its own ([android/README.md](../../android/README.md)).
+Outside `familymon/`: `android/` is the parent's Android app, a client of the dashboard's API with a build of its own. It has three modules: `laptops` (everything about the laptops), `update` and a thin `app`. Another app can use the first two ([android/README.md](../../android/README.md#use-the-modules-in-another-app)).
 
 Not implemented: an X11 backend (a docstring in `backend.py` mentions one; no class exists), the OCR/VLM classifiers (`ocr_kw`, `local_vlm`, `claude_code_bootstrap` are reserved source names; still planned, and their dependencies are not declared until the code lands), and any purge of `capture`, `classification` or `event` rows (screenshot files are pruned by `storage/retention.py`).
 

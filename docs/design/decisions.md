@@ -421,3 +421,17 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **Rejected:** removing ordinary tasks here: a repeating task would be gone for good after one press. Scripts on the page: titles come from another program, and the page works without. Letting the dashboard ask the study app: it would need the network and the certificate.
 
 **Consequences:** `study_list.json`, `familymon-study-list.service`, `GET /study`, `GET /api/study`, `POST /study`, `study_tasks` in `/api/state`, `source` in the events `todo_add` and `todo_remove`.
+
+## 2027-01-01 · The Android app in three modules
+
+**Decided:** the app's code is split into `laptops` (everything about the laptops), `update` and a thin `app`. Another app can include the first two in its own build. For the parent nothing changes.
+
+**Why:** the code must exist once. An app that shows more than laptops can have them as one of its screens, without a copy that grows apart.
+
+**What decides in between:** the host is asked before each press that changes something on a laptop, and is told whether the press may give the child more. So an app with a lock can ask for a fingerprint for just these. The module says it, not the host, because it depends on familymon's rules. When it is not sure, it says yes.
+
+**The names of texts got a prefix,** because Android lets an app's text silently replace a module's text of the same name, and "Back" or "Close" are names that every app has.
+
+**Rejected:** a published package: every small change would need a release, and there is one more service to trust.
+
+**Consequences:** the application id and the full class name of `MainActivity` are fixed, though the module `app` has another namespace. `familymon.json` has a `sha256`, which the app compares with the file it has downloaded.
