@@ -219,7 +219,13 @@ def create_app(
 
     def build_report() -> bytes:
         now = datetime.now()
-        return day_report.build(now, _controls(now, None, include_pending=False), today(now))
+        asked = read_questions(programs_path(), programs_seen_path(), now.date())
+        return day_report.build(
+            now,
+            _controls(now, None, include_pending=False),
+            today(now),
+            len(asked["open"]) + asked["more"],  # Never which programs.
+        )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):

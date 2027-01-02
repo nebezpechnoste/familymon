@@ -62,7 +62,7 @@ def _current(now: datetime, controls: dict) -> dict:
     return {"kind": None, "by": None, "until": None}
 
 
-def build(now: datetime, controls: dict, day: dict) -> bytes:
+def build(now: datetime, controls: dict, day: dict, questions: int) -> bytes:
     limits = controls["limits"] or {}
     todo = controls["todo"]
     tasks = None
@@ -112,7 +112,7 @@ def build(now: datetime, controls: dict, day: dict) -> bytes:
             "count": len(conflicts),
             "minutes": int(sum(c["duration_seconds"] for c in conflicts) // 60),
         },
-        "questions": 0,
+        "questions": questions,
     }
     while True:
         raw = json.dumps(report, ensure_ascii=False, separators=(",", ":")).encode(

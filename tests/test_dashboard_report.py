@@ -1,6 +1,8 @@
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 
 from familymon import __version__
 from familymon.dashboard import app, report
@@ -87,7 +89,7 @@ def sources():
 
 
 def test_report_allow_list(sources):
-    raw = report.build(NOW, *sources)
+    raw = report.build(NOW, *sources, 0)
     assert MARK.encode() not in raw
     assert decode(raw.decode()) == {
         "type": "report",
@@ -120,7 +122,7 @@ def test_school_task_or_unknown_status(sources):
     controls["routine"]["pending"] = True
     controls["limits"] = None
     day["heartbeat"].update(status="stale", last_capture_at="2027-01-02T16:12:00")
-    data = decode(report.build(NOW, *sources).decode())
+    data = decode(report.build(NOW, *sources, 0).decode())
     assert data["now"] == {
         "kind": "school",
         "by": "schedule",
@@ -136,14 +138,14 @@ def test_school_task_or_unknown_status(sources):
     controls["todo"]["holds"] = True
     controls["todo"]["error"] = MARK
     day["heartbeat"]["status"] = "watcher_down"
-    data = decode(report.build(NOW, *sources).decode())
+    data = decode(report.build(NOW, *sources, 0).decode())
     assert data["now"] == {"kind": "school", "by": "tasks", "until": None}
     assert data["tasks"] is None
     assert data["recording"] == {"ok": None, "since": None}
 
     controls["block"]["up"] = False
     day["heartbeat"].update(status="never", last_capture_at=None)
-    data = decode(report.build(NOW, *sources).decode())
+    data = decode(report.build(NOW, *sources, 0).decode())
     assert data["now"] == {"kind": None, "by": None, "until": None}
     assert data["recording"] == {"ok": False, "since": None}
 
@@ -156,7 +158,7 @@ def test_report_keeps_the_routine_that_holds_during_break_notice(tmp_path, monke
     RoutineStore(app.routines_path()).save([before, pause])
     assert app._controls(NOW, None)["routine"]["pending"]
     controls = app._controls(NOW, None, include_pending=False)
-    data = decode(report.build(NOW, controls, sources[1]).decode())
+    data = decode(report.build(NOW, controls, sources[1], 0).decode())
     assert data["now"] == {
         "kind": "free",
         "by": "hand",
@@ -173,14 +175,31 @@ def test_the_notice_of_bedtime_keeps_what_still_holds(tmp_path, monkeypatch, sou
     pauses = [Period(r, NOW + timedelta(minutes=2), NOW + timedelta(minutes=30)) for r in over]
     RoutineStore(app.routines_path()).save([before, night, *pauses])
     controls = app._controls(NOW, None, include_pending=False)
-    data = decode(report.build(NOW, controls, sources[1]).decode())
+    data = decode(report.build(NOW, controls, sources[1], 0).decode())
     until = before.end.astimezone().isoformat()
     assert data["now"] == {"kind": "free", "by": "hand", "until": until}
 
 
+def test_only_the_number_of_unknown_programs_is_told(tmp_path, monkeypatch, sources):
+    monkeypatch.setenv("FAMILYMON_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(app, "CHROME_POLICY_DIR", tmp_path)
+    monkeypatch.setattr(app, "day_summary", lambda *args: sources[1])
+    asked = {"open": [{"name": MARK, "path": MARK}] * 5, "more": 2}
+    monkeypatch.setattr(app, "read_questions", lambda *args: asked)
+    made = []
+    monkeypatch.setattr(
+        app.day_report, "listen", lambda path, build: made.append(build) or nullcontext()
+    )
+    web = app.create_app(user="parent", pwd="only-a-test", report_socket=tmp_path / "r.sock")
+    with TestClient(web):
+        raw = made[0]()
+    assert decode(raw.decode())["questions"] == 7
+    assert MARK.encode() not in raw
+
+
 def test_used_up_time_is_not_open(sources):
     sources[0]["limits"]["stays_closed"] = "time"
-    assert decode(report.build(NOW, *sources).decode())["open_until"] is None
+    assert decode(report.build(NOW, *sources, 0).decode())["open_until"] is None
 
 
 @pytest.mark.parametrize("char", ["é", "🧩", "\0"])
@@ -189,7 +208,7 @@ def test_task_and_utf8_byte_limits(sources, char):
     controls["todo"]["tasks"] = [
         {"title": str(i).ljust(2) + char * 200, "counts": True, "state": "open"} for i in range(60)
     ]
-    raw = report.build(NOW, *sources)
+    raw = report.build(NOW, *sources, 0)
     tasks = decode(raw.decode())["tasks"]
     assert len(raw) <= MAX_BYTES
     assert 0 < len(tasks) <= MAX_TASKS
