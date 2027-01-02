@@ -2,6 +2,7 @@ package io.github.nebezpechnoste.familymon
 
 import android.app.Application
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -254,7 +255,7 @@ class LaptopsTest {
 
     /** The parent answers Android's question in one of two places; what both say then. */
     @Suppress("DEPRECATION") // the way in which Android itself gives the answer
-    private fun bothAfter(result: Int): List<Network> {
+    private fun bothAfter(result: Int, millis: Long): List<Network> {
         shadowOf(RuntimeEnvironment.getApplication() as Application).denyPermissions("android.permission.ACCESS_LOCAL_NETWORK")
         lateinit var other: Laptops
         screen.setContent {
@@ -265,6 +266,7 @@ class LaptopsTest {
         screen.runOnUiThread {
             other.allow()
             val asked = shadowOf(screen.activity).lastRequestedPermission
+            SystemClock.sleep(millis)
             screen.activity.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, intArrayOf(result))
         }
         pause(1)
@@ -273,14 +275,19 @@ class LaptopsTest {
 
     @Test
     fun `a yes to the home network in one place holds for all`() {
-        assertEquals(listOf(Network.ALLOWED, Network.ALLOWED), bothAfter(PackageManager.PERMISSION_GRANTED))
+        assertEquals(listOf(Network.ALLOWED, Network.ALLOWED), bothAfter(PackageManager.PERMISSION_GRANTED, 2000))
         assertEquals(1, kid.reads)
     }
 
     @Test
-    fun `a lasting no to the home network in one place holds for all`() {
-        assertEquals(listOf(Network.DENIED, Network.DENIED), bothAfter(PackageManager.PERMISSION_DENIED))
+    fun `a no for which Android showed no question holds for all`() {
+        assertEquals(listOf(Network.DENIED, Network.DENIED), bothAfter(PackageManager.PERMISSION_DENIED, 100))
         assertEquals(0, kid.reads)
+    }
+
+    @Test
+    fun `a question that was closed without an answer can be asked again`() {
+        assertEquals(listOf(Network.ASK, Network.ASK), bothAfter(PackageManager.PERMISSION_DENIED, 2000))
     }
 
     @Test

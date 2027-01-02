@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -13,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -123,10 +125,15 @@ internal fun homeNetwork(model: AppModel, asking: Boolean = true): HomeNetwork {
         }
     }
     val allowed by model.networkAllowed.collectAsStateWithLifecycle()
+    val explains = { activity?.shouldShowRequestPermissionRationale(PERMISSION) == true }
+    val asked = remember { Asked() }
     val ask = rememberLauncherForActivityResult(RequestPermission()) {
         model.networkAllowed.value = it
-        // Android stops asking after the second no; from then on only the settings help.
-        model.networkRefused = !it && activity?.shouldShowRequestPermissionRationale(PERMISSION) != true
+        // Android stops asking after the second no, and from then on only the settings help. It does
+        // not say so, and a question that was only closed looks the same. But `explains` is true
+        // between the first no and the second, and a no without a question comes at once.
+        val atOnce = SystemClock.elapsedRealtime() - asked.at < AT_ONCE
+        model.networkRefused = !it && !explains() && (asked.explained || atOnce)
     }
     return HomeNetwork(
         when {
@@ -134,8 +141,22 @@ internal fun homeNetwork(model: AppModel, asking: Boolean = true): HomeNetwork {
             model.networkRefused -> Network.DENIED
             else -> Network.ASK
         },
-    ) { if (model.networkRefused) context.openSettings() else ask.launch(PERMISSION) }
+    ) {
+        if (model.networkRefused) {
+            context.openSettings()
+        } else {
+            asked.at = SystemClock.elapsedRealtime()
+            asked.explained = explains()
+            ask.launch(PERMISSION)
+        }
+    }
 }
+
+/** How it was when the parent was last asked. */
+private class Asked(var at: Long = 0, var explained: Boolean = false)
+
+/** In milliseconds. Nobody reads a question and answers it so fast. */
+private const val AT_ONCE = 500
 
 /** Before Android 17 every app may, and the permission does not exist. */
 private fun Context.mayUseNetwork() = Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN ||
