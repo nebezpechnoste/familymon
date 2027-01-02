@@ -104,7 +104,7 @@ class ModelTest {
     }
 
     @Test
-    fun `a stranger at home gives way to the line and never sets its fault`() = test {
+    fun `a stranger at home gives way to the line, and is named only when the line is silent`() = test {
         val model = model(KID)
         kid.state = Reply.WrongKey
         model.refresh()
@@ -115,7 +115,7 @@ class ModelTest {
             away.state = failure
             model.refresh()
             runCurrent()
-            assertEquals(Trouble.NO_ANSWER, model.card().trouble)
+            assertEquals(Trouble.WRONG_KEY, model.card().trouble) // the way to pair again
         }
         assertEquals(3, away.reads)
         away.state = Reply.Ok(STATE)
@@ -123,6 +123,26 @@ class ModelTest {
         runCurrent()
         assertNull(model.card().trouble)
         assertTrue(model.card().away)
+    }
+
+    @Test
+    fun `when the line ends, home is asked at once`() = test {
+        val model = model(KID)
+        model.useWays(LaptopWays(away = line))
+        kid.state = Reply.NoAnswer(false)
+        model.refresh()
+        runCurrent()
+        assertTrue(model.card().away)
+        kid.state = Reply.Ok(STATE)
+        model.refresh()
+        runCurrent()
+        assertEquals(1, kid.reads) // the line answers, so home waits for its minute
+        away.state = Reply.NoAnswer(false)
+        model.refresh()
+        runCurrent()
+        assertEquals(2, kid.reads)
+        assertNull(model.card().trouble)
+        assertFalse(model.card().away) // so the next press goes home
     }
 
     @Test

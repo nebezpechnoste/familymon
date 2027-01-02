@@ -289,17 +289,27 @@ internal class AppModel(
         val at = now()
         val homeDue = paths.homeAt?.let { at < it || at >= it.plusSeconds(HOME_AGAIN) } ?: true
         val tryHome = home != null && (away == null || card(laptop.id)?.away != true || homeDue)
-        if (tryHome) {
+        suspend fun askHome(): Reply<T> {
             paths.homeAt = at
-            val reply = home.ask()
+            val reply = home!!.ask()
             checkWays(via)
             heard(laptop, away = false, reply)
-            if (away == null || reply.answered() || reply == Reply.NoAnswer(sent = true)) return reply
+            return reply
         }
+        val first = if (tryHome) askHome() else null
+        if (first != null && (away == null || first.answered() || first == Reply.NoAnswer(sent = true))) return first
         val remote = away?.ask() ?: Reply.NoAnswer(sent = false)
         checkWays(via)
         heard(laptop, away = true, remote)
-        return if (tryHome && remote == Reply.WrongKey) Reply.NoAnswer(sent = false) else remote
+        return when {
+            remote.answered() -> remote
+            // The line is gone, and home was left out because the line answered last.
+            first == null && home != null -> askHome().let { if (it.answered() || it == Reply.WrongKey) it else remote }
+            // Perhaps the laptop has a new key: only this lets a parent pair again.
+            first == Reply.WrongKey -> first
+            first != null && remote == Reply.WrongKey -> Reply.NoAnswer(sent = false)
+            else -> remote
+        }
     }
 
     private suspend fun <T> look(laptop: Laptop, ask: suspend Dashboard.() -> Reply<T>): Reply<T> =

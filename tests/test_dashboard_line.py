@@ -109,6 +109,7 @@ def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
     env = {
         "FAMILYMON_CONFIG_DIR": str(tmp_path),
         "FAMILYMON_DASH_TLS": "on",
+        "FAMILYMON_DASH_LINE": "on",
         "FAMILYMON_DASH_PORT": "0",
         "FAMILYMON_DASH_BIND": "127.0.0.1",
         "FAMILYMON_STATE_DIR": str(tmp_path),

@@ -53,6 +53,12 @@ def test_dashboard_serves_tls_when_told_to(tmp_path, monkeypatch):
     assert CliRunner().invoke(main, ["dashboard"], env=env).exit_code == 0
     assert seen["ssl_certfile"].endswith(tls.CERT_NAME) and seen["ssl_keyfile"]
     seen.clear()
+    # Started by hand beside the service, it leaves the service's socket alone.
+    monkeypatch.setattr(tls, "LINE_SOCKET", tmp_path / "service.sock")
+    tls.LINE_SOCKET.touch()
+    assert CliRunner().invoke(main, ["dashboard"], env=env).exit_code == 0
+    assert seen["ssl_certfile"] and tls.LINE_SOCKET.exists()
+    seen.clear()
     monkeypatch.setattr(tls, "LINE_SOCKET", tmp_path / "dashboard.sock")
     env["FAMILYMON_DASH_TLS"] = ""
     assert CliRunner().invoke(main, ["dashboard"], env=env).exit_code == 0

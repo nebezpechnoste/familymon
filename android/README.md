@@ -279,7 +279,7 @@ Give all three the same `ways`. The default is `LaptopWays()`, for the home netw
 
 `AwayLine.open(key)` gets the paired key as 64 lower-case hex digits. It blocks off the main thread until the line is ready. Throw `IOException` if it fails, and end the wait when interrupted. Its `AwayStream` carries bytes in order in both directions. Reads and writes may wait. `close()` must promptly release both, including when either is blocked. The module sends TLS over those bytes and checks the paired key before it sends a password or a request. Opening the line and connecting with TLS share a 12-second limit.
 
-A look tries home first if home is available and Android allows it. It tries the line if home shows a different key or gives no answer before anything was sent. After a reply over the line, it uses the line for looks and tries home again in about a minute, or when `ways` changes. If neither way answers, the card says the laptop is unreachable. A press goes once by the way that last answered, if that way is available. Pairing needs the home network.
+A look tries home first if home is available and Android allows it. It tries the line if home shows a different key or gives no answer before anything was sent. After a reply over the line, it uses the line for looks and tries home again in about a minute, or when `ways` changes. If the line stops answering, the same look tries home at once. If neither way answers, the card says the laptop is unreachable. If home showed a different key and the line is silent, the card says that, because the laptop may have a new key and only that card offers **Pair again**. A press goes once by the way that last answered, if that way is available. Pairing needs the home network.
 
 ### Press from a screen of your own
 

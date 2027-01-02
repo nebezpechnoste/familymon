@@ -18,6 +18,8 @@ User=familymon
 Group=familymon
 EnvironmentFile=/etc/familymon/dashboard.env
 Environment=FAMILYMON_STATE_DIR=/var/lib/familymon
+# This one, and no dashboard started by hand, opens the relay's socket.
+Environment=FAMILYMON_DASH_LINE=on
 # FAMILYMON_DASH_TLS=on: make the self-signed certificate if there is none.
 # "+" runs this one step as root, outside the sandbox below.
 ExecStartPre=+/usr/bin/familymonctl dashboard-cert --if-enabled

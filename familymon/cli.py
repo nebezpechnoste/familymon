@@ -191,7 +191,9 @@ def dashboard_cmd(bind: str | None, port: int | None) -> None:
         "ssl_keyfile": str(cert.key) if cert else None,
     }
     path = tls.LINE_SOCKET
-    if not cert or not path.parent.is_dir():  # also runs from a checkout
+    # Only the installed service: one started by hand would take the socket from it.
+    service = os.environ.get("FAMILYMON_DASH_LINE") == "on"
+    if not cert or not service or not path.parent.is_dir():
         uvicorn.run(app, **options)
         return
 
