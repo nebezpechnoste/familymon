@@ -760,11 +760,9 @@ def _controls(
     limits from the file root keeps for us: policy.yaml is not the dashboard's
     to see."""
     store = RoutineStore(routines_path())
-    manual = store.current(now)
+    manual = store.current(now) if include_pending else store.in_force(now)
     on_break = manual is not None and manual.routine == BREAK
     under = store.under_break(now) if on_break else None
-    if not include_pending and manual is not None and manual.start > now:
-        manual, under = (under if under and under.start <= now else None), None
     doc = read_document(CHROME_POLICY_DIR / POLICY_FILE_NAME) or {}
     block = next(iter((doc.get("3rdparty") or {}).get("extensions", {}).values()), {})
     limits = today_limits.read(limits_path(), now)

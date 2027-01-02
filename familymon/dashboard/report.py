@@ -104,7 +104,8 @@ def build(now: datetime, controls: dict, day: dict) -> bytes:
             "limit": _minutes(limits.get("games_limit_seconds")),
             "off_today": controls["games"]["off"],
         },
-        "open_until": _clock(limits.get("open_until")),
+        # The hours alone: they go on when the day's total time is used up.
+        "open_until": None if limits.get("stays_closed") else _clock(limits.get("open_until")),
         "recording": {"ok": ok, "since": since},
         "tasks": tasks,
         "distractions": {

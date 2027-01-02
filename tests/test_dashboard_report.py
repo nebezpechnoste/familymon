@@ -26,7 +26,7 @@ def sources():
             "games_left_seconds": 7859,
             "games_limit_seconds": 9000,
             "open_until": "22:00",
-            "stays_closed": MARK,
+            "stays_closed": None,
         },
         "extra": {"open_until": MARK},
         "games": {"off": False, "from": MARK, "failing": False},
@@ -162,6 +162,25 @@ def test_report_keeps_the_routine_that_holds_during_break_notice(tmp_path, monke
         "by": "hand",
         "until": before.end.astimezone().isoformat(),
     }
+
+
+@pytest.mark.parametrize("over", [(), ("break",)])
+def test_the_notice_of_bedtime_keeps_what_still_holds(tmp_path, monkeypatch, sources, over):
+    monkeypatch.setenv("FAMILYMON_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(app, "CHROME_POLICY_DIR", tmp_path)
+    before = Period("free", NOW - timedelta(hours=1), NOW + timedelta(minutes=3))
+    night = Period("bedtime", before.end, NOW + timedelta(hours=6))
+    pauses = [Period(r, NOW + timedelta(minutes=2), NOW + timedelta(minutes=30)) for r in over]
+    RoutineStore(app.routines_path()).save([before, night, *pauses])
+    controls = app._controls(NOW, None, include_pending=False)
+    data = decode(report.build(NOW, controls, sources[1]).decode())
+    until = before.end.astimezone().isoformat()
+    assert data["now"] == {"kind": "free", "by": "hand", "until": until}
+
+
+def test_used_up_time_is_not_open(sources):
+    sources[0]["limits"]["stays_closed"] = "time"
+    assert decode(report.build(NOW, *sources).decode())["open_until"] is None
 
 
 @pytest.mark.parametrize("char", ["é", "🧩", "\0"])

@@ -398,6 +398,11 @@ class RoutineStore:
                 return p
         return _under_break(periods, now)
 
+    def in_force(self, now: datetime) -> Period | None:
+        """The period that holds at this moment, without one whose notice still runs."""
+        now_on = [p for p in reversed(self.periods()) if p.covers(now)]
+        return next((p for p in now_on if p.routine == BREAK), now_on[0] if now_on else None)
+
     def under_break(self, now: datetime) -> Period | None:
         """The period in force apart from a break. It decides the lesson
         block, and holds again when the break is over."""
