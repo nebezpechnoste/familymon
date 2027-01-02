@@ -80,6 +80,12 @@ internal data class Card(
     /** The state, unless it may have changed since or is about to: also while a press is undecided. */
     fun known(at: LocalDateTime): State? = state.takeIf { answers(at) && !undecided }
 
+    /** The notice is about a press of which more may be heard. */
+    val isWaiting get() = notice is Notice.StillWorking || notice == Notice.NotKnown
+
+    /** The press that is [undecided]. */
+    val doubt get() = press.takeIf { undecided }
+
     private companion object {
         const val TWO_READS = 25L // one every ten seconds, and the time for the answer
     }
@@ -318,12 +324,13 @@ internal class AppModel(
         cardTrouble(id, reply)
         read(id)
         change(id) { it.copy(pressing = false, notice = notice, undecided = it.undecidedAfter(notice)).settled() }
-        tell(card(id)?.notice ?: notice)
-        if (notice.good) {
+        val shown = card(id)?.notice ?: notice
+        tell(shown)
+        if (shown.good) {
             // The lesson block follows a few seconds after the answer.
             delay(4.seconds)
             read(id)
-            fade(id, notice)
+            fade(id, shown)
         }
     }
 
@@ -344,18 +351,25 @@ internal class AppModel(
             read(id)
             val read = card(id)?.takeIf { it.laptop == laptop && it.answers(now()) }
             if (read == null) {
-                change(id) { it.copy(pressing = false, notice = Notice.NothingHappened) }
-            } else if (planned.holds(read, now())) {
+                if (card.isWaiting) backTo(card)
+                else change(id) { it.copy(pressing = false, notice = Notice.NothingHappened) }
+            } else if (planned.holds(read, now(), card.doubt)) {
                 known = PressResult.NotKnown // until there is an answer
                 carryOut(laptop, planned.press) { told.complete(it.result()) }
             } else {
                 known = PressResult.Changed
-                // The host says so. The card is about the press before again.
-                val before = card.notice?.takeUnless { it.good }
-                change(id) { it.copy(pressing = false, press = card.press, notice = before).settled() }
+                backTo(card)
             }
         }.invokeOnCompletion { told.complete(known) } // also when the model is cleared
         return told
+    }
+
+    /** Nothing was sent, and the host says so. The card is about the press `before` again, and what became of that. */
+    private fun backTo(before: Card) {
+        val id = before.laptop.id
+        val notice = before.notice?.takeUnless { it.good }
+        change(id) { it.copy(pressing = false, press = before.press, notice = notice).settled() }
+        card(id)?.notice?.takeIf { it.good }?.let { viewModelScope.launch { fade(id, it) } }
     }
 
     private fun Reply<Outcome>.notice(press: Press): Notice = when (this) {

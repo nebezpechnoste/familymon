@@ -94,8 +94,8 @@ class Laptops internal constructor(
      * nothing. Call it when the parent presses the host's button, with what is then on the screen,
      * and ask for a yes to its [PlannedPress.request]. One question may cover several laptops.
      *
-     * Null when it cannot be sent now: the laptop is not at [LaptopReach.ANSWERS], or the end is not
-     * later on its day.
+     * Null when it cannot be sent now: the laptop is not at [LaptopReach.ANSWERS] or takes no presses
+     * ([LaptopFacts.takesPresses]), or the end is not later on its day.
      */
     fun plan(key: String, press: LaptopPress): PlannedPress? =
         model.cards.value?.find { it.laptop.pin == key }?.plan(press, model.now())

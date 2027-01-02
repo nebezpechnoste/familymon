@@ -288,12 +288,15 @@ when (val result = laptops.send(planned)) { … }
    | `clock` | the laptop's own clock with its offset, at `asOf`. All times below are by it. Work out the end from it, not from the phone's clock: the parent can be abroad |
    | `open`, `openUntil` | `OPEN` with the closing time (midnight is 00:00 of the next day), `CLOSED`, `CLOSED_BY_HAND` (only by a break or a bedtime), `TIME_USED_UP`, or `NOT_KNOWN`. During a break the laptop does not say when it closes for the day. They can be a minute old |
    | `byHand` | what a parent switched on, until when, and for a break what goes on `then` |
+   | `takesPresses`, `whyNot` | false when the laptop takes no press from here now, and its own sentence about that, or null. Leave it out of the question |
+   | `opensForSchool` | false with an older familymon: school time is "done" there, but a closed laptop stays closed. Do not offer it. Such a laptop says `CLOSED` also when only a break or a bedtime closes it |
 
-2. **`plan(key, press)`** when the parent presses your button. It asks nobody. Null means that the press cannot be sent now: the laptop does not answer, or the end is not later on the laptop's day. `request` is the `PressRequest` that `confirm` would get, with the same `mayGiveMore`. Decide by it what to ask for. Several laptops need several plans, and one question can cover them all.
+2. **`plan(key, press)`** when the parent presses your button. It asks nobody. Null means that the press cannot be sent now: the laptop does not answer or takes no presses, or the end is not later on the laptop's day. `request` is the `PressRequest` that `confirm` would get, with the same `mayGiveMore`. Decide by it what to ask for. Several laptops need several plans, and one question can cover them all.
 3. **`send(planned)`** after the yes. It reads the laptop once more. The press goes out only if the yes still covers it:
    - It could not give more, and that is still so.
    - Or it may give more, and what it ends is still the same: the same routine with the same end. For school time the closing time must be the same too.
    - And its end is still to come, on the same day.
+   - And no other press was sent from this phone since, of which nobody knows yet what it did.
 
 What the laptop does, whoever presses. This is from its code, run without a real laptop:
 

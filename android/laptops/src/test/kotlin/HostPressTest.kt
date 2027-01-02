@@ -105,6 +105,21 @@ class HostPressTest {
         )
         assertEquals(ByHand(null, null), facts(null, Routine("something new")).byHand)
         assertNull("a laptop without a clock takes no press from here", STATE.copy(now = "").facts())
+        val older = STATE.copy(control = Control(enabled = true), limits = closed, routine = routine(BEDTIME)).facts()!!
+        assertEquals("it does not say whether its hours close it too", LaptopOpen.CLOSED to false, older.open to older.opensForSchool)
+        assertTrue(facts(null).opensForSchool)
+    }
+
+    @Test
+    fun `a laptop that takes no presses is not asked about`() = test {
+        val planned = plan(LaptopPress.EndBreak)
+        assertTrue(card.state!!.facts()!!.takesPresses)
+        laptop(STATE.copy(control = Control(whyNot = "not from here")))
+        assertNull(laptops.plan(KID.pin, LaptopPress.EndBreak))
+        val facts = card.state!!.facts()!!
+        assertEquals(false to "not from here", facts.takesPresses to facts.whyNot)
+        kid.onPress = { Reply.Refused("not from here") }
+        assertEquals("when it was planned before", PressResult.Refused("not from here"), send(planned))
     }
 
     @Test
@@ -295,6 +310,64 @@ class HostPressTest {
         laptop(STATE.copy(lastRequest = LastRequest("a", ok = true)))
         assertEquals(Notice.Done(waiting.press!!), card.notice)
         assertFalse(card.undecided)
+    }
+
+    @Test
+    fun `a laptop that misses one look does not make the card forget the press before`() = test {
+        for (open in listOf(Reply.Ok(Outcome("pending", id = "a")), Reply.NoAnswer(sent = true))) {
+            laptop(STATE)
+            kid.onPress = { open }
+            send(plan(LaptopPress.Break(at(17))))
+            val waiting = card
+            val planned = plan(LaptopPress.BackToSchedule)
+            kid.state = Reply.NoAnswer(sent = false)
+            assertEquals(PressResult.NothingHappened, send(planned))
+            assertEquals(waiting.notice to waiting.press, card.notice to card.press)
+            assertTrue(card.undecided && !card.pressing)
+        }
+        kid.onPress = { Reply.Ok(Outcome("pending", id = "b")) }
+        laptop(STATE)
+        send(plan(LaptopPress.Break(at(17))))
+        laptop(STATE.copy(lastRequest = LastRequest("b", ok = true)))
+        assertEquals(Notice.Done(card.press!!), card.notice)
+        assertFalse(card.undecided)
+    }
+
+    @Test
+    fun `a good notice goes, also when it came while nothing was sent`() = test {
+        kid.onPress = { Reply.Ok(Outcome("pending", id = "a")) }
+        send(plan(LaptopPress.Break(at(17))))
+        val planned = plan(LaptopPress.BackToSchedule)
+        kid.state = Reply.Ok(STATE.copy(routine = routine(BEDTIME), lastRequest = LastRequest("a", ok = true)))
+        assertEquals(PressResult.Changed, send(planned))
+        assertTrue(card.notice!!.good)
+        advanceTimeBy(20_000)
+        assertNull(card.notice)
+    }
+
+    @Test
+    fun `a good notice goes, also when the laptop was ready only at the next look`() = test {
+        kid.onPress = {
+            kid.state = Reply.Ok(STATE.copy(lastRequest = LastRequest("a", ok = true)))
+            Reply.Ok(Outcome("pending", id = "a"))
+        }
+        assertEquals(PressResult.Done, send(plan(LaptopPress.EndBreak)))
+        assertTrue(card.notice!!.good)
+        advanceTimeBy(20_000)
+        assertNull(card.notice)
+    }
+
+    @Test
+    fun `a press from the card of which nobody knows stops the one that was planned before`() = test {
+        val planned = plan(LaptopPress.SchoolTime(at(22)))
+        kid.onPress = { Reply.Ok(Outcome("pending", id = "a")) }
+        model.press(KID.id, Press.Switch(BEDTIME))
+        runCurrent()
+        assertEquals("the laptop would do the bedtime first", PressResult.Changed, send(planned))
+        assertEquals(Notice.StillWorking(Press.Switch(BEDTIME), "a"), card.notice)
+        kid.onPress = { Reply.Ok(Outcome("ok")) }
+        assertEquals("a yes from after it covers it", PressResult.Done, send(plan(LaptopPress.SchoolTime(at(22)))))
+        assertEquals(2, kid.presses.size)
     }
 
     @Test

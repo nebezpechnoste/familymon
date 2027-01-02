@@ -31,10 +31,13 @@ sealed interface LaptopPress {
 enum class LaptopOpen {
     OPEN,
 
-    /** Only by a bedtime or a break that was switched on by hand. */
+    /** Only by a bedtime or a break that was switched on by hand. An older laptop says [CLOSED] then too. */
     CLOSED_BY_HAND,
 
-    /** By its hours: for today, or until it opens by itself. School time opens it, a break is refused. */
+    /**
+     * By its hours: for today, or until it opens by itself. School time opens it, but not without
+     * [LaptopFacts.opensForSchool]. A break is refused.
+     */
     CLOSED,
 
     /** The total time of today is used up. School time does not open it. */
@@ -67,6 +70,11 @@ data class LaptopFacts(
     /** When it closes today. Null unless it is [LaptopOpen.OPEN]; in the notice of a break it is the lock. */
     val openUntil: LocalDateTime?,
     val byHand: ByHand?,
+    /** False: it takes no press from here now, and [whyNot] is its own sentence about that, if it gave one. */
+    val takesPresses: Boolean = true,
+    val whyNot: String? = null,
+    /** School time opens a closed laptop. An older familymon says "done" and leaves it closed. */
+    val opensForSchool: Boolean = true,
 )
 
 /** What became of a press, as far as this phone knows. */
@@ -100,26 +108,28 @@ class PlannedPress internal constructor(
     /** What to ask the parent, the same as the card would ask the host. */
     val request: PressRequest,
     private val seen: List<Any?>,
+    private val doubt: Press?,
 ) {
     internal var result: Deferred<PressResult>? = null
 
-    /** Does the yes still cover it? `card` has just been read. */
-    internal fun holds(card: Card, at: LocalDateTime): Boolean {
+    /** Does the yes still cover it? `card` has just been read, and `doubt` is the open press of before. */
+    internal fun holds(card: Card, at: LocalDateTime, doubt: Press?): Boolean {
         val now = card.state ?: return false
         return when {
             wish.on(now) != press -> false // its end or the day is over
+            card.undecided && doubt != this.doubt -> false // it may still change what this one ends
             request.mayGiveMore -> press.seen(now) == seen
             else -> !press.mayGiveMore(card.known(at))
         }
     }
 }
 
-/** Null when nobody can plan it now: the laptop does not answer, or the end is not later on its day. */
+/** Null when nobody can plan it now: see [Laptops.plan]. */
 internal fun Card.plan(wish: LaptopPress, at: LocalDateTime): PlannedPress? {
-    val now = state?.takeIf { answers(at) } ?: return null
+    val now = state?.takeIf { answers(at) && it.control.enabled } ?: return null
     val press = wish.on(now) ?: return null
     val request = PressRequest(laptop.label, press.kind()!!, press.mayGiveMore(known(at)))
-    return PlannedPress(laptop, wish, press, request, press.seen(now))
+    return PlannedPress(laptop, wish, press, request, press.seen(now), doubt)
 }
 
 /** What a yes to giving more hangs on: what the press ends, and what it opens. */
@@ -152,12 +162,17 @@ internal fun State.facts(): LaptopFacts? {
             limits == null -> LaptopOpen.NOT_KNOWN
             limits.staysClosed == TIME_USED_UP -> LaptopOpen.TIME_USED_UP
             limits.openNow -> LaptopOpen.OPEN
-            limits.staysClosed == null && routine?.active in setOf(BREAK, BEDTIME) -> LaptopOpen.CLOSED_BY_HAND
+            // An older laptop does not say `staysClosed`, so it may be closed by its hours as well.
+            control.opensLaptop && limits.staysClosed == null && routine?.active in setOf(BREAK, BEDTIME) ->
+                LaptopOpen.CLOSED_BY_HAND
             else -> LaptopOpen.CLOSED
         },
         openUntil = limits?.takeIf { it.openNow }?.openUntil
             ?.let { if (it == "24:00") day.midnight() else parseTime(it)?.let(day::atTime) },
         byHand = routine?.byHand(),
+        takesPresses = control.enabled,
+        whyNot = control.whyNot,
+        opensForSchool = control.opensLaptop,
     )
 }
 
