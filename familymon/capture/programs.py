@@ -14,7 +14,7 @@ import os
 import pwd
 import re
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -435,9 +435,30 @@ class ProgramWatch:
             }
         return False
 
-    def _by_file(self, p: Program, known: Known, lib: GameLibrary | None) -> str:
+    def _started_by(self, pid: int | None) -> Iterator[tuple[str, str]]:
+        """The child's programs above this one, as a mask may fit only the
+        sandbox that a game runs in."""
+        for _ in range(8):
+            try:
+                status = (self._proc / str(pid) / "status").read_bytes()
+                parents = [x[5:] for x in status.split(b"\n")[1:] if x.startswith(b"PPid:")]
+                pid = int(parents[0])
+                above = self._proc / str(pid)
+                if pid <= 1 or process_uid((above / "status").read_bytes()) != self._uid:
+                    return
+                exe = _decode(os.fsencode((above / "exe").readlink()))
+            except OSError, ValueError, IndexError:
+                return
+            raw = _read(above / "cmdline", _CMDLINE_MAX)
+            yield exe.removesuffix(" (deleted)"), _decode(raw.replace(b"\0", b" ")).strip()
+
+    def _by_file(self, p: Program, pid: int | None, known: Known, lib: GameLibrary | None) -> str:
         """GAME, FINE or "", from nothing that the child can just write."""
-        if p.exe and any(m.sees(p.exe, p.cmdline) for m in known.game_masks):
+        if p.exe and any(
+            m.sees(exe, cmdline)
+            for exe, cmdline in ((p.exe, p.cmdline), *self._started_by(pid))
+            for m in known.game_masks
+        ):
             return GAME  # and charged as one
         if lib is not None and any(p.exe.startswith(d) for d in lib.game_dirs):
             return GAME
@@ -470,7 +491,7 @@ class ProgramWatch:
             identity, answer = known.answers.judge(p.identity, p.carrier)
             if identity != p.identity:
                 p = Program(identity, exe=p.exe, cmdline=p.cmdline)
-            verdict = self._by_file(p, known, gamelib)
+            verdict = self._by_file(p, w.pid, known, gamelib)
             # A class, a file's name and an argument are whatever the child writes:
             # enough to record a game, but nobody charges it, so it is asked about.
             named = gamelib is not None and (
@@ -482,9 +503,6 @@ class ProgramWatch:
             if answer is not None:
                 if answer.verdict == GAME:
                     answered.append(answer)
-                elif named and self._charged(known):
-                    # Perhaps through another process of it, such as its sandbox.
-                    other_game = True
                 elif verdict != GAME:
                     windows[i] = windows[i].model_copy(update={"no_game": True})
                 continue

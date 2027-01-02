@@ -70,11 +70,13 @@ class Proc:
         self.root = root
         self.next = 100
 
-    def add(self, exe: str, *args: str, uid: int = UID, cwd="/", env=(), mounts="") -> int:
+    def add(
+        self, exe: str, *args: str, uid: int = UID, cwd="/", env=(), mounts="", parent=1
+    ) -> int:
         self.next += 1
         p = self.root / str(self.next)
         p.mkdir(parents=True)
-        (p / "status").write_text(f"Name:\tx\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+        (p / "status").write_text(f"Name:\tx\nPPid:\t{parent}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
         (p / "exe").symlink_to(exe)
         (p / "cwd").symlink_to(cwd)
         (p / "root").symlink_to("/")
@@ -552,9 +554,21 @@ def test_fine_ends_an_installed_games_name_too(watch, proc):
     assert _ticks(watch(), shot, 6, gamelib=lib) == []
     assert watch().look(shot, AT, gamelib=lib).game_running
     assert not watch(fine).look(shot, AT, gamelib=lib).game_running
-    # timekpr counts it through another process, as its sandbox.
-    look = watch(fine, counted=lambda: 1).look(shot, AT, gamelib=lib)
+
+
+def test_a_mask_that_fits_only_the_sandbox_names_the_game_in_it(watch, proc, mine):
+    """timekpr charges it, so nobody is asked and "fine" changes nothing."""
+    game, other = mine("app/sober"), mine("tool")
+    sandbox = proc.add("/usr/bin/env", "bwrap", "sober")
+    pid = proc.add(game, parent=proc.add("/usr/bin/env", "sh", parent=sandbox))
+    masks = (Mask(".*bwrap.*sober.*"),)
+    assert _ticks(watch(Known(Programs(), masks)), _shot(_win(pid)), 6) == []
+    known = Known(Programs((Answer(game, FINE), Answer(other, FINE))), masks)
+    look = watch(known).look(_shot(_win(pid)), AT)
     assert look.game_running and not look.result.active_window.no_game
+    # Another program is not it, only because a game is running too.
+    look = watch(known, counted=lambda: 1).look(_shot(_win(proc.add(other))), AT)
+    assert not look.game_running and look.result.active_window.no_game
 
 
 def test_what_timekpr_cannot_read_is_not_charged_by_it(watch, proc, mine):
@@ -1036,6 +1050,15 @@ def test_forget_gives_todays_captures_their_name_back(state):
     assert row() == (True, True)
     ops.program_forget("/home/kid/tool")
     assert row() == (False, True)
+    # As the classifier names it now. Hours that are over cost nothing later.
+    with sessions() as s:
+        got = s.scalar(select(Capture))
+        got.active_wm_class = "google-chrome"
+        got.classification = Classification(
+            category="games", confidence=0.9, source="heuristic", created_at=noon
+        )
+        s.commit()
+    assert find_chargeable_captures(sessions, since_id=0, today=date.today()) == []
 
 
 def test_mark_labels_today_anew_and_only_that_file(state):
@@ -1063,7 +1086,10 @@ def test_mark_labels_today_anew_and_only_that_file(state):
     assert any("games no more" in e for e in ops.program_forget("/home/kid/game")["effects"])
     with sessions() as s:
         found = s.execute(select(Capture.game_running, Capture.game_by).order_by(Capture.id))
-        assert found.all() == [(False, None)] * 5 + [(True, None)]
+        assert found.all() == [(False, "later")] * 2 + [(False, None)] * 2 + [
+            (False, "later"),
+            (True, None),
+        ]
 
 
 @pytest.mark.parametrize(

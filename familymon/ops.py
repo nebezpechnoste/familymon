@@ -3687,8 +3687,8 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
                 continue
             if game != row.game_running:
                 row.game_running = game
-                row.game_by = BY_LATER_ANSWER if game else None
                 more, fewer = more + game, fewer + (not game)
+            row.game_by = BY_LATER_ANSWER
             row.windows, row.classification = windows, None
             row.active_frame = active or row.active_frame
         s.commit()

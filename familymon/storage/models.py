@@ -19,7 +19,7 @@ class Base(DeclarativeBase):
 
 BY_ANSWER = "answer"  # timekpr charges it
 BY_RECORDER = "recorder"  # timekpr cannot see it: policy/chargeback.py charges it
-BY_LATER_ANSWER = "later"  # recorded before the answer, so nobody charges it
+BY_LATER_ANSWER = "later"  # sorted anew after an answer, game or not: nobody charges it
 
 
 class Capture(Base):
