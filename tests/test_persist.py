@@ -99,6 +99,7 @@ def test_active_window_frame_and_stacking_are_stored(sessions, tmp_path):
             "stack": 6,
             "unlisted": False,
             "run_in": None,
+            "no_game": False,
         }
         assert row.windows[0]["stack"] == 2
 

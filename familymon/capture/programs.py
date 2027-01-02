@@ -478,12 +478,14 @@ class ProgramWatch:
             named = gamelib is not None and (
                 _named_as_game(p, gamelib) or gamelib.is_game(w.wm_class, w.pid)
             )
-            # Also against an answer "fine": timekpr goes on charging what its
-            # masks find, and the recording has to agree with it.
-            other_game = other_game or verdict == GAME or named
+            # An answer ends what a name says, but not what timekpr's masks find:
+            # that goes on being charged, and the recording has to agree with it.
+            other_game = other_game or verdict == GAME or (named and answer is None)
             if answer is not None:
                 if answer.verdict == GAME:
                     answered.append(answer)
+                elif verdict != GAME:
+                    windows[i] = windows[i].model_copy(update={"no_game": True})
                 continue
             if verdict:
                 recognised.add(p.identity)
@@ -493,7 +495,7 @@ class ProgramWatch:
         for i in set(range(len(windows))) - set(order):
             w = windows[i]
             other_game = other_game or (gamelib is not None and gamelib.is_game(w.wm_class, w.pid))
-            windows[i] = w.model_copy(update={"exe": None, "run_in": None})
+            windows[i] = w.model_copy(update={"exe": None, "run_in": None, "no_game": False})
 
         game_by = None
         if answered and not self._charged(answered, known):

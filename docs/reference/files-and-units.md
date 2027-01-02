@@ -243,7 +243,7 @@ Engine: SQLAlchemy over SQLite (`familymon/storage/models.py`), tables created w
 | `active_title` | str(512) | nullable |
 | `active_pid` | int | nullable |
 | `active_exe` | str(512) | nullable |
-| `active_frame` | JSON | nullable; the active window's frame and stacking position `{x, y, width, height, stack, unlisted}` (`unlisted` since December 2026: kept off the taskbar and the pager; `run_in` since January 2027: the child's own program that runs the file in `active_exe`). NULL on rows from before it was recorded |
+| `active_frame` | JSON | nullable; the active window's frame and stacking position `{x, y, width, height, stack, unlisted}` (`unlisted` since December 2026: kept off the taskbar and the pager; `run_in` since January 2027: the child's own program that runs the file in `active_exe`; `no_game`: the parent called the program fine, so a game's name does not make it one). NULL on rows from before it was recorded |
 | `windows` | JSON | list of window dicts, default `[]`; at most 64 KB, the windows on screen first |
 | `screenshot_path` | str(512) | nullable; path only |
 | `screenshot_phash` | str(32) | nullable, indexed |

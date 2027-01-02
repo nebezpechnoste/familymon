@@ -127,6 +127,7 @@ def _window_views(capture: CaptureRow) -> list[WindowView]:
             active=True,
             minimized=False,
             unlisted=active_frame.get("unlisted") is True,
+            no_game=active_frame.get("no_game") is True,
             **_frame(active_frame),
         )
     ]
@@ -142,6 +143,7 @@ def _window_views(capture: CaptureRow) -> list[WindowView]:
                 # Rows from before this field existed count as on screen.
                 on_current_desktop=bool(w.get("on_current_desktop", True)),
                 unlisted=w.get("unlisted") is True,
+                no_game=w.get("no_game") is True,
                 **_frame(w),
             )
         )

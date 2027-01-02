@@ -120,6 +120,8 @@ class WindowView:
     stack: int | None = None
     # Kept off the taskbar and the pager, as overlays are (capture/backend.py).
     unlisted: bool = False
+    # The parent called its program fine, so a game's name does not make it one.
+    no_game: bool = False
 
     @property
     def hidden(self) -> bool:
@@ -223,7 +225,7 @@ class HeuristicClassifier:
             )
 
         cat = self._apps.lookup(w.wm_class)
-        if cat is not None:
+        if cat is not None and not (w.no_game and cat is Category.GAMES):
             return _WindowVerdict(cat, 0.85, f"app={w.wm_class!r}", "heuristic")
         return None
 

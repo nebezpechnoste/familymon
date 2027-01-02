@@ -21,11 +21,19 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from familymon import ops
+from familymon.analyze.categories import Category
+from familymon.analyze.classifier_runner import classify_unclassified
+from familymon.analyze.heuristics import HeuristicClassifier
 from familymon.capture.backend import CaptureResult, WindowSnapshot
 from familymon.capture.games import GameLibrary
+from familymon.capture.persist import CapturePersistence
 from familymon.capture.programs import Known, ProgramWatch, identify
+from familymon.categorize.apps import AppCategoryLookup
+from familymon.categorize.brands import BrandTitleLookup
+from familymon.categorize.domains import DomainCategoryLookup
 from familymon.cli import main
 from familymon.policy import timekpr_admin
+from familymon.policy.chargeback import find_chargeable_captures
 from familymon.policy.enforcement import build_settings
 from familymon.policy.programs import (
     FINE,
@@ -492,13 +500,33 @@ def test_the_name_of_a_known_game_ends_no_question(watch, proc, mine):
         assert watch().look(shot, AT, gamelib=lib).game_running
 
 
-def test_a_known_game_stays_one_after_fine(watch, proc, mine):
-    """timekpr goes on charging what its masks find."""
+def test_fine_ends_what_a_name_says_but_not_what_timekpr_charges(watch, proc, mine):
     lib = GameLibrary(frozenset(), frozenset({"minecraft"}), frozenset())
-    for file, cls in ((mine("a"), "minecraft"), (mine("OldGame"), "x")):
+    for file, game in ((mine("a"), False), (mine("OldGame"), True)):
         known = Known(Programs((Answer(file, FINE),)), (Mask(".*OldGame.*"),))
-        look = watch(known).look(_shot(_win(proc.add(file), cls)), AT, gamelib=lib)
-        assert look.game_running and look.game_by is None
+        look = watch(known).look(_shot(_win(proc.add(file), "minecraft")), AT, gamelib=lib)
+        assert (look.game_running, look.game_by) == (game, None)
+        assert look.result.active_window.no_game is not game
+
+
+def test_a_fine_program_with_a_games_name_is_no_game_on_the_timeline(tmp_path):
+    """Nor does it cost game time when a browser is in front, and a browser
+    game beside it is still charged."""
+    apps = AppCategoryLookup()
+    apps.add("minecraft", Category.GAMES)
+    domains = DomainCategoryLookup()
+    domains.add("play.example", Category.GAMES)
+    classifier = HeuristicClassifier(apps, domains, BrandTitleLookup())
+    sessions = make_session_factory(make_engine(tmp_path / "captures.db"))
+    store = CapturePersistence(sessions, tmp_path, save_screenshots=False)
+    for title, no_game in (("Homework", True), ("play.example", True), ("Homework", False)):
+        browser = WindowSnapshot(wm_class="google-chrome", title=title, active=True)
+        tool = WindowSnapshot(wm_class="minecraft", title="x", no_game=no_game)
+        shot = _shot(browser).model_copy(update={"other_windows": (tool,)})
+        store.write(shot, same_as_prev=False, phash=None)
+    classify_unclassified(classifier, sessions)
+    charged = find_chargeable_captures(sessions, since_id=0, today=AT.date())
+    assert [cid for cid, _ in charged] == [2, 3]
 
 
 def test_what_timekpr_cannot_read_is_not_charged_by_it(watch, proc, mine):

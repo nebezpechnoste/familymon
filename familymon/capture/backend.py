@@ -23,6 +23,8 @@ class WindowSnapshot(BaseModel):
     exe: str | None = None
     # What runs that file, when it is a program of the child's own.
     run_in: str | None = None
+    # The parent said so, whatever the window's name is.
+    no_game: bool = False
     active: bool = False
     minimized: bool = False
     # On the virtual desktop and activity being shown right now (true for a

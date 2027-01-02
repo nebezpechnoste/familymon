@@ -3617,8 +3617,8 @@ def _program_effects(a: Answer) -> list[str]:
     if a.verdict == FINE:
         wide = ["everything put into this folder later passes too"] if a.file.endswith("/") else []
         return [
-            "no question about it any more; it costs no game time. A game that familymon knows "
-            "by itself (Steam, its list of games, games.extra_masks) stays one",
+            "no question about it any more; it costs no game time. A game from Steam or "
+            "games.extra_masks stays one, as timekpr goes on charging it",
             *wide,
         ]
     out = ["recorded as a game from the next capture on"]
@@ -3660,6 +3660,10 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
         found = answers.judge(file, run_in)[1] if file else None
         return found is not None and found.verdict == GAME
 
+    def cleared(window: dict, file: str | None, run_in: str | None) -> dict:
+        found = answers.judge(file, run_in)[1] if file else None
+        return window | {"no_game": True} if found else window
+
     start, end = day_bounds(day)
     more = fewer = 0
     with make_session_factory(make_engine(db_path()))() as s:
@@ -3679,6 +3683,10 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
             row.game_running = game
             row.game_by = BY_LATER_ANSWER if game else None
             row.classification = None
+            if not game:  # Its name must not make it one again.
+                row.windows = [cleared(w, w.get("exe"), w.get("run_in")) for w in row.windows or []]
+                frame = row.active_frame or {}
+                row.active_frame = cleared(frame, row.active_exe, frame.get("run_in"))
             more, fewer = more + game, fewer + (not game)
         s.commit()
     out = [f"{more} capture(s) of today count as games on the timeline soon"] if more else []

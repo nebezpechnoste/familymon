@@ -106,6 +106,7 @@ class CapturePersistence:
                     "stack": active.stack,
                     "unlisted": active.unlisted,
                     "run_in": active.run_in,
+                    "no_game": active.no_game,
                 }
                 if active
                 else None
