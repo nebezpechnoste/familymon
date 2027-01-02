@@ -224,3 +224,22 @@ def test_replaced_database_resets_the_watermark(sessions, tmp_path):
     deltas = []
     r = run_chargeback("kid", sessions, state, lambda u, s: deltas.append(s), now=TODAY)
     assert r.captures == 1 and deltas == [60]
+
+
+def test_a_game_that_timekpr_cannot_see_is_charged_in_front_or_not(sessions):
+    """Also while browser games are free, and never for what came before the answer."""
+    t = datetime(2026, 10, 19, 12, 0)
+    with sessions() as s:
+        for by in ("recorder", "answer", "later", None):
+            row = Capture(
+                captured_at=t, active_wm_class="google-chrome", windows=[], game_running=True
+            )
+            row.game_by = by
+            row.classification = Classification(
+                category="games", confidence=0.9, source="heuristic", created_at=t
+            )
+            s.add(row)
+        s.commit()
+    for browser in (True, False):
+        rows = find_chargeable_captures(sessions, since_id=0, today=t.date(), browser_games=browser)
+        assert [cid for cid, _ in rows] == [1]

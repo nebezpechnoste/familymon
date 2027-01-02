@@ -17,6 +17,11 @@ class Base(DeclarativeBase):
     pass
 
 
+BY_ANSWER = "answer"  # timekpr charges it
+BY_RECORDER = "recorder"  # timekpr cannot see it: policy/chargeback.py charges it
+BY_LATER_ANSWER = "later"  # recorded before the answer, so nobody charges it
+
+
 class Capture(Base):
     __tablename__ = "capture"
 
@@ -44,6 +49,9 @@ class Capture(Base):
     screenshot_redacted: Mapped[bool] = mapped_column(Boolean, default=False)
     # A visible window belongs to an installed game (trusted detection).
     game_running: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Set when it is a game only by the parent's answer (policy/programs.py):
+    # one of the BY_ values. NULL: by the library or a mask, which timekpr charges.
+    game_by: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
     # Captured inside the parent's personal-time window (policy
     # `personal_time`): no screenshot was taken, and the dashboard shows
     # its categories without app names or titles. Classification and

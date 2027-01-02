@@ -34,12 +34,12 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Self
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from familymon.analyze.heuristics import looks_like_browser
-from familymon.storage.models import Capture, Classification
+from familymon.storage.models import BY_RECORDER, Capture, Classification
 from familymon.storage.session import make_readonly_engine  # noqa: F401  (re-exported)
 
 logger = logging.getLogger(__name__)
@@ -114,9 +114,14 @@ def find_chargeable_captures(
     since_id: int,
     today: date,
     focused_title_is_game: Callable[[str | None], bool] | None = None,
+    browser_games: bool = True,
 ) -> list[tuple[int, datetime]]:
     """Today's `games` captures focused on a browser with no native game
     process running, newer than the watermark. Oldest first.
+
+    With them come, also without `browser_games`, the captures of a program
+    that the parent called a game and timekpr cannot see (policy/programs.py).
+    They count as timekpr counts: open is enough, in front or not.
 
     Charge rule (policy `games.charge_browser_games_when`):
       * "visible" (default, parent's choice 2026-10-05): the capture's primary
@@ -131,20 +136,29 @@ def find_chargeable_captures(
     end = start + timedelta(days=1)
     with sessions() as s:
         rows = s.execute(
-            select(Capture.id, Capture.captured_at, Capture.active_wm_class, Capture.active_title)
+            select(
+                Capture.id,
+                Capture.captured_at,
+                Capture.active_wm_class,
+                Capture.active_title,
+                Capture.game_by,
+            )
             .join(Classification, Classification.capture_id == Capture.id)
             .where(
                 Capture.id > since_id,
                 Capture.captured_at >= start,
                 Capture.captured_at < end,
                 Classification.category == "games",
-                Capture.game_running.is_(False),
+                or_(Capture.game_running.is_(False), Capture.game_by == BY_RECORDER),
             )
             .order_by(Capture.id)
         ).all()
     out = []
-    for cid, ts, wm, title in rows:
-        if not looks_like_browser(wm):
+    for cid, ts, wm, title, game_by in rows:
+        if game_by == BY_RECORDER:
+            out.append((cid, ts))
+            continue
+        if not browser_games or not looks_like_browser(wm):
             continue
         if focused_title_is_game is not None and not focused_title_is_game(title):
             continue
@@ -170,6 +184,7 @@ def run_chargeback(
     now: datetime | None = None,
     max_seconds_per_run: int = DEFAULT_MAX_SECONDS_PER_RUN,
     focused_title_is_game: Callable[[str | None], bool] | None = None,
+    browser_games: bool = True,
 ) -> ChargeResult:
     """One reconcile tick: charge new browser-game minutes, advance watermark.
 
@@ -187,6 +202,7 @@ def run_chargeback(
         since_id=state.last_capture_id,
         today=today,
         focused_title_is_game=focused_title_is_game,
+        browser_games=browser_games,
     )
     if not rows:
         return ChargeResult(0, 0, state.last_capture_id, False)
@@ -206,7 +222,7 @@ def run_chargeback(
     state.charged_seconds_today += seconds
     state.save(state_path, user)
     logger.info(
-        "chargeback: %s browser-game capture(s) -> -%ss PlayTime for %s (today total %ss)",
+        "chargeback: %s game capture(s) -> -%ss PlayTime for %s (today total %ss)",
         len(rows),
         seconds,
         user,

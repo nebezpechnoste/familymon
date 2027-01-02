@@ -39,7 +39,7 @@ import re
 import signal
 import time
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
@@ -49,7 +49,7 @@ import yaml
 from familymon.analyze.categories import Category
 from familymon.policy.crx import ExtensionRef
 from familymon.policy.enforcement import PolicyError
-from familymon.policy.programs import Answer, clean
+from familymon.policy.programs import GAME, Programs, clean
 from familymon.policy.routines import FREE, SCHOOL, Period
 from familymon.policy.schedule import Schedule, ScheduleBlock
 
@@ -99,7 +99,7 @@ class WebBlockConfig:
     # regex full-matched against "exe cmdline", bare fragments wrapped in .*).
     forbid_apps: tuple[str, ...] = ()
     # Programs that the parent called a game (programs.yaml, not policy.yaml).
-    forbid_programs: tuple[Answer, ...] = ()
+    forbid_programs: Programs = field(default_factory=Programs)
     # Private windows (Incognito, Guest) run the URL block but not our
     # tab-closing extension, and an incognito tab opened before the lesson is
     # otherwise invisible to it: "lessons" disables them while a lesson is in
@@ -871,9 +871,9 @@ def forbidden_rule(
         hit = _component_hit(proc.exe, DEFAULT_FORBIDDEN_BROWSERS)
         if hit:
             return hit
-    for answer in cfg.forbid_programs:
-        if any(answer.covers(clean(f)) for f in (proc.exe, proc.program) if f):
-            return f"{_PROGRAM_RULE}{answer.label}"
+    answer = cfg.forbid_programs.find(clean(proc.program or proc.exe))
+    if answer is not None and answer.verdict == GAME and answer.close_in_school:
+        return f"{_PROGRAM_RULE}{answer.label}"
     hay = f"{proc.exe} {proc.cmdline}"
     for pat in patterns:
         if pat.fullmatch(hay):

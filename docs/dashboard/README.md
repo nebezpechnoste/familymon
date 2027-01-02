@@ -129,7 +129,7 @@ Tell your agent one of two things:
 - **"It is a game."** It is recorded as one, today's record included. It costs game time from now on, and it is closed in school time, unless you want it open then.
 - **"It is fine."** The question goes away and does not come back.
 
-There is no button for it on purpose, because the answer lasts. The question stays, also on the next days, until you answer. "Used in personal time, so without its name": it was on only in [private evening time](../operate/configure-from-intent.md#private-evening-time). Ask your child; your agent can answer it without the name.
+There is no button for it on purpose, because the answer lasts. The question stays, also on the next days, until you answer. "Used in personal time, so without its name": it was on only in [private evening time](../operate/configure-from-intent.md#private-evening-time). Ask your child; your agent can answer it without telling you the name.
 
 The name comes from the program itself and can be anything, also "approved by your parents". The file says more.
 

@@ -86,6 +86,7 @@ class CapturePersistence:
         same_as_prev: bool,
         phash: str | None,
         game_running: bool = False,
+        game_by: str | None = None,
         personal_time: bool = False,
     ) -> int:
         active = _trimmed(result.active_window) if result.active_window else None
@@ -114,6 +115,7 @@ class CapturePersistence:
             messaging_present=result.messaging_present,
             screenshot_redacted=result.screenshot_redacted,
             game_running=game_running,
+            game_by=game_by,
             personal_time=personal_time,
             same_as_prev=same_as_prev,
         )

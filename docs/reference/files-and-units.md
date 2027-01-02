@@ -65,7 +65,7 @@ Both of these are readable for the group `familymon` (0640), because the dashboa
 | Path | Written by | Contents |
 |---|---|---|
 | `programs.yaml` | `programs mark`, `programs forget` | the parent's answers about single programs: [config.md](config.md#71-programsyaml) |
-| `programs_seen.json` | capture supervisor | `{file: {name, day, seconds, asked, named, run_by}}`: unrecognised programs with their time on screen on `day`. `asked`: since when the parent is asked; such an entry stays until it has an answer, the others go after their day. `named` is false for one seen in personal time only. At most 200; any more share the entry `window:(many different programs)` |
+| `programs_seen.json` | capture supervisor | `{file: {name, day, seconds, asked, named, run_by}}`: unrecognised programs with their time on screen on `day`. `asked`: since when the parent is asked; such an entry stays until it has an answer or is recognised, for example as a new Steam game, the others go after their day. `named` is false for one seen in personal time only. At most 200; any more share the entry `window:(many different programs)` |
 
 Laptops upgraded from a release before 2026-10-19 may also hold `migrated/<user>-<YYYYmmdd-HHMMSS>/` (a root-only backup of the old per-user state) and the marker `.migrated-from-<user>`. Nothing uses them any more; both can be deleted.
 
@@ -250,7 +250,8 @@ Engine: SQLAlchemy over SQLite (`familymon/storage/models.py`), tables created w
 | `screenshot_skipped_reason` | str(64) | nullable, see below |
 | `messaging_present` | bool | a non-minimized messaging window was visible |
 | `screenshot_redacted` | bool | the saved PNG had messaging windows blacked out |
-| `game_running` | bool | installed game process detected (Steam library plus curated list) |
+| `game_running` | bool | a game was open: one of the Steam library, the curated list or a game mask of the policy, or a program that the parent called a game |
+| `game_by` | str, nullable | set when it is a game only by the parent's answer: `answer` (timekpr charges it), `recorder` (timekpr cannot see it, so chargeback does) or `later` (recorded before the answer, never charged) |
 | `personal_time` | bool | captured inside the policy's `personal_time` window: no screenshot was taken, and the dashboard and API hide the app, title, evidence and skip reason (the category is kept) |
 | `same_as_prev` | bool | the screenshot is a perceptual-hash duplicate of a recent one and was not saved |
 

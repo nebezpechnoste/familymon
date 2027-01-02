@@ -18,6 +18,7 @@ _ADDED_COLUMNS: dict[str, dict[str, str]] = {
         "screenshot_redacted": "BOOLEAN DEFAULT 0",
         "game_running": "BOOLEAN DEFAULT 0",
         "personal_time": "BOOLEAN DEFAULT 0",
+        "game_by": "VARCHAR(16)",
         # JSON {x, y, width, height, stack} of the active window; NULL before.
         "active_frame": "TEXT",
     },

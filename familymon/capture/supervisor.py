@@ -333,13 +333,14 @@ async def supervised_tick(
     if result.screenshot_bytes:
         phash_hex, phash_dup = phash_buf.check_and_add(result.screenshot_bytes)
 
-    game_running = False
+    game_running, game_by = False, None
     if gamelib is not None:
         windows = [w for w in (result.active_window, *result.other_windows) if w is not None]
         game_running = any(gamelib.is_game(w.wm_class, w.pid) for w in windows)
     if programs is not None:
         look = programs.look(result, at, gamelib=gamelib, personal_time=personal_time, away=away)
-        result, game_running = look.result, game_running or look.game_running
+        result, game_by = look.result, look.game_by
+        game_running = game_running or look.game_running
         for data in look.asked:
             _event(sessions, "unrecognised_program", data, at)
 
@@ -348,6 +349,7 @@ async def supervised_tick(
         same_as_prev=phash_dup,
         phash=phash_hex,
         game_running=game_running,
+        game_by=game_by,
         personal_time=personal_time,
     )
     return SupervisedTick(cap_id)

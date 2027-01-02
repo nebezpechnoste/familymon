@@ -451,8 +451,11 @@ binaries: [example-game-bin]
 | `since` | str | The day of the answer |
 | `run_by` | str | The kind of program that runs the file, such as `python`. Missing for a program of its own |
 | `close_in_school` | bool, default true | False: a game that the school block leaves open |
+| `hidden` | bool, default false | Answered while the program was known from personal time only. The commands then show `hidden:…` instead of the file |
 
-The nearest answer counts: that of a file beats that of its folder.
+The nearest answer counts, in everything: that of a file beats that of its folder. So a tool that is `fine` in a folder that is a `game` is neither charged nor closed.
+
+**Who charges it.** timekpr finds a program by its path and by the first 512 characters of its command line. A game that it cannot see, because its name comes later or because it has no file, is charged by [chargeback](cli.md#enforce-chargeback) from what was recorded, a minute for each capture in which it was open. Such a game is not closed when the game time is used up. What was recorded before the answer is never charged.
 
 ```yaml
 - file: /home/kid/Games/sonic/sonic_linux

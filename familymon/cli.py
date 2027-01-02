@@ -977,10 +977,11 @@ def enforce_apply(force: bool) -> None:
 @enforce_grp.command("chargeback")
 @click.option("--dry-run", is_flag=True, help="Report what would be charged; change nothing.")
 def enforce_chargeback(dry_run: bool) -> None:
-    """Charge browser-game minutes to the user's timekpr PlayTime budget.
+    """Charge game minutes that timekpr does not see to the PlayTime budget.
 
     One reconcile tick (run from familymon-chargeback.timer every 5 min).
-    Needs `games.charge_browser_games: true` in policy.yaml. Reads the
+    Browser games need `games.charge_browser_games: true` in policy.yaml; a
+    program that the parent called a game does not. Reads the
     capture DB read-only; the watermark lives next to it in the state dir.
     """
     from familymon.config import (
@@ -1005,9 +1006,10 @@ def enforce_chargeback(dry_run: bool) -> None:
     policy = load_policy(policy_path())
     user = policy.get("user")
     games = policy.get("games") or {}
-    if not (isinstance(user, str) and games.get("enabled") and games.get("charge_browser_games")):
-        click.echo("chargeback disabled (needs games.enabled and games.charge_browser_games)")
+    if not (isinstance(user, str) and games.get("enabled")):
+        click.echo("chargeback disabled (needs games.enabled)")
         return
+    browser = bool(games.get("charge_browser_games"))
 
     when = str(games.get("charge_browser_games_when", "visible")).strip().lower()
     if when not in ("visible", "focused"):
@@ -1034,9 +1036,11 @@ def enforce_chargeback(dry_run: bool) -> None:
             since_id=st.last_capture_id,
             today=date.today(),
             focused_title_is_game=focused_pred,
+            browser_games=browser,
         )
         click.echo(
-            f"{user}: [{when}] {len(rows)} uncharged browser-game capture(s) "
+            f"{user}: [{when if browser else 'browser games are free'}] "
+            f"{len(rows)} uncharged capture(s) of games "
             f"(~{int(len(rows) * capture_interval_seconds())}s); charged today so far "
             f"{st.charged_seconds_today}s"
         )
@@ -1052,6 +1056,7 @@ def enforce_chargeback(dry_run: bool) -> None:
         lambda u, secs: charge_games(transport, u, secs),
         interval_seconds=capture_interval_seconds(),
         focused_title_is_game=focused_pred,
+        browser_games=browser,
     )
     if result.captures:
         record_charge_event(make_session_factory(make_engine(db_path())), user, result)
@@ -1379,8 +1384,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         raise click.ClickException(str(e)) from None
     try:
         answers = Programs.load(programs_path())
-        games = tuple(a for a in answers.games() if a.close_in_school)
-        cfg = dataclasses.replace(cfg, forbid_programs=games)
+        cfg = dataclasses.replace(cfg, forbid_programs=answers)
     except (OSError, ValueError) as e:
         click.echo(f"warning: programs called a game are not closed: {e}")
 
@@ -1444,7 +1448,7 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
     if sweep and plan.block is None and plan.by_hand:
         # Only a Chrome that runs without the tab closer; nothing else is closed.
         cfg = dataclasses.replace(
-            cfg, forbid_other_browsers=False, forbid_apps=(), forbid_programs=()
+            cfg, forbid_other_browsers=False, forbid_apps=(), forbid_programs=Programs()
         )
     closed = (
         _sweep_forbidden(user, cfg, kill=True) if sweep and (plan.block or plan.by_hand) else []
@@ -1550,7 +1554,10 @@ def _sweep_forbidden(user: str, cfg, *, kill: bool):
         # A dev-machine run would sweep the developer's own browser.
         raise click.ClickException("closing processes needs root")
     return close_forbidden(
-        scan_processes(uid, programs=bool(cfg.forbid_programs)), cfg, compile_masks(cfg), kill=kill
+        scan_processes(uid, programs=bool(cfg.forbid_programs.games())),
+        cfg,
+        compile_masks(cfg),
+        kill=kill,
     )
 
 

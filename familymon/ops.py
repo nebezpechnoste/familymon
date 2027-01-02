@@ -73,6 +73,7 @@ from familymon.policy.programs import (
     NAME_MAX,
     WINDOW,
     Answer,
+    Mask,
     Programs,
     SeenPrograms,
     clean,
@@ -465,7 +466,13 @@ def validate_policy(text: str) -> dict[str, Any]:
     errors: list[str] = []
     summary: dict[str, Any] = {}
     try:
-        summary.update(_settings_summary(build_settings(policy)))
+        settings = build_settings(policy)
+        summary.update(_settings_summary(settings))
+        for activity in settings.playtime_activities:
+            try:
+                re.compile(activity.mask)
+            except re.error as e:
+                errors.append(f"games.extra_masks: {activity.mask!r} is no valid pattern: {e}")
         on_breaks = break_playtime_limits(policy)
         if on_breaks is not None:
             summary["games"]["break_daily_limits"] = {
@@ -3458,27 +3465,26 @@ def _program_answers() -> Programs:
 
 
 def known_programs():
-    """What the recorder needs to know about programs (capture/programs.py)."""
+    """What the recorder needs to know about programs (capture/programs.py).
+    The answers count also while the policy cannot be used."""
     from familymon.capture.programs import Known
-    from familymon.policy.webblock import parse_web_block
-
-    def compiled(masks) -> tuple[re.Pattern, ...]:
-        return tuple(re.compile(m, re.IGNORECASE | re.DOTALL) for m in masks)
 
     answers = Programs.load(programs_path())
-    policy = load_policy(policy_path()) if policy_path().exists() else {}
-    if not policy:
-        return Known(answers)
-    return Known(
-        answers,
-        compiled(a.mask for a in build_settings(policy).playtime_activities),
-        compiled(parse_web_block(policy).forbid_apps),
-    )
+    try:
+        masks = build_settings(load_policy(policy_path())).playtime_activities
+    except (OSError, PolicyError, yaml.YAMLError) as e:  # said by personal time's gate
+        log.debug("programs: no game masks from the policy: %s", e)
+        masks = ()
+    return Known(answers, tuple(Mask(a.mask) for a in masks))
+
+
+def _shown_file(a: Answer) -> str:
+    return hidden_id(a.file) if a.hidden else a.file
 
 
 def _answer_dict(a: Answer) -> dict[str, Any]:
     return {
-        "file": a.file,
+        "file": _shown_file(a),
         "is": a.verdict,
         "name": a.label,
         "since": a.since,
@@ -3499,8 +3505,6 @@ _SYSTEM_DIRS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt", "/snap", "/et
 def _program_file(file: str) -> str:
     """The identity or folder to keep, or a sentence why not."""
     if file.startswith(WINDOW):
-        if file == MANY:
-            raise OpsError("many different programs have no answer in common; mark them one by one")
         return file
     if not file.startswith("/"):
         raise OpsError(f"give the full path from `programs list`, not {file!r}")
@@ -3544,40 +3548,49 @@ def program_mark(
     now = now or datetime.now()
     if verdict not in (GAME, FINE):
         raise OpsError(f"a program is {GAME!r} or {FINE!r}, not {verdict!r}")
+    answers = _program_answers()
     asked = SeenPrograms.load(programs_seen_path()).programs
-    if file.startswith("hidden:"):
-        target = next((k for k in asked if hidden_id(k) == file), None)
+    hidden = file.startswith("hidden:")
+    if hidden:
+        known = (*asked, *(a.file for a in answers.answers if a.hidden))
+        target = next((k for k in known if hidden_id(k) == file), None)
         if target is None:
-            raise OpsError(f"no open question {file!r}; see `programs list`")
+            raise OpsError(f"no question or answer {file!r}; see `programs list`")
     else:
-        target = _program_file(file)
+        # As it was seen: a folder can be a program too (`love ~/game`).
+        target = file if file in asked else _program_file(file)
+    if target in (MANY, "/"):
+        raise OpsError("many different programs have no answer in common; mark them one by one")
     folder = target.endswith("/")
     if verdict == GAME and not folder:
         ours = any(Path(target).is_relative_to(d) for d in _SYSTEM_DIRS)
         if ours and not _is_system_game(target):
+            shown = file if hidden else target
             raise OpsError(
-                f"{target} belongs to the system and is not listed as a game there; "
+                f"{shown} belongs to the system and is not listed as a game there; "
                 "if it is one, use games.extra_masks in the policy"
             )
-    answers = _program_answers()
+    # The recorder forgets a program once it has an answer; the answer does not.
     seen = asked.get(target)
+    old = next((a for a in answers.answers if a.file == target), None)
+    run_by = seen.run_by if seen else old.run_by if old else runner_of(target)
     answer = Answer(
         target,
         verdict,
-        clean(name or (seen.name if seen and seen.named else ""), NAME_MAX),
+        clean(name or (seen.name if seen and seen.named else old.name if old else ""), NAME_MAX),
         now.date().isoformat(),
-        None
-        if folder or target.startswith(WINDOW)
-        else (seen.run_by if seen else runner_of(target)),
+        None if folder or target.startswith(WINDOW) else run_by,
         close_in_school,
+        hidden,
     )
     effects = _program_effects(answer)
     if not dry_run:
         _keep_previous(programs_path())
-        answers.with_answer(answer).save(programs_path())
-        _audit("program_marked", {"file": target, "is": verdict, "name": answer.label})
-        if verdict == GAME and (rows := _relabel_today(answer, now.date())):
-            effects.append(f"{rows} capture(s) of today count as games on the timeline soon")
+        answers = answers.with_answer(answer)
+        answers.save(programs_path())
+        data = {"file": _shown_file(answer), "is": verdict, "name": answer.label}
+        _audit("program_marked", data)
+        effects += _relabel_today(answers, now.date())
     return {**_answer_dict(answer), "dry_run": dry_run, "effects": effects}
 
 
@@ -3587,13 +3600,18 @@ def _program_effects(a: Answer) -> list[str]:
         return ["no question about it any more; it costs no game time", *wide]
     out = ["recorded as a game from the next capture on"]
     if a.pattern() is None:
-        out.append("it has no file, so it can neither cost game time nor be closed")
+        out.append(
+            "costs game time by what is recorded, within minutes; it has no file, so it can "
+            "not be closed, neither in school time nor when the game time is used up"
+        )
         return out
     if not a.run_by and runner(a.file):
         out.append("it runs other programs, so all that it runs counts too")
     out.append(
         "costs game time after enforce plan and enforce apply (or the hourly reconciler); "
-        "what was played before is not charged"
+        "what was played before is not charged. What timekpr cannot see, such as a game at the "
+        "end of a long command line, is charged by what is recorded, and then it is not closed "
+        "when the game time is used up"
     )
     out.append(
         "closed within a minute whenever the school block is up"
@@ -3603,50 +3621,64 @@ def _program_effects(a: Answer) -> list[str]:
     return out
 
 
-def _relabel_today(answer: Answer, day: date) -> int:
-    """Today's captures with this program become games. The classifier labels
-    them anew within minutes; as `game_running` rows they are never charged
-    back (policy/chargeback.py)."""
+def _relabel_today(answers: Programs, day: date) -> list[str]:
+    """Bring today's captures in line with the answers, both ways. The
+    classifier labels what changed anew within minutes. What was recorded
+    before an answer is never charged (storage/models.py)."""
     if not db_path().exists():
-        return 0
-    from sqlalchemy import select
+        return []
+    from sqlalchemy import or_, select
 
-    from familymon.storage.models import Capture
+    from familymon.storage.models import BY_LATER_ANSWER, Capture
     from familymon.storage.session import make_engine, make_session_factory
     from familymon.timeline import day_bounds
 
+    def is_game(file: str | None) -> bool:
+        found = answers.find(file) if file else None
+        return found is not None and found.verdict == GAME
+
     start, end = day_bounds(day)
-    changed = 0
+    more = fewer = 0
     with make_session_factory(make_engine(db_path()))() as s:
         rows = s.scalars(
             select(Capture).where(
                 Capture.captured_at >= start,
                 Capture.captured_at < end,
-                Capture.game_running.is_(False),
+                or_(Capture.game_running.is_(False), Capture.game_by.is_not(None)),
             )
         )
         for row in rows:
-            files = [row.active_exe, *(w.get("exe") for w in row.windows or [])]
-            if any(f and answer.covers(f) for f in files):
-                row.game_running = True
-                row.classification = None
-                changed += 1
+            game = any(map(is_game, (row.active_exe, *(w.get("exe") for w in row.windows or []))))
+            if game == row.game_running:
+                continue
+            row.game_running = game
+            row.game_by = BY_LATER_ANSWER if game else None
+            row.classification = None
+            more, fewer = more + game, fewer + (not game)
         s.commit()
-    return changed
+    out = [f"{more} capture(s) of today count as games on the timeline soon"] if more else []
+    if fewer:
+        out.append(
+            f"{fewer} capture(s) of today count as games no more; time charged stays charged"
+        )
+    return out
 
 
 def program_forget(file: str) -> dict[str, Any]:
     """Take the answer about a program back."""
     answers = _program_answers()
-    old = next((a for a in answers.answers if a.file == file), None)
+    old = next((a for a in answers.answers if file in (a.file, _shown_file(a))), None)
     if old is None:
         raise OpsError(f"no answer about {file!r}; see `programs list`")
     _keep_previous(programs_path())
-    answers.without(file).save(programs_path())
-    _audit("program_forgotten", {"file": file, "is": old.verdict, "name": old.label})
+    answers = answers.without(old.file)
+    answers.save(programs_path())
+    data = {"file": _shown_file(old), "is": old.verdict, "name": old.label}
+    _audit("program_forgotten", data)
     effects = ["asked about again after five minutes of use in a day, if nothing else names it"]
     if old.verdict == GAME and old.pattern() is not None:
         effects.append("costs no game time after enforce plan and enforce apply")
+    effects += _relabel_today(answers, date.today())
     return {**_answer_dict(old), "effects": effects}
 
 

@@ -598,7 +598,7 @@ sudo familymonctl enforce apply
 
 ### enforce chargeback
 
-Charge browser-game minutes to the user's timekpr PlayTime budget. One reconcile tick (run from `familymon-chargeback.timer` every 5 minutes).
+Charge game minutes that timekpr does not see to the user's PlayTime budget: browser games, and programs that the parent [called a game](#programs) and timekpr cannot find. One reconcile tick (run from `familymon-chargeback.timer` every 5 minutes).
 
 ```
 familymonctl enforce chargeback [--dry-run]
@@ -610,9 +610,9 @@ familymonctl enforce chargeback [--dry-run]
 
 - Root for a real run (`timekpra` needs root or the `timekpr` group; the watermark is in the root state directory). Class: TOUCHES-PROCESSES and WRITES-STATE: subtracts from the timekpr PlayTime counter (`timekpra --setplaytimeleft`), writes `playtime_charges.json`, writes a `playtime_chargeback` event to the DB. `--dry-run` is READ-ONLY.
 - Reads `/var/lib/familymon/captures.db` strictly read-only. If the stored watermark is above the DB's newest capture id (the DB was replaced or recovered), the watermark is reset for today instead of silently never charging again.
-- Policy keys: `games.enabled` and `games.charge_browser_games` must both be true, otherwise it prints `chargeback disabled (needs games.enabled and games.charge_browser_games)` and exits 0. `games.charge_browser_games_when` is `visible` (default) or `focused`; any other value is an error. The per-run cap is 1800 s.
+- Policy keys: without `games.enabled` it prints `chargeback disabled (needs games.enabled)` and exits 0. Browser games are charged only with `games.charge_browser_games`. `games.charge_browser_games_when` is `visible` (default) or `focused`; any other value is an error. The per-run cap is 1800 s.
 - No capture DB yet: prints `<user>: no capture DB at ... yet — nothing to charge`, exit 0.
-- Output (dry run): `<user>: [when] N uncharged browser-game capture(s) (~Ns); charged today so far Ns`. Real run: `<user>: charged Ns for N browser-game capture(s)` (suffix ` (capped; more next tick)`), or `<user>: nothing new to charge`.
+- Output (dry run): `<user>: [when] N uncharged capture(s) of games (~Ns); charged today so far Ns`. Real run: `<user>: charged Ns for N browser-game capture(s)` (suffix ` (capped; more next tick)`), or `<user>: nothing new to charge`.
 - Parent decides: whether browser games count against play time, and whether `visible` or `focused` windows count.
 
 ```bash
@@ -968,9 +968,9 @@ familymonctl programs forget FILE
 ```
 
 - Root: needed in practice, like all state.
-- `list` prints the open questions, the newest first, then the answers. JSON keys: `open` (each `name`, `file`, `seconds_today`, `asked_at`) and `answers` (each `file`, `is`, `name`, `since`, `close_in_school`). A program that was seen in personal time only has no name, and `hidden:` with eight characters for its file. `mark` takes that too. The answer then stands in the list with its file.
+- `list` prints the open questions, the newest first, then the answers. JSON keys: `open` (each `name`, `file`, `seconds_today`, `asked_at`) and `answers` (each `file`, `is`, `name`, `since`, `close_in_school`). A program that was seen in personal time only has no name, and `hidden:` with eight characters for its file. `mark` and `forget` take that too, and do not tell the file or the name. But the mask in `enforce plan` and `enforce show` contains the file's path.
 - `mark` saves an answer, or replaces the one for the same FILE. FILE need not be in the list. An existing folder, or a path with a slash at the end, stands for everything in it. `--dry-run` prints what the answer would do and saves nothing.
-- `mark … game` also labels today's captures with that program anew. They are never charged afterwards.
+- `mark` and `forget` also label today's captures with that program anew, as a game or no longer as one. Captures from before the answer are never charged. Time that was charged stays charged.
 - It refuses a whole home, a hidden folder directly in it, folders of the system, and as a game any program of the system that is not listed there as one (use `games.extra_masks`).
 - `forget` takes an answer back. The program is asked about again when it is used.
 - Game time follows with the next `enforce apply` (hourly). School time follows within a minute.

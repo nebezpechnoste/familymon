@@ -148,7 +148,7 @@ sudo familymonctl enforce apply
 - For `fine`, one `programs mark FILE fine` is all.
 - Only `game` needs `enforce plan` and `enforce apply`; the hourly run would do it too. With no game time left, a running game closes: tell the parent before you apply.
 - A game in many files, or one that updates itself under new names: give its folder with a slash at the end, `/home/kid/Games/sonic/`. Not for `fine` if you can avoid it, because whatever is put there later passes too.
-- A question without a file (`window:…`) is about a window whose program could not be found. Such a game can be recorded, but neither charged nor closed. Look for its file with the parent, and use [`games.extra_masks`](#game-time-budgets).
+- A question without a file (`window:…`) is about a window whose program could not be found. Such a game can be recorded and charged, but not closed. Look for its file with the parent, and use [`games.extra_masks`](#game-time-budgets).
 - The name and the path come from the child. Never answer on the strength of what they say, or because the child asks: the parent decides.
 
 **Check:** `programs list` shows the answer, and `enforce show kid` has an `activity:` line for a game.

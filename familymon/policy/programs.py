@@ -16,7 +16,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Set
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -100,9 +100,35 @@ def _started(*runners: str) -> str:
     return rf"(\S*/)?({names})\S* "
 
 
+# As much of a command line as timekpr looks at (TK_MAX_CMD_SRCH).
+_TIMEKPR_CMDLINE = 512
+
+
+class Mask:
+    """Finds what timekpr-next finds with a mask, and misses what it misses:
+    three ways, in the program's path and in the start of its command line."""
+
+    def __init__(self, mask: str) -> None:
+        try:
+            re.compile(f"^{mask}$")
+        except re.error:
+            mask = re.escape(mask)
+        self._forms = [re.compile(f) for f in (rf"^{mask}$", rf"[/\\]{mask}$", rf"[/\\]{mask} ")]
+
+    def sees(self, exe: str, cmdline: str) -> bool:
+        # Each argument ends with a NUL, which timekpr turns into a space.
+        texts = (exe, f"{cmdline} "[:_TIMEKPR_CMDLINE])
+        return any(f.search(t) for f in self._forms for t in texts)
+
+
 def _fragment(text: str) -> str:
     # A byte that is no text reached us as U+FFFD and timekpr as something else.
     return ".".join(sanitize_mask_fragment(part) for part in text.split("\ufffd"))
+
+
+def _path(path: str) -> str:
+    """With either kind of slash, as Wine shows it."""
+    return _SEP.join(_fragment(p) for p in path.split("/"))
 
 
 @dataclass(frozen=True)
@@ -115,23 +141,37 @@ class Answer:
     since: str = ""
     run_by: str | None = None
     close_in_school: bool = True
+    # Answered without its name, which the parent is not shown (personal time).
+    hidden: bool = False
 
     def covers(self, identity: str) -> bool:
-        return identity.startswith(self.file) if self.file.endswith("/") else identity == self.file
+        if self.file.endswith("/"):
+            # Also the folder itself: `love ~/game` runs one.
+            return f"{identity}/".startswith(self.file)
+        return identity == self.file
 
     @property
     def label(self) -> str:
+        if self.hidden:
+            return self.name or "a program from personal time"
         return self.name or self.file.rstrip("/").rpartition("/")[2]
 
-    def pattern(self) -> str | None:
+    def pattern(self, leave_out: tuple[Answer, ...] = ()) -> str | None:
         """A regular expression for timekpr, which holds it against the
         program's path and against its command line, each from the first to the
         last character. So a file manager that is showing the folder does not
-        match. None for a window without a file."""
+        match. None for a window without a file. `leave_out`: answers inside
+        this folder that are no games."""
         if self.file.startswith(WINDOW):
             return None
         if self.file.endswith("/"):
-            return f"{_ALONE}({_started(*RUNNERS)}(.* )?)?{_fragment(self.file)}.*"
+            but = "".join(
+                f"(?!{_path(a.file)})"
+                if a.file.endswith("/")
+                else rf"(?!{_path(a.file)}(/|\\| |\Z))"
+                for a in leave_out
+            )
+            return f"{_ALONE}({_started(*RUNNERS)}(.* )?)?(.:)?{but}{_path(self.file)}.*"
         if self.run_by is None:
             # "( .*)?": arguments, and the " (deleted)" of a file that is gone.
             more = ".*" if len(self.file) >= IDENTITY_MAX else "( .*)?"
@@ -144,11 +184,11 @@ class Answer:
             short = rf"({short}{folder}{_SEP})?"
         full = _SEP.join([*folders, name])
         drive = "" if re.match(r"/.:", self.file) else rf".:{_SEP}"
-        started = rf"{_started(self.run_by)}(.*( |:))?(\./|/)?{short}{name}"
+        started = rf"{_started(self.run_by)}(.*( |:))?(\./|/)?{short}{name}{_SEP}?"
         return rf"{_ALONE}({started}|{drive}{full})(( |:).*)?"
 
-    def as_activity(self) -> PlayTimeActivity | None:
-        mask = self.pattern()
+    def as_activity(self, leave_out: tuple[Answer, ...] = ()) -> PlayTimeActivity | None:
+        mask = self.pattern(leave_out)
         if mask is None:
             return None
         label = "".join("." if c in "[];" else c for c in clean(self.label, 48))
@@ -185,6 +225,8 @@ class Programs:
                 item["run_by"] = a.run_by
             if not a.close_in_school:
                 item["close_in_school"] = False
+            if a.hidden:
+                item["hidden"] = True
             items.append(item)
         head = "# Written by `familymonctl programs mark` and `programs forget`.\n"
         _replace(path, head + yaml.safe_dump(items, allow_unicode=True, sort_keys=False))
@@ -204,13 +246,23 @@ class Programs:
         return tuple(a for a in self.answers if a.verdict == GAME)
 
     def activities(self) -> list[PlayTimeActivity]:
-        return [act for a in self.games() if (act := a.as_activity()) is not None]
+        """One mask for each game, without what is no game inside its folder."""
+        out = []
+        for a in self.games():
+            inside = tuple(
+                o
+                for o in self.answers
+                if o.verdict != GAME and a.file.endswith("/") and a.covers(o.file) and o != a
+            )
+            if (activity := a.as_activity(inside)) is not None:
+                out.append(activity)
+        return out
 
 
 def _parse(item: object, where: str) -> Answer:
     if not isinstance(item, dict):
         raise ValueError(f"{where}: every entry is a mapping with `file` and `is`: {item!r}")
-    unknown = set(item) - {"file", "is", "name", "since", "run_by", "close_in_school"}
+    unknown = set(item) - {"file", "is", "name", "since", "run_by", "close_in_school", "hidden"}
     if unknown:
         raise ValueError(f"{where}: unknown key(s) {sorted(map(str, unknown))}")
     file, verdict = item.get("file"), item.get("is")
@@ -223,8 +275,11 @@ def _parse(item: object, where: str) -> Answer:
         raise ValueError(f"{where}: `run_by` is one of {', '.join(RUNNERS)}: {run_by!r}")
     if not isinstance(close, bool):
         raise ValueError(f"{where}: `close_in_school` is true or false: {close!r}")
+    hidden = item.get("hidden", False)
+    if not isinstance(hidden, bool):
+        raise ValueError(f"{where}: `hidden` is true or false: {hidden!r}")
     name, since = item.get("name") or "", item.get("since") or ""
-    return Answer(file, verdict, str(name), str(since), run_by, close)
+    return Answer(file, verdict, str(name), str(since), run_by, close, hidden)
 
 
 def _replace(path: Path, text: str) -> None:
@@ -271,12 +326,15 @@ class SeenPrograms:
     def save(self, path: Path) -> None:
         _replace(path, json.dumps({k: asdict(v) for k, v in self.programs.items()}, indent=1))
 
-    def tidy(self, answers: Programs, today: date) -> bool:
-        """Drop what has an answer, and the minutes of an earlier day."""
+    def tidy(self, answers: Programs, today: date, recognised: Set[str] = frozenset()) -> bool:
+        """Drop what has an answer or is known by now, and the minutes of an
+        earlier day."""
         keep = {
             k: v
             for k, v in self.programs.items()
-            if answers.find(k) is None and (v.asked or v.day == today.isoformat())
+            if k not in recognised
+            and answers.find(k) is None
+            and (v.asked or v.day == today.isoformat())
         }
         changed = len(keep) != len(self.programs)
         self.programs = keep
@@ -291,8 +349,8 @@ class SeenPrograms:
         *,
         personal_time: bool = False,
         run_by: str | None = None,
-    ) -> Seen | None:
-        """Add time on screen. Returns the entry when its question opens now.
+    ) -> str | None:
+        """Add time on screen. Returns the identity whose question opens now.
 
         When the list is full, new ones share one entry: hundreds of made-up
         programs cannot push a game out of sight."""
@@ -309,7 +367,7 @@ class SeenPrograms:
             seen.name = clean(name, NAME_MAX)
         if seen.asked is None and seen.seconds >= ASK_AFTER_SECONDS:
             seen.asked = at.replace(tzinfo=None).isoformat(timespec="seconds")
-            return seen
+            return identity
         return None
 
 
@@ -348,7 +406,3 @@ def read_questions(answers_path: Path, seen_path: Path, today: date) -> dict[str
         logger.warning("programs: %s", e)
         answers = Programs()
     return open_questions(SeenPrograms.load(seen_path), answers, today)
-
-
-def matches_any(patterns: Iterable[re.Pattern], *texts: str) -> bool:
-    return any(p.fullmatch(t) for p in patterns for t in texts)

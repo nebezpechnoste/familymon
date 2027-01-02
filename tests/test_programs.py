@@ -9,10 +9,12 @@ import os
 import re
 import shutil
 import subprocess
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+import yaml
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -30,6 +32,7 @@ from familymon.policy.programs import (
     MAX_SEEN,
     SHOWN,
     Answer,
+    Mask,
     Programs,
     SeenPrograms,
     open_questions,
@@ -112,7 +115,12 @@ def _shot(*windows: WindowSnapshot) -> CaptureResult:
 def watch(proc, tmp_path):
     def make(known: Known | None = None, **kw) -> ProgramWatch:
         return ProgramWatch(
-            UID, lambda: known or Known(), tmp_path / "seen.json", proc=proc.root, **kw
+            UID,
+            lambda: known or Known(),
+            tmp_path / "seen.json",
+            proc=proc.root,
+            home=tmp_path / "home",
+            **kw,
         )
 
     return make
@@ -141,8 +149,6 @@ def test_a_mount_by_a_program_cannot_claim_to_be_roots(proc):
     dev = Path(SYSTEM).stat().st_dev
     line = f"40 1 {os.major(dev)}:{os.minor(dev)} / /mnt rw - fuse.tool tool rw\n"
     assert not identify("x", proc.add(SYSTEM, mounts=line), UID, proc=proc.root).installed
-    other = "40 1 0:9999 / /mnt rw - fuse.portal portal rw\n"
-    assert identify("x", proc.add(SYSTEM, mounts=other), UID, proc=proc.root).installed
 
 
 def test_a_process_of_somebody_else_says_nothing(proc):
@@ -152,13 +158,42 @@ def test_a_process_of_somebody_else_says_nothing(proc):
         assert identify("old", pid, UID, proc=proc.root).identity == "window:old"
 
 
+def _appimage(proc: Proc, image: str, folder: str, kind: str = "fuse.x") -> int:
+    """One that runs from a mount, as its runtime makes it."""
+    mounts = f"40 1 0:77 / {folder} ro - {kind} {Path(image).name} ro\n"
+    return proc.add(f"{folder}/usr/bin/game", env=[f"APPIMAGE={image}"], mounts=mounts)
+
+
 def test_an_appimage_is_named_by_its_own_file(proc, mine, tmp_path):
-    image = mine("Game.AppImage")
-    inside = mine("mount_xyz/game")
-    got = identify("g", proc.add(inside, env=[f"APPIMAGE={image}"]), UID, proc=proc.root)
+    image, folder = mine("Game.AppImage"), f"{tmp_path}/.mount_Game.AxYz123"
+    got = identify("g", _appimage(proc, image, folder), UID, proc=proc.root)
     assert got.identity == image and not got.installed
-    gone = proc.add(inside, env=[f"APPIMAGE={tmp_path}/none"])
-    assert identify("g", gone, UID, proc=proc.root).identity == inside
+    twisted = image.replace("/home/", "/home/../home/")
+    assert identify("g", _appimage(proc, twisted, folder), UID, proc=proc.root).identity == image
+
+
+def test_no_program_can_pass_for_an_appimage(proc, mine, tmp_path):
+    """The variable is handed down to all that it starts, and the child can set it."""
+    image, other = mine("Tool.AppImage"), mine("sonic")
+    pid = proc.add(other, env=[f"APPIMAGE={image}"])
+    assert identify("g", pid, UID, proc=proc.root).identity == other
+    for folder, kind in (("/elsewhere", "fuse.x"), ("/.mount_Tool.Axyz", "ext4")):
+        where = f"{tmp_path}{folder}"
+        pid = _appimage(proc, image, where, kind)
+        assert identify("g", pid, UID, proc=proc.root).identity == f"{where}/usr/bin/game"
+
+
+def test_a_stick_or_an_image_cannot_name_root_as_the_owner(proc):
+    dev = Path(SYSTEM).stat().st_dev
+    device = f"{os.major(dev)}:{os.minor(dev)}"
+    line = f"40 1 {device} / /media/kid/USB\\040STICK rw - ext4 /dev/sdb1 rw\n"
+    (proc.root / "1").mkdir(parents=True)
+    (proc.root / "1" / "mountinfo").write_text("")
+    # Flatpak shows the system's own /media, which is on the system's disk.
+    assert identify("x", proc.add(SYSTEM, mounts=line), UID, proc=proc.root).installed
+    # A stick that a sandbox shows elsewhere: the whole system's list tells.
+    (proc.root / "1" / "mountinfo").write_text(line)
+    assert not identify("x", proc.add(SYSTEM), UID, proc=proc.root).installed
 
 
 def test_python_is_judged_by_its_script(proc, mine, python):
@@ -199,6 +234,46 @@ def test_a_script_cannot_borrow_the_name_of_an_installed_one(proc, python, mine,
     assert look("python3", f"{tmp_path}/gone.py", SYSTEM).identity == f"{tmp_path}/gone.py"
 
 
+def test_an_unknown_flag_proves_nothing(proc, mine, python, monkeypatch):
+    def look(exe: str, *args: str):
+        return identify("x", proc.add(exe, exe, *args), UID, proc=proc.root)
+
+    monkeypatch.setattr("familymon.capture.programs.runner", lambda _: "ld-linux")
+    game = mine("game")
+    assert look(SYSTEM, "--inhibit-rpath", SYSTEM, game).identity == "window:x"
+    assert look(SYSTEM, "--library-path", "/usr/lib", game).identity == game
+    monkeypatch.undo()
+    assert look(python, "--check-hash-based-pycs", SYSTEM, game).identity == "window:x"
+    for path in ("/proc/self/fd/3", "/dev/fd/3", "/proc/self/exe"):
+        assert not look(python, path).installed, path
+
+
+def test_java_needs_everything_installed(proc, mine, monkeypatch, tmp_path):
+    classes = Path(mine("classes/Main.class")).parent
+    agent = mine("agent.jar")
+
+    def look(*args: str):
+        monkeypatch.setattr("familymon.capture.programs.runner", lambda _: "java")
+        return identify("x", proc.add(SYSTEM, "java", *args), UID, proc=proc.root)
+
+    assert look("-jar", SYSTEM).installed
+    assert look("-cp", f"{SYSTEM}:/usr/share/java/is-not-there.jar", "Main").installed
+    got = look("-cp", str(classes), "Main", "/etc/hostname")
+    assert (got.identity, got.installed) == (str(classes), False)
+    assert look(f"-javaagent:{agent}=x", "-jar", SYSTEM).identity == agent
+    assert look("-cp", f"{SYSTEM}:{tmp_path}/gone.jar", "Main").identity == f"{tmp_path}/gone.jar"
+    for args in (["Main", SYSTEM], ["@file", "-jar", SYSTEM], ["--new", "-jar", "-jar", SYSTEM]):
+        assert not look(*args).installed, args
+
+
+def test_a_virtual_machine_is_never_installed(proc, mine, monkeypatch):
+    monkeypatch.setattr("familymon.capture.programs.runner", lambda _: "qemu")
+    disk = mine("vm.qcow2")
+    args = ["qemu", "-bios", SYSTEM, "-drive", f"file={disk},format=qcow2"]
+    assert identify("x", proc.add(SYSTEM, *args), UID, proc=proc.root).identity == disk
+    assert identify("x", proc.add(SYSTEM, *args[:3]), UID, proc=proc.root).identity == "window:x"
+
+
 def test_java_and_wine(proc, mine, tmp_path):
     jar, exe = mine("m/game.jar"), mine("m/Game.exe")
     java, wine = mine("bin/java"), mine("bin/wine64-preloader")
@@ -212,6 +287,7 @@ def test_java_and_wine(proc, mine, tmp_path):
     assert look(wine, windows, "-full").identity == exe
     assert look(wine, "C:\\Games\\Fun.exe").identity == "/C:\\Games\\Fun.exe"
     assert look(wine, "C:\\Games\\Fun.exe").run_by == "wine"
+    assert look(wine, "wine", "start", exe).identity == exe
 
 
 @pytest.mark.parametrize(
@@ -285,24 +361,82 @@ def test_known_programs_ask_nothing(watch, proc, mine, tmp_path):
     lib = GameLibrary(
         frozenset({f"{tmp_path}/home/steam/common/"}), frozenset({"curated"}), frozenset()
     )
-    masks = (re.compile(r".*oldgame.*", re.IGNORECASE),)
     known = Known(
         Programs((Answer(f"{tmp_path}/home/fine/", FINE), Answer(mine("g"), GAME))),
-        masks,
-        (re.compile(".*discord.*"),),
+        (Mask(".*OldGame.*"),),
     )
     w = watch(known)
     for file, wm_class, game in (
         (mine("fine/tool"), "tool", False),
         (mine("g"), "g", True),
         (mine("OldGame"), "x", True),
-        (mine("discord"), "x", False),
         (mine("any"), "curated", True),
-        (mine(".local/share/Steam/ubuntu12_64/steamwebhelper"), "steam", False),
     ):
         shot = _shot(_win(proc.add(file), wm_class))
         assert _ticks(w, shot, 6, gamelib=lib) == [], file
         assert w.look(shot, AT, gamelib=lib).game_running is game, file
+
+
+def test_a_steam_game_under_proton_is_known(watch, proc, mine, tmp_path):
+    lib = GameLibrary(frozenset({"/home/kid/steamapps/common/MK10"}), frozenset(), frozenset())
+    for line in ("S:\\common\\MK10\\game.exe", "Z:\\home\\kid\\steamapps\\common\\MK10\\a.exe"):
+        shot = _shot(_win(proc.add(mine("proton/wine64"), line), "steam_app_1"))
+        assert _ticks(watch(), shot, 6, gamelib=lib) == []
+        look = watch().look(shot, AT, gamelib=lib)
+        assert look.game_running and look.game_by is None
+
+
+def test_only_steams_own_place_is_steam(watch, proc, mine, tmp_path):
+    (tmp_path / "home/.local/share/Steam/steamapps").mkdir(parents=True)
+    client = mine(".local/share/Steam/ubuntu12_64/steamwebhelper")
+    assert _ticks(watch(), _shot(_win(proc.add(client), "steam")), 6) == []
+    for fake in ("steam/linux/steam", "x/ubuntu12_32/steam"):
+        file = mine(fake)
+        assert _ticks(watch(), _shot(_win(proc.add(file), "steam")), 6)[0]["file"] == file
+
+
+def test_a_word_on_the_command_line_ends_no_question(watch, proc, mine):
+    file = mine("sonic")
+    shot = _shot(_win(proc.add(file, "./sonic", "discord", "chrome"), "sonic"))
+    assert _ticks(watch(), shot, 6) == [{"name": "sonic", "file": file}]
+
+
+def test_a_program_that_became_known_is_asked_about_no_more(watch, proc, mine, tmp_path):
+    file = mine("steamapps/common/New/game")
+    shot = _shot(_win(proc.add(file)))
+    _ticks(watch(), shot, 6)
+    lib = GameLibrary(frozenset({str(Path(file).parent)}), frozenset(), frozenset())
+    watch().look(shot, AT, gamelib=lib)
+    assert SeenPrograms.load(tmp_path / "seen.json").programs == {}
+
+
+def test_who_charges_a_game_by_answer(watch, proc, mine, python):
+    """timekpr, if its mask finds the program; else the recorder."""
+    native, script = mine("native"), mine("g/main.py")
+    known = Known(
+        Programs(
+            (
+                Answer(native, GAME),
+                Answer(script, GAME, run_by="python"),
+                Answer("window:thing", GAME),
+            )
+        )
+    )
+
+    def by(*windows: WindowSnapshot) -> str | None:
+        look = watch(known).look(_shot(*windows), AT)
+        assert look.game_running
+        return look.game_by
+
+    proc.add(SYSTEM)
+    nameless = _win(None, minimized=True)
+    assert by(nameless) == "recorder"
+    far = proc.add(python, "python3", "-X", "a=" + "x" * 600, script)
+    assert by(_win(far)) == "recorder"
+    near = proc.add(python, "python3", script)
+    assert by(_win(near)) == "answer"
+    # timekpr counts the other one already.
+    assert by(nameless) == "answer"
 
 
 def test_an_answer_ends_the_question(watch, proc, mine, tmp_path):
@@ -332,6 +466,20 @@ def test_a_thousand_names_stay_a_short_list():
     assert len(seen.programs) == MAX_SEEN + 1 and MANY in seen.programs
     q = open_questions(seen, Programs(), AT.date())
     assert len(q["open"]) == SHOWN and q["more"] == MAX_SEEN + 1 - SHOWN
+
+
+def test_a_full_list_tells_no_name_from_personal_time(watch, proc, mine, tmp_path):
+    seen = SeenPrograms()
+    for i in range(MAX_SEEN):
+        seen.count(f"/home/kid/{i}", "x", 1, AT)
+    seen.count("/home/kid/more", "x", 1, AT)
+    seen.save(tmp_path / "seen.json")
+    shot = _shot(_win(proc.add(mine("secret")), "secret"))
+    assert _ticks(watch(), shot, 6, personal_time=True) == [{"count": 1}]
+    other = _shot(_win(proc.add(mine("b")), "b"))
+    SeenPrograms.load(tmp_path / "seen.json")
+    seen.save(tmp_path / "seen.json")
+    assert _ticks(watch(), other, 6)[0]["file"] == MANY
 
 
 def test_the_window_gets_its_file_and_the_probes_word_is_dropped(watch, proc, mine):
@@ -368,11 +516,15 @@ def test_a_damaged_list_starts_over(tmp_path):
 
 
 def _timekpr(mask: str, exe: str, *args: str) -> bool:
-    """As timekpr-next 0.5 looks for a mask: three ways, in the path and in the
-    command line, which it cuts at 512 characters."""
-    texts = (exe, " ".join([*args, ""])[:512] if args else exe)
-    forms = (rf"^{mask}$", rf"[/\\]{mask}$", rf"[/\\]{mask} ")
-    return any(re.compile(f).search(t) for f in forms for t in texts)
+    return Mask(mask).sees(exe, " ".join(args) or exe)
+
+
+def test_a_mask_looks_where_timekpr_looks():
+    assert Mask("game").sees("/x/game", "")
+    assert Mask("game").sees("/x/y", "run /x/game -a")
+    assert not Mask("game").sees("/x/mygame", "mygame")
+    assert not Mask(".*game.*").sees("/x/y", "y" * 512 + "game")
+    assert Mask("game (demo").sees("/x/game (demo", "")  # no pattern: taken as it is
 
 
 def test_the_mask_is_exact():
@@ -421,6 +573,8 @@ def test_the_mask_of_a_folder():
     mask = Answer("/home/kid/g/", GAME).pattern()
     assert _timekpr(mask, "/home/kid/g/bin/x", "x")
     assert _timekpr(mask, "/usr/bin/python3", "python3", "/home/kid/g/main.py")
+    assert _timekpr(mask, "/usr/bin/wine64", "Z:\\home\\kid\\g\\x.exe")
+    assert _timekpr(mask, "/usr/bin/love", "love", "/home/kid/g/")
     assert not _timekpr(mask, "/home/kid/good/x", "x")
     assert not _timekpr(mask, "/usr/bin/kate", "kate", "/home/kid/g/notes.txt")
 
@@ -459,6 +613,30 @@ def test_answers_that_make_no_sense_are_refused(tmp_path, text):
         Programs.load(path)
 
 
+def test_what_is_fine_in_a_folder_of_games_costs_nothing():
+    answers = Programs(
+        (
+            Answer("/home/kid/g/", GAME),
+            Answer("/home/kid/g/tool", FINE),
+            Answer("/home/kid/g/docs/", FINE),
+        )
+    )
+    (activity,) = answers.activities()
+    assert not re.search(r"[\[\];^$]", activity.mask)
+    assert _timekpr(activity.mask, "/home/kid/g/game", "game")
+    assert _timekpr(activity.mask, "/home/kid/g/tool2", "x")
+    assert not _timekpr(activity.mask, "/home/kid/g/tool", "./tool", "-x")
+    assert not _timekpr(activity.mask, "/usr/bin/python3", "python3", "/home/kid/g/tool", "x")
+    assert not _timekpr(activity.mask, "/home/kid/g/docs/reader", "x")
+    cfg = WebBlockConfig(enabled=True, forbid_other_browsers=False, forbid_programs=answers)
+    assert forbidden_rule(ProcessInfo(1, UID, "/home/kid/g/game", "x"), cfg, [])
+    assert forbidden_rule(ProcessInfo(1, UID, "/home/kid/g/tool", "x"), cfg, []) is None
+
+
+def test_a_folder_that_is_run_as_a_program():
+    assert Programs((Answer("/home/kid/g/", GAME),)).find("/home/kid/g").verdict == GAME
+
+
 def test_the_nearest_answer_counts():
     p = Programs((Answer("/home/kid/g/", FINE), Answer("/home/kid/g/game", GAME)))
     assert p.find("/home/kid/g/game").verdict == GAME
@@ -480,11 +658,13 @@ def test_school_time_closes_it_by_file_script_and_appimage():
     cfg = WebBlockConfig(
         enabled=True,
         forbid_other_browsers=False,
-        forbid_programs=(Answer("/home/kid/g", GAME, "My game"),),
+        forbid_programs=Programs((Answer("/home/kid/g", GAME, "My game"),)),
     )
     assert forbidden_rule(ProcessInfo(1, UID, "/home/kid/g", "g"), cfg, []) == "program:My game"
     script = ProcessInfo(1, UID, "/usr/bin/python3", "python3 g", program="/home/kid/g")
     assert forbidden_rule(script, cfg, [])
+    left_open = Programs((Answer("/home/kid/g", GAME, close_in_school=False),))
+    assert forbidden_rule(script, replace(cfg, forbid_programs=left_open), []) is None
     editor = ProcessInfo(1, UID, "/usr/bin/kate", "kate /home/kid/g", program="/usr/bin/kate")
     assert forbidden_rule(editor, cfg, []) is None
 
@@ -496,8 +676,8 @@ def test_closing_a_real_script(tmp_path):
         pytest.skip("perl not available")
     script = tmp_path / "game.pl"
     script.write_text("$|=1; print 1; sleep 300")
-    answer = Answer(str(script), GAME, "My game")
-    cfg = WebBlockConfig(enabled=True, forbid_other_browsers=False, forbid_programs=(answer,))
+    answers = Programs((Answer(str(script), GAME, "My game"),))
+    cfg = WebBlockConfig(enabled=True, forbid_other_browsers=False, forbid_programs=answers)
     game = subprocess.Popen([perl, str(script)], stdout=subprocess.PIPE)
     other = subprocess.Popen([perl, "-e", "$|=1; print 1; sleep 300"], stdout=subprocess.PIPE)
     try:
@@ -571,10 +751,59 @@ def test_a_program_of_personal_time_can_be_answered_without_its_name(state):
     assert q["name"] is None and q["file"].startswith("hidden:")
     run = CliRunner().invoke(main, ["programs", "list"]).output
     assert q["file"] in run and "secret" not in run
+    for dry in (True, False):
+        r = ops.program_mark(q["file"], GAME, dry_run=dry)
+        assert r["file"] == q["file"] and "secret" not in json.dumps(r)
+    got = ops.programs_list()
+    assert got["open"] == [] and "secret" not in json.dumps(got)
+    # Changed and taken back in the same way, when the question is gone.
+    (state / "programs_seen.json").unlink()
     ops.program_mark(q["file"], FINE)
-    assert ops.programs_list()["open"] == []
+    assert Programs.load(state / "programs.yaml").find("/home/kid/secret").verdict == FINE
+    ops.program_forget(q["file"])
+    assert ops.programs_list()["answers"] == []
     with pytest.raises(ops.OpsError):
         ops.program_mark("hidden:00000000", FINE)
+
+
+def test_many_programs_have_no_answer_in_common(state):
+    _ask(state, MANY, "many", personal_time=True)
+    with pytest.raises(ops.OpsError, match="in common"):
+        ops.program_mark(ops.programs_list()["open"][0]["file"], FINE)
+
+
+def test_a_folder_can_be_the_program(state, tmp_path):
+    game = tmp_path / "home" / "game"
+    game.mkdir(parents=True)
+    _ask(state, str(game))
+    ops.program_mark(str(game), GAME)
+    assert ops.programs_list()["open"] == []
+
+
+def test_a_changed_answer_keeps_how_it_runs(state):
+    seen = SeenPrograms()
+    for _ in range(5):
+        seen.count("/home/kid/g/game", "Fun", 60, datetime.now(), run_by="python")
+    seen.save(state / "programs_seen.json")
+    ops.program_mark("/home/kid/g/game", GAME)
+    (state / "programs_seen.json").unlink()
+    assert ops.program_mark("/home/kid/g/game", GAME, close_in_school=False)["name"] == "Fun"
+    (activity,) = Programs.load(state / "programs.yaml").activities()
+    assert _timekpr(activity.mask, "/usr/bin/python3", "python3", "/home/kid/g/game")
+
+
+def test_a_bad_mask_in_the_policy_hides_no_answer(state):
+    Programs((Answer("/home/kid/g", GAME),)).save(state / "programs.yaml")
+    text = (Path(ops.__file__).parent / "defaults/policy_example.yaml").read_text()
+    policy = yaml.safe_load(text)
+    policy["games"]["extra_masks"] = ["game (demo", "other"]
+    bad = yaml.safe_dump(policy)
+    (state / "policy.yaml").write_text(bad)
+    known = ops.known_programs()
+    assert known.answers.find("/home/kid/g") and len(known.game_masks) == 2
+    assert not ops.validate_policy(bad)["ok"]
+    (state / "policy.yaml").write_text("- no policy")
+    assert ops.known_programs().answers.find("/home/kid/g")
 
 
 def test_mark_labels_today_anew_and_only_that_file(state):
@@ -594,6 +823,15 @@ def test_mark_labels_today_anew_and_only_that_file(state):
         assert [r.classification is None for r in rows] == [True, True, False, False]
         assert len(s.scalars(select(Classification)).all()) == 2
         assert s.scalar(select(Event.kind)) == "program_marked"
+        assert [r.game_by for r in rows] == ["later", "later", None, None]
+        # Recorded after the answer, and a game that the library knows.
+        _capture(s, "/home/kid/game", noon, game_running=True, game_by="recorder")
+        _capture(s, "/home/kid/game", noon, game_running=True)
+        s.commit()
+    assert any("games no more" in e for e in ops.program_forget("/home/kid/game")["effects"])
+    with sessions() as s:
+        found = s.execute(select(Capture.game_running, Capture.game_by).order_by(Capture.id))
+        assert found.all() == [(False, None)] * 5 + [(True, None)]
 
 
 @pytest.mark.parametrize(
