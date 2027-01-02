@@ -165,6 +165,12 @@ internal class AppModel(
     /** Null until the stored laptops are read. */
     val cards: StateFlow<List<Card>?> = _cards
 
+    /** May the app talk to the home network? Null until somebody has looked. One for the whole module. */
+    val networkAllowed = MutableStateFlow<Boolean?>(null)
+
+    /** Android does not ask any more, so only its settings help. */
+    var networkRefused by mutableStateOf(false)
+
     var screen by mutableStateOf<Screen>(Screen.Home)
         private set
 

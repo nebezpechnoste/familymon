@@ -1,6 +1,7 @@
 package io.github.nebezpechnoste.familymon
 
 import android.app.Application
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -249,6 +250,37 @@ class LaptopsTest {
         screen.runOnUiThread { laptops.allow() }
         val asked = shadowOf(screen.activity).lastRequestedPermission
         assertEquals(listOf("android.permission.ACCESS_LOCAL_NETWORK"), asked.requestedPermissions.toList())
+    }
+
+    /** The parent answers Android's question in one of two places; what both say then. */
+    @Suppress("DEPRECATION") // the way in which Android itself gives the answer
+    private fun bothAfter(result: Int): List<Network> {
+        shadowOf(RuntimeEnvironment.getApplication() as Application).denyPermissions("android.permission.ACCESS_LOCAL_NETWORK")
+        lateinit var other: Laptops
+        screen.setContent {
+            laptops = rememberLaptops(model, true)
+            other = rememberLaptops(model, true)
+        }
+        screen.waitUntil { laptops.lines != null }
+        screen.runOnUiThread {
+            other.allow()
+            val asked = shadowOf(screen.activity).lastRequestedPermission
+            screen.activity.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, intArrayOf(result))
+        }
+        pause(1)
+        return listOf(laptops.network, other.network)
+    }
+
+    @Test
+    fun `a yes to the home network in one place holds for all`() {
+        assertEquals(listOf(Network.ALLOWED, Network.ALLOWED), bothAfter(PackageManager.PERMISSION_GRANTED))
+        assertEquals(1, kid.reads)
+    }
+
+    @Test
+    fun `a lasting no to the home network in one place holds for all`() {
+        assertEquals(listOf(Network.DENIED, Network.DENIED), bothAfter(PackageManager.PERMISSION_DENIED))
+        assertEquals(0, kid.reads)
     }
 
     @Test

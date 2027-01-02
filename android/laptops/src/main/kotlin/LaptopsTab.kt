@@ -13,11 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -25,7 +21,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.File
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 
 /** Whether the app may talk to the home network, and if not, how to get there. */
@@ -121,27 +116,25 @@ internal fun homeNetwork(model: AppModel, asking: Boolean = true): HomeNetwork {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val allowed = remember { MutableStateFlow(context.mayUseNetwork()) }
     LaunchedEffect(model, lifecycle, asking) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            allowed.value = context.mayUseNetwork() // it may have changed in the settings
-            allowed.collectLatest { if (it && asking) model.poll() }
+            model.networkAllowed.value = context.mayUseNetwork() // it may have changed in the settings
+            model.networkAllowed.collectLatest { if (it == true && asking) model.poll() }
         }
     }
-    val mayUse by allowed.collectAsStateWithLifecycle()
-    var refused by rememberSaveable { mutableStateOf(false) }
+    val allowed by model.networkAllowed.collectAsStateWithLifecycle()
     val ask = rememberLauncherForActivityResult(RequestPermission()) {
-        allowed.value = it
+        model.networkAllowed.value = it
         // Android stops asking after the second no; from then on only the settings help.
-        refused = !it && activity?.shouldShowRequestPermissionRationale(PERMISSION) != true
+        model.networkRefused = !it && activity?.shouldShowRequestPermissionRationale(PERMISSION) != true
     }
     return HomeNetwork(
         when {
-            mayUse -> Network.ALLOWED
-            refused -> Network.DENIED
+            allowed ?: context.mayUseNetwork() -> Network.ALLOWED
+            model.networkRefused -> Network.DENIED
             else -> Network.ASK
         },
-    ) { if (refused) context.openSettings() else ask.launch(PERMISSION) }
+    ) { if (model.networkRefused) context.openSettings() else ask.launch(PERMISSION) }
 }
 
 /** Before Android 17 every app may, and the permission does not exist. */
