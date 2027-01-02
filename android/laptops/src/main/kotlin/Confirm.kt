@@ -11,7 +11,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** What a press does on the laptop. Every button that changes something there has one. */
+/** What a press does. Every button that changes something on the laptop has one. */
 enum class PressKind {
     SCHOOL_TIME, FREE_TIME, BREAK, BEDTIME, BACK_TO_SCHEDULE, END_BREAK,
     MORE_GAMES, NO_GAMES, GAMES_AGAIN,
@@ -25,6 +25,12 @@ enum class PressKind {
 
     /** Of tasks from the study app. */
     ADD_TASKS, REMOVE_TASK,
+
+    /**
+     * Another name or address for the laptop, on this phone only. At a wrong address it looks like
+     * one that is off, and under another name like another one.
+     */
+    CHANGE_LAPTOP,
 }
 
 /**
@@ -33,7 +39,7 @@ enum class PressKind {
  * `mayGiveMore`: it could leave the child with more than now. That hangs on more than the kind: a
  * break gives nothing, unless it takes the place of a longer one. False only where that is sure
  * from the kind or from what the laptop said a moment ago; whatever ends something switched on by
- * hand counts as true.
+ * hand counts as true, and so does [PressKind.CHANGE_LAPTOP].
  */
 data class PressRequest(val laptop: String, val kind: PressKind, val mayGiveMore: Boolean)
 
@@ -87,12 +93,16 @@ internal class Gate(
     /** `card`: as it is when called, null once the laptop is gone. */
     fun pass(card: () -> Card?, press: Press, send: () -> Unit) {
         val kind = press.kind() ?: return send()
+        pass(card, kind, { press.mayGiveMore(it.known(now())) }, send)
+    }
+
+    fun pass(card: () -> Card?, kind: PressKind, more: (Card) -> Boolean, send: () -> Unit) {
         if (waiting) return
         waiting = true
         // At once, so that a yes without a question leaves no time for a second tap.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val yes = try {
-                ask(card, kind, press)
+                ask(card, kind, more)
             } finally {
                 waiting = false
             }
@@ -101,13 +111,12 @@ internal class Gate(
         }
     }
 
-    private suspend fun ask(card: () -> Card?, kind: PressKind, press: Press): Boolean {
-        fun more(of: Card) = press.mayGiveMore(of.known(now()))
+    private suspend fun ask(card: () -> Card?, kind: PressKind, more: (Card) -> Boolean): Boolean {
         while (true) {
             val before = card() ?: return false
-            val more = more(before)
-            if (!confirm(PressRequest(before.laptop.label, kind, more))) return false
-            if (more || !more(card() ?: return false)) return true
+            val gives = more(before)
+            if (!confirm(PressRequest(before.laptop.label, kind, gives))) return false
+            if (gives || !more(card() ?: return false)) return true
         }
     }
 }

@@ -155,7 +155,17 @@ internal fun App(
             onAllow = onAllow,
             onBack = model::home,
             onEdit = model::change,
-            onNext = model::next,
+            onNext = {
+                val id = at.draft.id
+                if (id != null && model.changesLaptop()) {
+                    gate.pass({ card(id) }, PressKind.CHANGE_LAPTOP, { true }) {
+                        // Only what was on the screen when the host was asked.
+                        if (model.screen == at) model.next()
+                    }
+                } else {
+                    model.next()
+                }
+            },
             onPairAgain = { at.draft.id?.let(model::pairAgain) },
             onForget = { at.draft.id?.let(model::forget) },
         )
@@ -203,7 +213,7 @@ internal fun Home(
             )
         },
     ) { inside ->
-        PullToRefreshBox(refreshing, onRefresh, Modifier.padding(inside).fillMaxSize()) {
+        PullToRefreshBox(refreshing, onRefresh, Modifier.padding(inside).fillMaxSize(), enabled = reading) {
             LazyColumn(
                 Modifier.fillMaxSize(),
                 place,
@@ -513,20 +523,29 @@ private fun State.recordingText(): String = stringResource(
 )
 
 @Composable
-internal fun State.recordingFaults(): List<String> {
-    val age = heartbeat?.ageSeconds
+private fun State.recordingFaults(): List<String> {
     val failed = captureProblems["capture_failed"] ?: 0
-    val forged = captureProblems["capture_tamper"] ?: 0
     return listOfNotNull(
-        when {
-            records -> null
-            age == null -> recordingText()
-            else -> stringResource(R.string.laptops_capture_last, recordingText(), duration(age))
-        },
+        notRecording(),
         if (failed > 0) stringResource(R.string.laptops_capture_failed, failed) else null,
-        if (forged > 0) stringResource(R.string.laptops_capture_tamper, forged) else null,
+        forgedLists(),
     )
 }
+
+/** Null while it records, or has nothing to record. */
+@Composable
+internal fun State.notRecording(): String? {
+    val age = heartbeat?.ageSeconds
+    return when {
+        records -> null
+        age == null -> recordingText()
+        else -> stringResource(R.string.laptops_capture_last, recordingText(), duration(age))
+    }
+}
+
+@Composable
+internal fun State.forgedLists(): String? =
+    captureProblems["capture_tamper"]?.takeIf { it > 0 }?.let { stringResource(R.string.laptops_capture_tamper, it) }
 
 @Composable
 private fun Figure(name: String, value: String) = FlowRow(

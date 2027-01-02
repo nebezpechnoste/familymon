@@ -520,6 +520,14 @@ internal class AppModel(
         else -> null
     }
 
+    /** Would "Save" give a paired laptop another name or address? Then the host is asked first. */
+    fun changesLaptop(): Boolean {
+        val draft = (screen as? Screen.Edit)?.draft ?: return false
+        val laptop = draft.id?.let { card(it) }?.laptop ?: return false
+        return draft.step == Step.CHANGE && flaw(draft) == null &&
+            (draft.label.trim() != laptop.label || draft.address.trim() != laptop.address)
+    }
+
     private fun work(job: suspend () -> Unit) {
         change { it.copy(busy = true, error = null) }
         draftJob = viewModelScope.launch {

@@ -13,6 +13,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.Lifecycle
 import java.io.File
 import java.time.LocalDateTime
@@ -158,7 +160,8 @@ class LaptopsTest {
         assertNull(line.asOf)
         sister.state = Reply.Ok(
             STATE.copy(
-                heartbeat = Heartbeat("dead", null, 900.0), captureProblems = mapOf("capture_tamper" to 2),
+                heartbeat = Heartbeat("dead", null, 900.0),
+                captureProblems = mapOf("capture_tamper" to 2, "capture_failed" to 3),
                 todo = Todo(error = "line 3"),
             )
         )
@@ -169,6 +172,9 @@ class LaptopsTest {
             listOf("✕ Not recording. Last record 15 min ago.", "⚠ Forged window lists rejected today: 2", "To-do list: line 3"),
             other.faults,
         )
+        sister.state = Reply.Ok(STATE.copy(captureProblems = mapOf("capture_failed" to 1)))
+        pause(10)
+        assertEquals("it records, and there is nothing to do", emptyList<String>(), laptops.lines!![1].faults)
     }
 
     @Test
@@ -300,6 +306,17 @@ class LaptopsTest {
         screen.waitForIdle()
         screen.onNodeWithText("Bedtime").assertIsNotEnabled()
         assertEquals(1, kid.reads)
+        fun pull() {
+            screen.onNodeWithText("Kid").performTouchInput { swipeDown(0f, 1000f) }
+            screen.waitForIdle()
+        }
+        pull()
+        assertEquals("nor does pulling the page ask", 1 to 1, kid.reads to sister.reads)
+        asking = true
+        screen.waitForIdle()
+        assertEquals(2, kid.reads)
+        pull()
+        assertEquals(3, kid.reads)
     }
 
     @Test

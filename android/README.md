@@ -234,7 +234,7 @@ Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receive
 
 - `file`: put it into `noBackupFilesDir`, and switch backup off in your manifest. Its key in the key store is called `laptops`, so give yours another name.
 - `top` and `foot` stand above and below the cards. Give null when there is nothing to show.
-- `confirm` is asked before each press that changes something on a laptop, and only `true` sends it. It gets a `PressRequest`: the laptop's name, the `PressKind`, and `mayGiveMore`. That is false only where the press surely gives the child nothing, such as blocking YouTube, or a break while nothing is switched on by hand. Where it hangs on what the laptop does now, it is false only if the laptop has just said so. School time always counts as true, because it opens a closed laptop. When the press has come to mean more while your question was open, `confirm` is called a second time, with `mayGiveMore = true`. Reading, pairing, and changing or removing a laptop on the phone are not asked about. This app has no lock, so it always answers `true`.
+- `confirm` is asked before each press that changes something on a laptop, and only `true` sends it. It gets a `PressRequest`: the laptop's name, the `PressKind`, and `mayGiveMore`. That is false only where the press surely gives the child nothing, such as blocking YouTube, or a break while nothing is switched on by hand. Where it hangs on what the laptop does now, it is false only if the laptop has just said so. School time always counts as true, because it opens a closed laptop. When the press has come to mean more while your question was open, `confirm` is called a second time, with `mayGiveMore = true`. Of what is changed only on the phone, a new name or address of a laptop is asked about (`CHANGE_LAPTOP`): at a wrong address a laptop looks like one that is off. Reading, pairing, typing its password again and removing it are not: a laptop that was removed is missing in `lines`. This app has no lock, so it always answers `true`.
 - Wait for your prompt with `suspendCancellableCoroutine`, and close it in `invokeOnCancellation`: when the tab leaves the screen, the question is cancelled. A yes that comes later sends nothing.
 - `onPasswordAccepted` (optional) tells you that a laptop has just taken a password typed in the tab, for example to renew a key of your lock. It gets the SHA-256 of that laptop's key. **Compare it with the keys you knew before:** anybody can pair a computer of their own and knows its password. It is not called for the stored password, nor when the laptop does not answer at once or the tab has gone meanwhile.
 - Its model belongs to the `ViewModelStoreOwner` around it. That has to outlive a change of tabs: the activity, or a navigation destination with saved state. Otherwise a press on its way is cut off, and nobody learns whether it worked.
@@ -254,15 +254,15 @@ Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receive
 | `now`, `figures` | the sentences of the card, shorter: `now` is what holds, the most important first ("School block is up: Maths", or "On schedule" when nothing else is to be said), `figures` is game time and closing time |
 | `openTasks`, `claimedTasks` | on the to-do list: not done yet and counting today; said to be done and waiting for you |
 | `asOf` | the time of all these. **They hold only with `ANSWERS`.** Else show them in grey with their time, or not at all. Nothing is kept when the app ends |
-| `since` | since when it is `NO_ANSWER` or `FAULT` |
-| `faults` | for red: what `FAULT` is, or that a laptop which answers does not record. Distractions in lessons are only on the card |
+| `since` | since when it is `NO_ANSWER` or `FAULT`. With `NO_ANSWER` and no `asOf` it is only when the app first asked: do not say "off since" |
+| `faults` | for red: what `FAULT` is, or that a laptop which answers does not record now. Distractions in lessons and the number of failed pictures of the day are only on the card. A `FAULT` stays when nobody asks any more: without `asking` show it as old |
 
 A laptop that you know and that is missing in `lines` was removed, or the file could not be read any more. The tab says which.
 
 **`LaptopPage(file, laptopKey, asking, title, top, confirm, onPasswordAccepted, onBack)`** is the card of one laptop, the one that the tab shows, with its buttons and everything that they lead to. It fills the place it gets, like the tab, and has an arrow back.
 
 - `onBack` is called from the arrow, from the back key on the card, and when the laptop is not paired (any more). Inside, the back key goes back to the card.
-- Without `asking` the card is grey and its buttons are off. Say why in `top`.
+- Without `asking` the card is grey, its buttons are off, and pulling the page down asks nobody. Say why in `top`.
 - A laptop that is paired again there gets another `key`. The page stays, and `onPasswordAccepted` tells you the new one.
 - It closes what was open in the tab about another laptop, also a pairing that is not finished.
 

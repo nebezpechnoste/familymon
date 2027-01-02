@@ -60,7 +60,8 @@ private const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
  *   Only after `true` is it sent. When the tab leaves the screen or the phone is turned, the
  *   question is cancelled and nothing is sent, not even after a late yes. Wait for a prompt with
  *   `suspendCancellableCoroutine` and close it in `invokeOnCancellation`, or it stays open.
- *   Reading, pairing, changing and removing a laptop on this phone do not ask.
+ *   On this phone only a new name or address of a laptop asks ([PressKind.CHANGE_LAPTOP]). Reading,
+ *   pairing, typing its password again and removing it do not.
  * @param onPasswordAccepted a laptop has just taken a password that was typed here, not the stored
  *   one. It gets the laptop's key, a SHA-256 in hex. Anybody can pair a computer of their own and
  *   knows its password, so it proves something only for a key that the host knew before. It is not

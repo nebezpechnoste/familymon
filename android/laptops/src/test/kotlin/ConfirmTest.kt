@@ -106,12 +106,21 @@ class ConfirmTest {
         PressKind.REMOVE_TASK to { tapSpoken("Remove: Finish Week 1"); tap("Remove") },
     )
 
+    /** Changes nothing on the laptop, only here. */
+    private fun rename() {
+        model.home()
+        screen.waitForIdle()
+        tap("Change")
+        model.change { it.copy(label = "Sister") }
+        tap("Save")
+    }
+
     /** Without what only asks the laptop something. */
     private val sent get() = kid.presses.filter { it.kind() != null }
 
     @Test
     fun `there is a tap for every kind`() =
-        assertEquals(PressKind.entries.toSet(), home.keys + study.keys)
+        assertEquals(PressKind.entries.toSet(), home.keys + study.keys + PressKind.CHANGE_LAPTOP)
 
     @Test
     fun `a no sends nothing, a yes sends it once`() {
@@ -133,6 +142,42 @@ class ConfirmTest {
                 model.home()
             }
         }
+    }
+
+    @Test
+    fun `a new name or address asks first, and a password typed again does not`() {
+        start()
+        laptop(STATE)
+        fun save(how: (Draft) -> Draft) {
+            model.edit(KID.id)
+            model.change(how)
+            screen.waitForIdle()
+            tap("Save")
+            screen.waitForIdle()
+        }
+        val card = model.cards.value!!.single()
+        answer = { false }
+        rename()
+        screen.waitForIdle()
+        save { it.copy(address = "192.0.2.99") }
+        assertEquals(List(2) { PressRequest("Kid", PressKind.CHANGE_LAPTOP, mayGiveMore = true) }, asked)
+        assertEquals("the recording of this laptop stays in sight", card, model.cards.value!!.single())
+        assertTrue("what was typed is still there", model.screen is Screen.Edit)
+        save { it.copy(address = "") } // wrong anyway
+        save { it.copy(password = "typed") } // the way back after a new finger, so it must not need one
+        save { it }
+        assertEquals(2, asked.size)
+        val finger = CompletableDeferred<Boolean>()
+        answer = { finger.await() }
+        save { it.copy(label = "Kid 2") }
+        model.change { it.copy(label = "Sister") }
+        finger.complete(true)
+        screen.waitForIdle()
+        assertEquals("only what was asked about", "Kid", model.cards.value!!.single().laptop.label)
+        answer = { true }
+        rename()
+        screen.waitForIdle()
+        assertEquals("Sister", model.cards.value!!.single().laptop.label)
     }
 
     private fun check(kind: PressKind, yes: Boolean) {

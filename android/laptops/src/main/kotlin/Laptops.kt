@@ -64,11 +64,15 @@ data class LaptopLine(
     /** When it last answered. */
     val asOf: LocalDateTime?,
     val reach: LaptopReach,
-    /** Since when there is no answer or a fault, by the phone's clock; else null. */
+    /**
+     * Since when there is no answer or a fault, by the phone's clock; else null. With
+     * [LaptopReach.NO_ANSWER] and no [asOf] it is only when the app first asked.
+     */
     val since: LocalDateTime?,
     /**
      * What a parent has to look at, a sentence each: the fault of [LaptopReach.FAULT], and what
-     * is wrong with recording and the to-do list while the laptop answers.
+     * is wrong with recording and the to-do list while the laptop answers. Pictures that failed
+     * are not here: one is enough for a number that stays all day.
      */
     val faults: List<String>,
 )
@@ -154,8 +158,8 @@ private fun State.figureSentences(): List<String> =
         ?: listOf(stringResource(R.string.laptops_limits_unknown))
 
 @Composable
-private fun State.faults(): List<String> = recordingFaults() +
-    listOfNotNull(todo?.error?.let { named(R.string.laptops_todo, it) })
+private fun State.faults(): List<String> =
+    listOfNotNull(notRecording(), forgedLists(), todo?.error?.let { named(R.string.laptops_todo, it) })
 
 @Composable
 private fun named(name: Int, value: String) = "${stringResource(name)}: $value"
