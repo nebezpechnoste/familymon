@@ -168,6 +168,10 @@ if [ "$1" = "configure" ]; then
     systemd-tmpfiles --create familymon-line.conf
     if [ -f /etc/familymon/relay.json ]; then
         UNITS_LONG="$UNITS_LONG familymon-relay.service"
+        # Connected before there was a report: the parent has not been told yet.
+        if [ -n "$2" ] && dpkg --compare-versions "$2" lt 0.0.1+20270102.1830; then
+            echo "New: the relay server can read this laptop's day report (docs/reference/relay.md)."
+        fi
     fi
     # Empty by default: the parent adds their own account to it (install guide).
     if ! getent group familymon-admin >/dev/null; then
