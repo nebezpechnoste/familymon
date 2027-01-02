@@ -6,6 +6,7 @@ import os
 import stat
 import subprocess
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -328,28 +329,84 @@ def test_service_reads_only_the_systemd_credential(home, monkeypatch):
         client.main()
 
 
-def test_portal_is_a_switch_of_root_and_ends_with_the_pairing(home, monkeypatch):
+@pytest.fixture
+def dashboard(home, monkeypatch):
+    """What systemctl was told. A restarted dashboard follows the mark."""
+    monkeypatch.setattr(tls, "LINE_SOCKET", home / "dashboard.sock")
+    monkeypatch.setattr(tls, "line_key", lambda: "a" * 64)
     did = []
-    monkeypatch.setattr(
-        relay, "_systemctl", lambda *args, **unit: did.append((*args, *unit.values()))
-    )
-    again = ("restart", relay.DASHBOARD)
+
+    def systemctl(*args, unit=relay.UNIT):
+        did.append((args[0], unit))
+        if unit == relay.DASHBOARD:
+            if did.count("broken"):
+                raise relay.RelayError("Could not restart")
+            tls.portal_socket().unlink(missing_ok=True)
+            if tls.portal_mark().exists():
+                tls.portal_socket().touch()
+
+    monkeypatch.setattr(relay, "_systemctl", systemctl)
+    return did
+
+
+AGAIN = ("restart", relay.DASHBOARD)
+PAIRED = {"url": URL, "token": TOKEN, "name": "Laptop"}
+
+
+def test_portal_is_a_switch_of_root(dashboard):
     with pytest.raises(relay.RelayError, match="Connect first"):
         relay.portal(True)
     relay.portal(False)
-    assert relay.status()["portal"] is False and not did
+    assert relay.status()["portal"] is False and not dashboard
     relay.config_path().write_text("{}")
     for on in (True, False, True):
         relay.portal(on)
         relay.portal(on)  # said twice, done once
-        assert relay.status()["portal"] is on and did.pop() == again and not did
-    assert tls.portal_mark().stat().st_mode & 0o044 == 0o044  # the dashboard is not root
-    monkeypatch.setattr(tls, "line_key", lambda: "a" * 64)
-    monkeypatch.setattr(
-        relay, "_pair", lambda *args: {"url": URL, "token": TOKEN, "name": "Laptop"}
-    )
-    relay.connect(URL, "123456")
-    assert relay.status()["portal"] is False and did == [again, ("enable",), ("restart",)]
-    relay.portal(True)
+        assert relay.status()["portal"] is on and dashboard == [AGAIN]
+        dashboard.clear()
+    assert tls.portal_mark().stat().st_mode & 0o777 == 0o644  # the dashboard is not root
     relay.disconnect()
-    assert not tls.portal_mark().exists() and did[-1] == again
+    assert not tls.portal_mark().exists() and dashboard[-1] == AGAIN
+
+
+def test_portal_switch_after_a_restart_that_failed(dashboard):
+    relay.config_path().write_text("{}")
+    dashboard.append("broken")
+    for _ in range(2):
+        with pytest.raises(relay.RelayError, match="Could not restart"):
+            relay.portal(True)
+        assert relay.status()["portal"] is False
+    dashboard.clear()
+    relay.portal(True)
+    dashboard.append("broken")
+    for _ in range(2):  # off counts at once, and the next try still restarts
+        with pytest.raises(relay.RelayError, match="Could not restart"):
+            relay.portal(False)
+        assert relay.status()["portal"] is False
+    dashboard.clear()
+    relay.portal(False)
+    assert dashboard == [AGAIN] and not tls.portal_socket().exists()
+
+
+@pytest.mark.parametrize("trouble", [None, "dashboard", "code"])
+def test_pairing_again_ends_the_portal_and_always_uses_the_new_token(
+    dashboard, monkeypatch, trouble
+):
+    relay.config_path().write_text("{}")
+    relay.portal(True)
+    dashboard[:] = ["broken"] if trouble == "dashboard" else []
+
+    def pair(*_):
+        assert not tls.portal_mark().exists()
+        if trouble == "code":
+            raise relay.RelayError("Pairing refused")
+        return PAIRED
+
+    monkeypatch.setattr(relay, "_pair", pair)
+    with pytest.raises(relay.RelayError) if trouble else nullcontext():
+        relay.connect(URL, "123456")
+    assert relay.status()["portal"] is False
+    assert dashboard[-1] == AGAIN
+    if trouble != "code":
+        assert json.loads(relay.config_path().read_text()) == PAIRED
+        assert dashboard[-3:-1] == [("enable", relay.UNIT), ("restart", relay.UNIT)]

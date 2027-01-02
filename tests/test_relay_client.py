@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from websockets.asyncio.server import serve
+from websockets.protocol import State
 
 from familymon import relay
 from familymon.dashboard import tls
@@ -169,8 +170,10 @@ async def test_portal_line_ends_the_tls_here(local):
         assert line.request.path == f"{PATH}/{LINE}"
         await line.send(b"GET /api/state HTTP/1.1\r\n")
         assert await line.recv() == b"answer"
+        await asyncio.sleep(0.05)
+        assert line.state is State.OPEN  # the server has the last word
         assert await asked.get() == b"GET /api/state HTTP/1.1\r\n"
-        await line.wait_closed()
+        await line.close()
         assert sockets.empty()
 
 

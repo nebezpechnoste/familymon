@@ -125,6 +125,10 @@ async def _copy(
             await ws.send(data)
             if not left:
                 return
+        if portal:
+            # The dashboard closes after its one answer. The end of it may still be on its
+            # way to a slow reader, so the server closes the line when it has all.
+            await ws.wait_closed()
 
     async with asyncio.timeout_at(min(end, clock() + IDLE)) as idle:
         await _first(to_dashboard(), to_app())

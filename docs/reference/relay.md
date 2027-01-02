@@ -81,7 +81,7 @@ Root's yes is the file `/etc/familymon/relay-portal`. The dashboard opens the so
 
 1. After connecting, a laptop with an open portal sends `{"type":"hello","portal":true}` on the standing call. Without that message there is no portal.
 2. The server sends `{"type":"open","line":"ID","to":"portal"}`. The laptop calls `/api/laptop/line/{ID}` as for the app. If it has no portal it answers `failed`.
-3. The line carries plain HTTP/1.1, protected by the secure WebSocket. Send one request with `Connection: close`, `Host: portal` and, for a press, `Origin: https://portal`. The laptop closes the line after its answer.
+3. The line carries plain HTTP/1.1, protected by the secure WebSocket. Send one request with `Connection: close`, `Host: portal` and, for a press, `Origin: https://portal`. Close the line when you have the whole answer; the laptop waits for that, a minute at most.
 4. The [dashboard's interface](dashboard-api.md) applies, with this closed list: `GET /api/state`, `/api/day`, `/api/study` and `POST /routine`, `/extra`, `/games`, `/youtube`, `/todo`, `/tasks`, `/study`. Anything else is 404.
 5. Check on the server that the request comes from your own page and a parent who is signed in: the laptop cannot. Never repeat a press by yourself.
 

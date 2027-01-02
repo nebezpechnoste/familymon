@@ -114,13 +114,13 @@ def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
             door = tls.portal_socket()
             assert stat.S_IMODE(door.stat().st_mode) == 0o660
 
-            async def portal(what, body="", origin="https://portal"):
+            async def portal(what, body="", origin="https://portal", host="portal"):
                 reader, writer = await asyncio.open_unix_connection(
                     door, ssl=tls.local_context(), server_hostname="localhost"
                 )
                 writer.write(
                     (
-                        f"{what} HTTP/1.1\r\nHost: portal\r\nOrigin: {origin}\r\n"
+                        f"{what} HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\n"
                         f"Accept: application/json\r\nConnection: close\r\n"
                         f"Content-Length: {len(body)}\r\n\r\n{body}"
                     ).encode()
@@ -153,6 +153,8 @@ def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
                 "GET //api/state",
             ):
                 assert (await portal(closed))[0] == 404, closed
+            forged = await portal("GET /api/captures", host="portal/api/state?x=")
+            assert forged[0] in (400, 404)
             tls.portal_mark().unlink()  # off at once, before the restart
             assert (await portal("GET /api/state"))[0] == 404
             assert await post() == 303

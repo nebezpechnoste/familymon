@@ -147,12 +147,15 @@ def connect(url: str, code: str) -> None:
             key = tls.line_key()
         except OSError, tls.TlsError:
             raise RelayError(MESSAGES["dashboard"]) from None
-        # The relay ends the old token when it gives a new one: be sure of the disk before.
-        with _replacing(config_path()) as write:
-            write(_pair(host, code, key))
-        _portal(False)  # said for the old pairing
-        _systemctl("enable")
-        _systemctl("restart")  # also starts it, with a fresh LoadCredential
+        tls.portal_mark().unlink(missing_ok=True)  # said for the old pairing
+        try:
+            # The relay ends the old token when it gives a new one: be sure of the disk before.
+            with _replacing(config_path()) as write:
+                write(_pair(host, code, key))
+            _systemctl("enable")
+            _systemctl("restart")  # also starts it, with a fresh LoadCredential
+        finally:
+            _portal(False)  # last: trouble with the dashboard must not keep the old token in use
 
 
 def disconnect() -> None:
@@ -163,16 +166,23 @@ def disconnect() -> None:
 
 
 def _portal(on: bool) -> None:
+    """Root's mark, which counts at once, and the socket that follows it."""
     mark = tls.portal_mark()
-    if mark.exists() == on:
-        return
     if on:
         mark.touch()
         mark.chmod(0o644)  # whatever the umask: the dashboard is not root
     else:
-        mark.unlink()
-    # Opens or takes away the socket. The relay notices the new dashboard and calls again.
-    _systemctl("restart", unit=DASHBOARD)
+        mark.unlink(missing_ok=True)
+    # By the socket, not the mark: after a restart that failed, the next try has to do it.
+    if tls.portal_socket().exists() == on:
+        return
+    try:
+        # The relay notices the new dashboard and calls again.
+        _systemctl("restart", unit=DASHBOARD)
+    except RelayError:
+        if on:
+            mark.unlink(missing_ok=True)  # or the next start would open it after all
+        raise
 
 
 def portal(on: bool) -> None:

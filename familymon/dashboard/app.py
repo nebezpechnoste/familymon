@@ -276,7 +276,7 @@ def create_app(
     @app.middleware("http")
     async def guard(request: Request, call_next) -> Response:
         if _from_portal(request) and not (
-            tls.portal_mark().exists() and (request.method, request.url.path) in PORTAL_MAY
+            tls.portal_mark().exists() and (request.method, request.scope["path"]) in PORTAL_MAY
         ):
             return JSONResponse({"detail": "not for the portal"}, status_code=404)
         # Decided before anything queues for a worker thread: later the laptop
