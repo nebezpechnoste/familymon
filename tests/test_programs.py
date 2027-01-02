@@ -556,7 +556,7 @@ def test_fine_ends_an_installed_games_name_too(watch, proc):
     assert not watch(fine).look(shot, AT, gamelib=lib).game_running
 
 
-def test_a_mask_that_fits_only_the_sandbox_names_the_game_in_it(watch, proc, mine):
+def test_a_mask_that_fits_only_the_sandbox_names_the_game_in_it(watch, proc, mine, tmp_path):
     """timekpr charges it, so nobody is asked and "fine" changes nothing."""
     game, other = mine("app/sober"), mine("tool")
     sandbox = proc.add("/usr/bin/env", "bwrap", "sober")
@@ -566,6 +566,15 @@ def test_a_mask_that_fits_only_the_sandbox_names_the_game_in_it(watch, proc, min
     known = Known(Programs((Answer(game, FINE), Answer(other, FINE))), masks)
     look = watch(known).look(_shot(_win(pid)), AT)
     assert look.game_running and not look.result.active_window.no_game
+    # It says nothing about the file: what was collected about it stays.
+    tool = _shot(_win(proc.add(other), "tool"))
+    assert len(_ticks(watch(), tool, 6)) == 1
+    inside = _shot(_win(proc.add(other, parent=sandbox), "tool"))
+    assert _ticks(watch(Known(Programs(), masks)), inside, 2) == []
+    assert other in SeenPrograms.load(tmp_path / "seen.json").programs
+    # timekpr gives up on a wrapper whose command line is no text.
+    (proc.root / str(sandbox) / "cmdline").write_bytes(b"bwrap\0sober\0\xff\0")
+    assert not watch(Known(Programs(), masks)).look(inside, AT).game_running
     # Another program is not it, only because a game is running too.
     look = watch(known, counted=lambda: 1).look(_shot(_win(proc.add(other))), AT)
     assert not look.game_running and look.result.active_window.no_game
@@ -1032,6 +1041,19 @@ def test_a_bad_mask_in_the_policy_hides_no_answer(state):
     assert not ops.validate_policy(bad)["ok"]
     (state / "policy.yaml").write_text("- no policy")
     assert ops.known_programs().answers.find("/home/kid/g")
+
+
+def test_an_answer_makes_no_browser_game_beside_it_free(state):
+    sessions = make_session_factory(make_engine(state / "captures.db"))
+    noon = datetime.combine(date.today(), time(12))
+    with sessions() as s:
+        row = _capture(s, "/opt/chrome", noon, windows=[{"exe": "/home/kid/tool"}])
+        row.active_wm_class = "google-chrome"
+        s.commit()
+    ops.program_mark("/home/kid/tool", FINE)
+    with sessions() as s:
+        row = s.scalar(select(Capture))
+        assert row.windows[0]["no_game"] and row.game_by is None
 
 
 def test_forget_gives_todays_captures_their_name_back(state):

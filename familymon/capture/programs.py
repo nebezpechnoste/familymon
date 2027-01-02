@@ -436,8 +436,8 @@ class ProgramWatch:
         return False
 
     def _started_by(self, pid: int | None) -> Iterator[tuple[str, str]]:
-        """The child's programs above this one, as a mask may fit only the
-        sandbox that a game runs in."""
+        """The child's programs above this one that timekpr can read, as a mask
+        may fit only the sandbox that a game runs in."""
         for _ in range(8):
             try:
                 status = (self._proc / str(pid) / "status").read_bytes()
@@ -449,16 +449,15 @@ class ProgramWatch:
                 exe = _decode(os.fsencode((above / "exe").readlink()))
             except OSError, ValueError, IndexError:
                 return
+            if not self._timekpr_reads(pid):
+                continue
             raw = _read(above / "cmdline", _CMDLINE_MAX)
             yield exe.removesuffix(" (deleted)"), _decode(raw.replace(b"\0", b" ")).strip()
 
     def _by_file(self, p: Program, pid: int | None, known: Known, lib: GameLibrary | None) -> str:
         """GAME, FINE or "", from nothing that the child can just write."""
-        if p.exe and any(
-            m.sees(exe, cmdline)
-            for exe, cmdline in ((p.exe, p.cmdline), *self._started_by(pid))
-            for m in known.game_masks
-        ):
+        masks = known.game_masks
+        if p.exe and self._timekpr_reads(pid) and any(m.sees(p.exe, p.cmdline) for m in masks):
             return GAME  # and charged as one
         if lib is not None and any(p.exe.startswith(d) for d in lib.game_dirs):
             return GAME
@@ -492,6 +491,11 @@ class ProgramWatch:
             if identity != p.identity:
                 p = Program(identity, exe=p.exe, cmdline=p.cmdline)
             verdict = self._by_file(p, w.pid, known, gamelib)
+            in_game = verdict != GAME and any(
+                m.sees(exe, cmdline)
+                for exe, cmdline in self._started_by(w.pid)
+                for m in known.game_masks
+            )
             # A class, a file's name and an argument are whatever the child writes:
             # enough to record a game, but nobody charges it, so it is asked about.
             named = gamelib is not None and (
@@ -499,15 +503,17 @@ class ProgramWatch:
             )
             # An answer ends what a name says, but not what timekpr's masks find:
             # that goes on being charged, and the recording has to agree with it.
-            other_game = other_game or verdict == GAME or (named and answer is None)
+            other_game = other_game or verdict == GAME or in_game or (named and answer is None)
             if answer is not None:
                 if answer.verdict == GAME:
                     answered.append(answer)
-                elif verdict != GAME:
+                elif verdict != GAME and not in_game:
                     windows[i] = windows[i].model_copy(update={"no_game": True})
                 continue
             if verdict:
                 recognised.add(p.identity)
+            elif in_game:
+                continue  # charged this time, but that says nothing about the file
             # Without a class and a program there is nothing to ask about.
             if not verdict and not w.hidden and i not in behind and (w.wm_class or p.exe):
                 unknown.setdefault(p.identity, (w, p))
@@ -539,7 +545,7 @@ class ProgramWatch:
         procs = [p for p in scan_processes(self._uid, self._proc) if self._timekpr_reads(p.pid)]
         return any(m.sees(p.exe, p.cmdline) for m in (*mine, *known.game_masks) for p in procs)
 
-    def _timekpr_reads(self, pid: int) -> bool:
+    def _timekpr_reads(self, pid: int | None) -> bool:
         """It goes by the owner of these links, root for a program that may not
         be read, and gives up on a command line that is no text."""
         process = self._proc / str(pid)

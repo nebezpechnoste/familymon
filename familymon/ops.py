@@ -3685,10 +3685,15 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
             )
             if (game, windows, active) == (row.game_running, old, frame):
                 continue
-            if game != row.game_running:
+            was = row.game_running
+            if game != was:
                 row.game_running = game
                 more, fewer = more + game, fewer + (not game)
-            row.game_by = BY_LATER_ANSWER
+            # Not when only the mark is new: a browser game beside it is charged.
+            shown = zip([*old, frame], [*windows, active], strict=True)
+            taken_back = any(a.get("no_game") and not b.get("no_game") for a, b in shown)
+            if game != was or taken_back:
+                row.game_by = BY_LATER_ANSWER
             row.windows, row.classification = windows, None
             row.active_frame = active or row.active_frame
         s.commit()
