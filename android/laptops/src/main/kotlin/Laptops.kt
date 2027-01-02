@@ -75,8 +75,11 @@ data class LaptopLine(
      * are not here: one is enough for a number that stays all day.
      */
     val faults: List<String>,
+    /** For a press of the host's own; only with [LaptopReach.ANSWERS]. */
+    val facts: LaptopFacts? = null,
 )
 
+/** Everything here is for the main thread. */
 @Immutable
 class Laptops internal constructor(
     /** In the order in which they were added; null until they are read from the file. */
@@ -84,11 +87,34 @@ class Laptops internal constructor(
     val network: Network,
     /** Asks for the home network, or opens Android's settings when it is [Network.DENIED]. */
     val allow: () -> Unit,
-)
+    private val model: AppModel,
+) {
+    /**
+     * Looks what `press` would do on the laptop with this [LaptopLine.key]. It asks nobody and sends
+     * nothing. Call it when the parent presses the host's button, with what is then on the screen,
+     * and ask for a yes to its [PlannedPress.request]. One question may cover several laptops.
+     *
+     * Null when it cannot be sent now: the laptop is not at [LaptopReach.ANSWERS], or the end is not
+     * later on its day.
+     */
+    fun plan(key: String, press: LaptopPress): PlannedPress? =
+        model.cards.value?.find { it.laptop.pin == key }?.plan(press, model.now())
+
+    /**
+     * Sends it, after the parent's yes, and waits for what became of it: a second as a rule, two
+     * minutes at the very most. The laptop is read once more before. If the press could then give
+     * more than the yes was for, it is not sent ([PressResult.Changed]).
+     *
+     * The laptop's card shows it like a press of its own, and its buttons are off meanwhile. It goes
+     * on when the caller is cancelled, as long as the model lives. Called again with the same
+     * `planned`, it sends nothing and gives the same answer.
+     */
+    suspend fun send(planned: PlannedPress): PressResult = model.send(planned).await()
+}
 
 /**
- * The paired laptops, to read only. While this is on the screen and `asking`, each is asked every
- * ten seconds. `asking` false, for example on mobile data, asks nobody.
+ * The paired laptops: what they say, and presses of the host's own. While this is on the screen and
+ * `asking`, each is asked every ten seconds. `asking` false, for example on mobile data, asks nobody.
  *
  * @param file the same as for [LaptopsTab], and so is the `LocalViewModelStoreOwner`: then they
  *   share one model, and no laptop is asked twice.
@@ -112,7 +138,7 @@ internal fun rememberLaptops(model: AppModel, asking: Boolean): Laptops {
         }
     }
     val now = remember(cards, looks) { model.now() }
-    return Laptops(cards?.map { it.line(now) }, home.network, home.allow)
+    return Laptops(cards?.map { it.line(now) }, home.network, home.allow, model)
 }
 
 @Composable
@@ -139,6 +165,7 @@ private fun Card.line(at: LocalDateTime): LaptopLine {
             answers(at) -> state?.faults().orEmpty()
             else -> emptyList()
         },
+        facts = state?.takeIf { answers(at) }?.facts(),
     )
 }
 

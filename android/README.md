@@ -203,6 +203,7 @@ The app has three modules. Each has its code in `src/main/kotlin` and its tests 
 | `LaptopsTab.kt` | All of it as one composable: permission, back key, reading only while visible |
 | `Laptops.kt` | For a host's own screens: the laptops as lines, and the card of one as a page |
 | `Confirm.kt` | The kinds of presses, and the question to the host before each |
+| `HostPress.kt` | For a host's own buttons: what it knows before a press, and what became of it |
 | `Home.kt`, `Question.kt`, `Study.kt`, `Timeline.kt`, `Edit.kt`, `Category.kt` | The screens |
 | **`update/`** | Looking for a new version of the app that it is in, and installing it |
 | `Update.kt`, `UpdateBox.kt` | The work, and how it is shown |
@@ -240,11 +241,12 @@ Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receive
 - Its model belongs to the `ViewModelStoreOwner` around it. That has to outlive a change of tabs: the activity, or a navigation destination with saved state. Otherwise a press on its way is cut off, and nobody learns whether it worked.
 - Your activity needs `android:windowSoftInputMode="adjustResize"`, or the keyboard covers the password field.
 
-**`rememberLaptops(file, asking)`** gives you the same laptops to read, for a screen of your own that says each in a line or two. It draws nothing. Call it where the screen is composed: it asks every 10 seconds, only while it is composed, the app is in front and `asking` is true. You decide that: give false on mobile data, where no laptop can answer.
+**`rememberLaptops(file, asking)`** gives you the same laptops for a screen of your own: what each says, in a line or two, and [presses of your own](#press-from-a-screen-of-your-own). It draws nothing. Call it where the screen is composed: it asks every 10 seconds, only while it is composed, the app is in front and `asking` is true. You decide that: give false on mobile data, where no laptop can answer.
 
 | `Laptops` | |
 |---|---|
 | `lines` | a `LaptopLine` for each, null until they are read from the file |
+| `plan()`, `send()` | [a press from your own button](#press-from-a-screen-of-your-own) |
 | `network`, `allow()` | `ASK` or `DENIED`: the app may not use the home network, and nobody is asked. Call `allow()` only when the parent presses a button: it shows Android's question, or the settings |
 
 | `LaptopLine` | |
@@ -256,6 +258,7 @@ Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receive
 | `asOf` | the time of all these. **They hold only with `ANSWERS`.** Else show them in grey with their time, or not at all. Nothing is kept when the app ends |
 | `since` | since when it is `NO_ANSWER` or `FAULT`. With `NO_ANSWER` and no `asOf` it is only when the app first asked: do not say "off since" |
 | `faults` | for red: what `FAULT` is, or that a laptop which answers does not record now. Distractions in lessons and the number of failed pictures of the day are only on the card. A `FAULT` stays when nobody asks any more: without `asking` show it as old |
+| `facts` | `LaptopFacts` for a press of your own: see below. Null unless it is `ANSWERS` |
 
 A laptop that you know and that is missing in `lines` was removed, or the file could not be read any more. The tab says which.
 
@@ -267,6 +270,57 @@ A laptop that you know and that is missing in `lines` was removed, or the file c
 - It closes what was open in the tab about another laptop, also a pairing that is not finished.
 
 Give all three the same `file` and the same `ViewModelStoreOwner`. Then they share one model: a laptop is asked once, however many of them are on the screen, and a wrong password is not tried twice.
+
+### Press from a screen of your own
+
+For one button of yours that means several devices. It is the press of the card, by the same model: the card shows it and what came of it, and its buttons are off meanwhile. Only the question is yours.
+
+```kotlin
+val planned = laptops.plan(line.key, LaptopPress.Break(until)) ?: return // does not answer: leave it out
+if (!askForAFinger(planned.request)) return                              // once, for all your devices
+when (val result = laptops.send(planned)) { … }
+```
+
+1. **Show what will happen**, from `facts`:
+
+   | `LaptopFacts` | |
+   |---|---|
+   | `clock` | the laptop's own clock with its offset, at `asOf`. All times below are by it. Work out the end from it, not from the phone's clock: the parent can be abroad |
+   | `open`, `openUntil` | `OPEN` with the closing time (midnight is 00:00 of the next day), `CLOSED`, `CLOSED_BY_HAND` (only by a break or a bedtime), `TIME_USED_UP`, or `NOT_KNOWN`. During a break the laptop does not say when it closes for the day. They can be a minute old |
+   | `byHand` | what a parent switched on, until when, and for a break what goes on `then` |
+
+2. **`plan(key, press)`** when the parent presses your button. It asks nobody. Null means that the press cannot be sent now: the laptop does not answer, or the end is not later on the laptop's day. `request` is the `PressRequest` that `confirm` would get, with the same `mayGiveMore`. Decide by it what to ask for. Several laptops need several plans, and one question can cover them all.
+3. **`send(planned)`** after the yes. It reads the laptop once more. The press goes out only if the yes still covers it:
+   - It could not give more, and that is still so.
+   - Or it may give more, and what it ends is still the same: the same routine with the same end. For school time the closing time must be the same too.
+   - And its end is still to come, on the same day.
+
+What the laptop does, whoever presses. This is from its code, run without a real laptop:
+
+| | `SchoolTime(until)` | `Break(until)` | `EndBreak` | `BackToSchedule` |
+|---|---|---|---|---|
+| nothing by hand | on at once | locks after 2 to 3 minutes | refused: "the break is over already" | done, nothing changes |
+| during a break | ends the break | replaces its end, also by an earlier one, and gives no second notice | ends it; school or free time below goes on | ends only the break |
+| during a bedtime by hand | ends it. **It does not come back** when school time is over | refused | refused | ends it |
+| closed by its hours | opens it until `until` | refused | refused | done, nothing changes |
+| closes before `until` | the closing time moves to `until` | **done, but it ends at the closing time.** Then the laptop stays closed | – | – |
+| school time kept it open | replaces it, also with an earlier end | as above | as above | closes after 2 to 3 minutes |
+| `until` in less than 3 minutes | for a closed laptop refused | refused | – | – |
+
+With `TIME_USED_UP` school time is on afterwards, but the laptop stays closed.
+
+| `PressResult` | When |
+|---|---|
+| `Done` | the laptop said so. For a break `facts` then has the end that it really got |
+| `Refused(reason)` | it said no, in a sentence for the parent |
+| `NothingHappened` | the laptop did not answer before the press, or did not take it, or another press to it was on its way |
+| `Changed` | not sent, by step 3. Show the new state and plan anew |
+| `NotKnown` | sent, and no answer came. Show what the laptop says now. **Do not send it again by yourself** |
+| `StillWorking` | the laptop took it and was not ready. Its card says later what came of it; `send` does not |
+
+- Call all of it on the main thread. `send` takes a second as a rule, and two minutes at the very most when the connection hangs.
+- A plan is good for one yes and goes out once. When your screen is gone, the press goes on. Keep the `PlannedPress` and call `send` with it again: you get the same answer, and nothing is sent. For "again" make a new plan and ask again.
+- The laptop cannot check what you saw. If somebody else presses in the moment between the last look and your press, yours still counts.
 
 **`UpdateModel(Updates(url, login), PhoneInstaller(context), versionCode, versionName)`** looks at `url` for a file like `familymon.json`:
 

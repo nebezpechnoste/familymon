@@ -9,7 +9,9 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -305,19 +307,55 @@ internal class AppModel(
         val card = card(id) ?: return
         if (card.pressing) return
         change(id) { it.copy(pressing = true, press = press, notice = null) }
-        viewModelScope.launch {
-            val reply = dashboard(card.laptop)?.press(press) ?: Reply.NoAnswer(sent = false)
-            val notice = reply.notice(press)
-            cardTrouble(id, reply)
+        viewModelScope.launch { carryOut(card.laptop, press) }
+    }
+
+    /** `tell` gets what the card says of it, as soon as it does. */
+    private suspend fun carryOut(laptop: Laptop, press: Press, tell: (Notice) -> Unit = {}) {
+        val id = laptop.id
+        val reply = dashboard(laptop)?.press(press) ?: Reply.NoAnswer(sent = false)
+        val notice = reply.notice(press)
+        cardTrouble(id, reply)
+        read(id)
+        change(id) { it.copy(pressing = false, notice = notice, undecided = it.undecidedAfter(notice)).settled() }
+        tell(card(id)?.notice ?: notice)
+        if (notice.good) {
+            // The lesson block follows a few seconds after the answer.
+            delay(4.seconds)
             read(id)
-            change(id) { it.copy(pressing = false, notice = notice, undecided = it.undecidedAfter(notice)).settled() }
-            if (notice.good) {
-                // The lesson block follows a few seconds after the answer.
-                delay(4.seconds)
-                read(id)
-                fade(id, notice)
-            }
+            fade(id, notice)
         }
+    }
+
+    /**
+     * The same for a host that has the parent's yes already. The laptop is read first, and when the
+     * yes does not cover the press any more, it is not sent.
+     */
+    fun send(planned: PlannedPress): Deferred<PressResult> {
+        planned.result?.let { return it }
+        val told = CompletableDeferred<PressResult>().also { planned.result = it }
+        val laptop = planned.laptop
+        val id = laptop.id
+        var known: PressResult = PressResult.NothingHappened
+        val card = card(id)
+        if (card?.laptop != laptop || card.pressing) return told.apply { complete(known) }
+        change(id) { it.copy(pressing = true, press = planned.press, notice = null) }
+        viewModelScope.launch {
+            read(id)
+            val read = card(id)?.takeIf { it.laptop == laptop && it.answers(now()) }
+            if (read == null) {
+                change(id) { it.copy(pressing = false, notice = Notice.NothingHappened) }
+            } else if (planned.holds(read, now())) {
+                known = PressResult.NotKnown // until there is an answer
+                carryOut(laptop, planned.press) { told.complete(it.result()) }
+            } else {
+                known = PressResult.Changed
+                // The host says so. The card is about the press before again.
+                val before = card.notice?.takeUnless { it.good }
+                change(id) { it.copy(pressing = false, press = card.press, notice = before).settled() }
+            }
+        }.invokeOnCompletion { told.complete(known) } // also when the model is cleared
+        return told
     }
 
     private fun Reply<Outcome>.notice(press: Press): Notice = when (this) {

@@ -3,6 +3,7 @@ package io.github.nebezpechnoste.familymon
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
@@ -44,6 +45,8 @@ internal data class Laptop(
 @Serializable
 internal data class State(
     val api: Int = API_VERSION,
+    /** The laptop's own clock, with its offset. */
+    val now: String = "",
     val date: String = "",
     val routine: Routine? = null,
     val block: Block = Block(),
@@ -435,8 +438,12 @@ private val HHMM = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 internal fun LocalTime.hhmm(): String = format(HHMM)
 
 /** "2027-01-11T16:23:00" -> "16:23"; whatever is no time gives "". */
-internal fun clock(stamp: String): String =
-    runCatching { LocalDateTime.parse(stamp.take(19)).toLocalTime().hhmm() }.getOrDefault("")
+internal fun clock(stamp: String): String = parseStamp(stamp)?.toLocalTime()?.hhmm().orEmpty()
+
+internal fun parseStamp(stamp: String): LocalDateTime? =
+    runCatching { LocalDateTime.parse(stamp.take(19)) }.getOrNull()
+
+internal fun State.clock(): OffsetDateTime? = runCatching { OffsetDateTime.parse(now) }.getOrNull()
 
 /** The time of `stamp`, with its date in front when that is not `today`. */
 internal fun seen(stamp: String, today: String): String {

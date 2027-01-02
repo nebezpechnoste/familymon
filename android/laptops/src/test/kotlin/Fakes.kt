@@ -8,6 +8,7 @@ internal val KID = Laptop("1", "Kid", "192.0.2.10", "ab".repeat(32), "parent", "
 internal val SISTER = Laptop("2", "Sister", "192.0.2.11", "cd".repeat(32), "parent", "secret")
 
 internal val STATE = State(
+    now = "2027-01-11T16:20:05+01:00",
     date = "2027-01-11",
     limits = Limits(gamesLeftSeconds = 1500.0, gamesLimitSeconds = 5400.0, openUntil = "21:00"),
     control = Control(enabled = true, opensLaptop = true),

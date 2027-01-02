@@ -20,8 +20,12 @@ import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.Lifecycle
 import java.io.File
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -100,6 +104,9 @@ class LaptopsTest {
                 KID.pin, "Kid", listOf("On schedule"),
                 listOf("Games left 25 min of 1 h 30 min", "Open until 21:00"), 0, 0, clock,
                 LaptopReach.ANSWERS, null, emptyList(),
+                LaptopFacts(
+                    OffsetDateTime.parse(STATE.now), LaptopOpen.OPEN, LocalDateTime.of(2027, 1, 11, 21, 0), null,
+                ),
             ),
             line,
         )
@@ -143,6 +150,7 @@ class LaptopsTest {
         pause(10)
         assertEquals(LaptopReach.NO_ANSWER, line.reach)
         assertEquals(seen to seen, line.since to line.asOf)
+        assertNull("for a press only what holds now", line.facts)
         assertEquals("On schedule", line.now.first())
         assertTrue(line.faults.isEmpty())
         assertEquals(LaptopReach.ANSWERS, laptops.lines!![1].reach)
@@ -199,6 +207,8 @@ class LaptopsTest {
         pause(60)
         assertEquals(2, kid.reads)
         assertEquals(LaptopReach.NOT_KNOWN, line.reach)
+        assertNull(line.facts)
+        assertNull(laptops.plan(KID.pin, LaptopPress.EndBreak))
         assertTrue(line.faults.isEmpty())
         assertEquals("On schedule", line.now.first())
     }
@@ -356,6 +366,28 @@ class LaptopsTest {
         assertEquals(2, kid.reads)
         pull()
         assertEquals(3, kid.reads)
+    }
+
+    @Test
+    fun `the card shows a press of the host, and its buttons are off meanwhile`() {
+        val answer = CompletableDeferred<Reply<Outcome>>()
+        kid.onPress = { answer.await() }
+        screen.setContent {
+            laptops = rememberLaptops(model, true)
+            LaptopPage(model, KID.pin, true, "", null, { true }) {}
+        }
+        screen.waitUntil { line.reach == LaptopReach.ANSWERS }
+        val planned = laptops.plan(KID.pin, LaptopPress.Break(LocalDateTime.of(2027, 1, 11, 17, 0)))!!
+        val results = mutableListOf<PressResult>()
+        screen.runOnUiThread { CoroutineScope(Dispatchers.Main).launch { results += laptops.send(planned) } }
+        screen.waitForIdle()
+        screen.onNodeWithText("Sending to the laptop…").assertIsDisplayed()
+        screen.onNodeWithText("Bedtime").assertIsNotEnabled()
+        answer.complete(Reply.Ok(Outcome("refused", "by the rules the laptop is closed")))
+        screen.waitForIdle()
+        screen.onNodeWithText("Not done: by the rules the laptop is closed").assertIsDisplayed()
+        screen.onNodeWithText("Bedtime").assertIsEnabled()
+        assertEquals(listOf<PressResult>(PressResult.Refused("by the rules the laptop is closed")), results)
     }
 
     @Test

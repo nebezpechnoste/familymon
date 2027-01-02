@@ -55,6 +55,7 @@ class ClientTest {
         assertEquals("break", state.routine?.active)
         assertEquals("free", state.routine?.then?.active)
         assertEquals(true, state.routine?.pending)
+        assertEquals("2027-01-11T16:20:05+01:00", "${state.clock()}")
         assertEquals(1500.0, state.limits?.gamesLeftSeconds)
         assertNull(state.limits?.timeLeftSeconds)
         assertNull(state.block.subject)

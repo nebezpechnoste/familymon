@@ -45,15 +45,7 @@ data class PressRequest(val laptop: String, val kind: PressKind, val mayGiveMore
 
 /** Null for a press that changes nothing: it only asks the laptop something. */
 internal fun Press.kind(): PressKind? = when (this) {
-    is Press.Switch -> when (routine) {
-        SCHOOL -> PressKind.SCHOOL_TIME
-        FREE -> PressKind.FREE_TIME
-        BREAK -> PressKind.BREAK
-        BEDTIME -> PressKind.BEDTIME
-        SCHEDULE -> PressKind.BACK_TO_SCHEDULE
-        END_BREAK -> PressKind.END_BREAK
-        else -> throw IllegalArgumentException("a routine without a kind: $routine")
-    }
+    is Press.Switch -> requireNotNull(routineKind(routine)) { "a routine without a kind: $routine" }
     is Press.Games -> PressKind.MORE_GAMES
     is Press.GamesToday -> if (on) PressKind.GAMES_AGAIN else PressKind.NO_GAMES
     is Press.YouTubeToday -> when (to) {
@@ -66,6 +58,17 @@ internal fun Press.kind(): PressKind? = when (this) {
     is Press.StudyAdd -> PressKind.ADD_TASKS
     is Press.StudyRemove -> PressKind.REMOVE_TASK
     Press.StudyLook, is Press.StudyTry -> null
+}
+
+/** `routine` as the contract has it; null for one that it does not know yet. */
+internal fun routineKind(routine: String): PressKind? = when (routine) {
+    SCHOOL -> PressKind.SCHOOL_TIME
+    FREE -> PressKind.FREE_TIME
+    BREAK -> PressKind.BREAK
+    BEDTIME -> PressKind.BEDTIME
+    SCHEDULE -> PressKind.BACK_TO_SCHEDULE
+    END_BREAK -> PressKind.END_BREAK
+    else -> null
 }
 
 /** See [PressRequest.mayGiveMore]. `now`: the laptop's state, null when it is not surely known. */
