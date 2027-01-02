@@ -3583,7 +3583,7 @@ def _program_mark(
     ours = _in_system(target)
     old = next((a for a in answers.answers if a.file == target), None)
     known = target in asked or old is not None or _is_system_game(target)
-    if verdict == GAME and not folder and ours and not known:
+    if not folder and ours and not known:
         raise OpsError(
             f"{file if hidden else target} belongs to the system and is not listed as a game "
             "there; if it is one, use games.extra_masks in the policy"
@@ -3616,7 +3616,11 @@ def _program_mark(
 def _program_effects(a: Answer) -> list[str]:
     if a.verdict == FINE:
         wide = ["everything put into this folder later passes too"] if a.file.endswith("/") else []
-        return ["no question about it any more; it costs no game time", *wide]
+        return [
+            "no question about it any more; it costs no game time. A game that familymon knows "
+            "by itself (Steam, its list of games, games.extra_masks) stays one",
+            *wide,
+        ]
     out = ["recorded as a game from the next capture on"]
     if a.pattern() is None:
         out.append(

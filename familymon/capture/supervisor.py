@@ -335,7 +335,6 @@ async def supervised_tick(
 
     game_running, game_by = False, None
     if programs is not None:
-        # An answer "fine" also beats the list of known games.
         look = programs.look(result, at, gamelib=gamelib, personal_time=personal_time, away=away)
         result, game_running, game_by = look.result, look.game_running, look.game_by
         for data in look.asked:

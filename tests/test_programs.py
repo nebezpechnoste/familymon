@@ -492,15 +492,23 @@ def test_the_name_of_a_known_game_ends_no_question(watch, proc, mine):
         assert watch().look(shot, AT, gamelib=lib).game_running
 
 
-def test_an_answer_beats_the_list_of_known_games(watch, proc, mine):
+def test_a_known_game_stays_one_after_fine(watch, proc, mine):
+    """timekpr goes on charging what its masks find."""
     lib = GameLibrary(frozenset(), frozenset({"minecraft"}), frozenset())
-    file = mine("a")
-    shot = _shot(_win(proc.add(file), "minecraft"))
-    known = Known(Programs((Answer(file, FINE),)))
-    assert not watch(known).look(shot, AT, gamelib=lib).game_running
-    # What an administrator installed is a game all the same.
-    shot = _shot(_win(proc.add(SYSTEM), "minecraft"))
-    assert watch(known).look(shot, AT, gamelib=lib).game_running
+    for file, cls in ((mine("a"), "minecraft"), (mine("OldGame"), "x")):
+        known = Known(Programs((Answer(file, FINE),)), (Mask(".*OldGame.*"),))
+        look = watch(known).look(_shot(_win(proc.add(file), cls)), AT, gamelib=lib)
+        assert look.game_running and look.game_by is None
+
+
+def test_what_timekpr_cannot_read_is_not_charged_by_it(watch, proc, mine):
+    """Worked out here, when it does not say."""
+    file = mine("sonic")
+    known = Known(Programs((Answer(file, GAME),)))
+    pid = proc.add(file)
+    assert watch(known).look(_shot(_win(pid)), AT).game_by == "answer"
+    (proc.root / str(pid) / "cmdline").write_bytes(b"sonic\0\xff\0")
+    assert watch(known).look(_shot(_win(pid)), AT).game_by == "recorder"
 
 
 @pytest.mark.parametrize(("left", "says"), [(600, 0), (0, None)])
@@ -648,6 +656,8 @@ def test_the_mask_of_a_script():
         assert _timekpr(mask, py, *args), args
     loader = "/usr/lib/ld-linux-x86-64.so.2"
     assert _timekpr(mask, loader, "ld-linux.so", "/usr/bin/python3", "/home/kid/g/main.py")
+    chain = ["--library-path", "/usr/lib", "/usr/lib/ld-linux.so", "/usr/bin/python3"]
+    assert _timekpr(mask, loader, "ld-linux.so", *chain, "/home/kid/g/main.py")
     # Any main.py can be started by its bare name; the recorder charges those.
     for args in (["python3", "/home/kid/school/main.py"], ["python3", "main.py"]):
         assert not _timekpr(mask, py, *args), args
@@ -889,6 +899,12 @@ def test_a_game_in_a_folder_for_everybody_can_be_marked(state):
     (state / "programs_seen.json").unlink()
     ops.program_mark("/usr/bin/strange-game", FINE)
     ops.program_mark("/usr/bin/strange-game", GAME)
+
+
+def test_fine_opens_no_way_to_call_the_system_a_game(state):
+    for verdict in (FINE, GAME):
+        with pytest.raises(ops.OpsError, match="belongs to the system"):
+            ops.program_mark("/usr/bin/bash", verdict)
 
 
 def test_answers_at_the_same_moment_are_all_kept(state):

@@ -472,19 +472,21 @@ class ProgramWatch:
             identity, answer = known.answers.judge(p.identity, p.carrier)
             if identity != p.identity:
                 p = Program(identity, exe=p.exe, cmdline=p.cmdline)
-            if answer is not None:
-                if answer.verdict == GAME:
-                    answered.append(answer)
-                continue
             verdict = self._by_file(p, known, gamelib)
-            if verdict:
-                recognised.add(p.identity)
             # A class, a file's name and an argument are whatever the child writes:
             # enough to record a game, but nobody charges it, so it is asked about.
             named = gamelib is not None and (
                 _named_as_game(p, gamelib) or gamelib.is_game(w.wm_class, w.pid)
             )
+            # Also against an answer "fine": timekpr goes on charging what its
+            # masks find, and the recording has to agree with it.
             other_game = other_game or verdict == GAME or named
+            if answer is not None:
+                if answer.verdict == GAME:
+                    answered.append(answer)
+                continue
+            if verdict:
+                recognised.add(p.identity)
             # Without a class and a program there is nothing to ask about.
             if not verdict and not w.hidden and i not in behind and (w.wm_class or p.exe):
                 unknown.setdefault(p.identity, (w, p))
@@ -513,8 +515,18 @@ class ProgramWatch:
         if count is not None:
             return count > 0
         mine = [Mask(a.mask) for a in known.answers.activities()]
-        procs = scan_processes(self._uid, self._proc)
+        procs = [p for p in scan_processes(self._uid, self._proc) if self._timekpr_reads(p.pid)]
         return any(m.sees(p.exe, p.cmdline) for m in (*mine, *known.game_masks) for p in procs)
+
+    def _timekpr_reads(self, pid: int) -> bool:
+        """It goes by the owner of these links, root for a program that may not
+        be read, and gives up on a command line that is no text."""
+        process = self._proc / str(pid)
+        try:
+            (process / "cmdline").read_bytes().decode()
+            return (process / "exe").lstat().st_uid != 0
+        except OSError, UnicodeDecodeError:
+            return False
 
     def _count(
         self, unknown: dict, recognised: set[str], known: Known, at: datetime, personal_time: bool
