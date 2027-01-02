@@ -66,7 +66,9 @@ internal data class Card(
     val troubleSince: LocalDateTime? = null,
     /** A press of this phone is under way, and no other one is taken. */
     val pressing: Boolean = false,
-    /** Its number once it is sent. Null while the laptop is only read for it: nothing has left yet. */
+    /** The number of the look at the laptop before it: nothing has left yet. */
+    val looking: Int? = null,
+    /** Its number once it is sent. */
     val sending: Int? = null,
     /** The last one sent from here: `sending` and `notice` are about it. */
     val press: Press? = null,
@@ -75,7 +77,6 @@ internal data class Card(
     val open: Int? = null,
 ) {
     val undecided get() = open != null
-    val looking get() = pressing && sending == null
     val fresh get() = state != null && trouble == null
 
     /**
@@ -201,7 +202,7 @@ internal class AppModel(
 
     private val dashboards = mutableMapOf<String, Pair<Laptop, Dashboard?>>()
     private val reading = mutableMapOf<String, Mutex>()
-    private var sent = 0
+    private var numbers = 0
     private var timelineJob: Job? = null
     private var studyJob: Job? = null
     private var draftJob: Job? = null
@@ -319,8 +320,8 @@ internal class AppModel(
         viewModelScope.launch { carryOut(card.laptop, press, number) }
     }
 
-    private fun starts(id: String, press: Press): Int = (++sent).also { number ->
-        change(id) { it.copy(pressing = true, sending = number, press = press, notice = null) }
+    private fun starts(id: String, press: Press): Int = (++numbers).also { number ->
+        change(id) { it.copy(pressing = true, looking = null, sending = number, press = press, notice = null) }
     }
 
     /** `tell` gets what the card says of it, as soon as it does. */
@@ -356,21 +357,22 @@ internal class AppModel(
         val card = card(id)
         if (card?.laptop != laptop || card.pressing) return told.apply { complete(known) }
         // Until something is sent, the card is still about the press before, and may hear of it.
-        change(id) { it.copy(pressing = true) }
+        val look = ++numbers
+        change(id) { it.copy(pressing = true, looking = look) }
         viewModelScope.launch {
             read(id)
-            val read = card(id)?.takeIf { it.looking } ?: return@launch // typed anew meanwhile
+            val read = card(id)?.takeIf { it.looking == look } ?: return@launch // typed anew meanwhile
             if (read.laptop != laptop || !read.answers(now())) {
                 change(id) {
-                    if (it.notice?.isOpen == true) it.copy(pressing = false)
-                    else it.copy(pressing = false, press = planned.press, notice = Notice.NothingHappened)
+                    if (it.notice?.isOpen == true) it.copy(pressing = false, looking = null)
+                    else it.copy(pressing = false, looking = null, press = planned.press, notice = Notice.NothingHappened)
                 }
             } else if (planned.holds(read, now())) {
                 known = PressResult.NotKnown // until there is an answer
                 carryOut(laptop, planned.press, starts(id, planned.press)) { told.complete(it.result()) }
             } else {
                 known = PressResult.Changed // the host says so
-                change(id) { it.copy(pressing = false) }
+                change(id) { it.copy(pressing = false, looking = null) }
             }
         }.invokeOnCompletion { told.complete(known) } // also when the model is cleared
         return told

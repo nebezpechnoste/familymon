@@ -402,6 +402,27 @@ class HostPressTest {
     }
 
     @Test
+    fun `a look from before the laptop was typed anew is not taken for the next one`() = test {
+        val look = CompletableDeferred<Unit>()
+        kid.onState = { look.await() }
+        val old = plan(LaptopPress.Break(at(17)))
+        assertNull(send(old))
+        // Paired again: that reads past the look which hangs.
+        model.edit(KID.id)
+        model.change { it.copy(password = "secret") }
+        kid.onState = {}
+        model.next()
+        runCurrent()
+        val new = LaptopPress.SchoolTime(at(18))
+        val planned = card.copy(state = STATE, readAt = clock).plan(new, clock)!!
+        assertNull(send(planned))
+        look.complete(Unit)
+        runCurrent()
+        assertEquals(PressResult.NothingHappened to PressResult.Done, send(old) to send(planned))
+        assertEquals(listOf<Press>(Press.Switch(SCHOOL, LocalTime.of(18, 0))), kid.presses)
+    }
+
+    @Test
     fun `another name during the look does not leave the card busy`() = test {
         val look = CompletableDeferred<Unit>()
         kid.onState = { look.await() }
