@@ -61,6 +61,8 @@ It also keeps a record of what familymon did: sites blocked, apps closed, extra 
 
 A parent can also see the day and switch routines on this laptop from elsewhere by [setting up a relay](reference/relay.md). The app's connection to the laptop protects what they say to each other. While connected, the laptop also sends the relay server a report it can read and keep. It shows today's activity minutes by kind, what rules are in force, game and closing times, whether recording is working, task titles and states, and how many distractions there were in lessons and for how long in all. It sends no pictures, window titles, page addresses, program names or timeline.
 
+The parent can also allow [the server's own page](reference/relay.md#the-servers-own-page-for-parents). Then that server can read what the dashboard shows, including window titles and the timeline of each day, and press the same buttons. It gets no screenshots. This is off unless the parent switched it on.
+
 **Who can see it.** The dashboard, and the [app](../android/README.md) on a parent's phone, show times, app names and titles, never the pictures. The pictures can be opened only by somebody with administrator rights on the laptop. They never leave it. If you use an AI agent, it can read titles and app names, and may pass them on to the company that runs its model.
 
 **For how long.** Pictures are deleted after 90 days, or [after the time you set](reference/config.md#39-retention). Titles, app names and activities are kept.

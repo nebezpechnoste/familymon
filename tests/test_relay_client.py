@@ -151,6 +151,37 @@ async def test_bad_line_closes_without_forwarding(local, data):
         assert await reader.read() == b""
 
 
+async def test_portal_line_ends_the_tls_here(local):
+    asked = asyncio.Queue()
+
+    async def dashboard(reader, writer):
+        asked.put_nowait(await reader.readline())
+        writer.write(b"answer")
+        writer.close()
+
+    door = await asyncio.start_unix_server(dashboard, tls.portal_socket(), ssl=local)
+    async with door, laptop(local) as (calls, sockets):
+        call = await calls.get()
+        assert json.loads(await call.recv()) == {"type": "hello", "portal": True}
+        await call.send(json.dumps({"type": "open", "line": "b" * 43, "to": "elsewhere"}))
+        await call.send(json.dumps({"type": "open", "line": LINE, "to": "portal"}))
+        line = await calls.get()
+        assert line.request.path == f"{PATH}/{LINE}"
+        await line.send(b"GET /api/state HTTP/1.1\r\n")
+        assert await line.recv() == b"answer"
+        assert await asked.get() == b"GET /api/state HTTP/1.1\r\n"
+        await line.wait_closed()
+        assert sockets.empty()
+
+
+async def test_portal_line_is_refused_until_it_is_switched_on(local):
+    async with laptop(local) as (calls, sockets):
+        call = await calls.get()
+        await call.send(json.dumps({"type": "open", "line": LINE, "to": "portal"}))
+        assert json.loads(await call.recv()) == {"type": "failed", "line": LINE}
+        assert calls.empty() and sockets.empty()
+
+
 async def test_six_including_opening_lines_no_duplicates_and_loss(local):
     async with laptop(local) as (calls, sockets):
         call = await calls.get()

@@ -87,7 +87,12 @@ async def _first(*jobs) -> None:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def _copy(ws: ClientConnection, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+async def _copy(
+    ws: ClientConnection,
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    portal: bool = False,
+):
     clock = asyncio.get_running_loop().time
     end = clock() + LIFETIME
     left = TOTAL
@@ -105,7 +110,7 @@ async def _copy(ws: ClientConnection, reader: asyncio.StreamReader, writer: asyn
                 return
             if not data:
                 continue
-            if (first and data[0] != 0x16) or not count(data):
+            if (first and not portal and data[0] != 0x16) or not count(data):
                 return
             first = False
             writer.write(data)
@@ -133,16 +138,25 @@ async def _failed(call: ClientConnection, line: str) -> None:
         call.transport.abort()
 
 
-async def _line(call: ClientConnection, url: str, token: str, line: str) -> None:
+async def _dashboard(portal: bool):
+    if not portal:
+        return await asyncio.open_unix_connection(tls.LINE_SOCKET)
+    # The dashboard speaks TLS on each of its sockets. Here it ends in this service.
+    return await asyncio.open_unix_connection(
+        tls.portal_socket(), ssl=tls.local_context(), server_hostname="localhost"
+    )
+
+
+async def _line(call: ClientConnection, url: str, token: str, line: str, portal: bool) -> None:
     opened = False
     try:
         async with asyncio.timeout(OPEN_SECONDS) as opening:
-            reader, writer = await asyncio.open_unix_connection(tls.LINE_SOCKET)
+            reader, writer = await _dashboard(portal)
             try:
                 async with _socket(f"{url}/{line}", token) as ws:
                     opening.reschedule(None)
                     opened = True
-                    await _copy(ws, reader, writer)
+                    await _copy(ws, reader, writer, portal)
             finally:
                 # Flush any last bytes that drain() left below its watermark.
                 writer.close()
@@ -160,14 +174,16 @@ async def _orders(call: ClientConnection, url: str, token: str) -> None:
     lines = {}
     async with asyncio.TaskGroup() as group:
         try:
+            if tls.portal_socket().exists():
+                await call.send(json.dumps({"type": "hello", "portal": True}))
             async for message in call:
-                line = _requested(message)
+                line, portal = _requested(message)
                 if line is None:
                     continue
                 if line in lines or len(lines) >= MAX_LINES:
                     await _failed(call, line)
                     continue
-                task = group.create_task(_line(call, url, token, line))
+                task = group.create_task(_line(call, url, token, line, portal))
                 lines[line] = task
                 task.add_done_callback(lambda _, name=line: lines.pop(name))
         except ConnectionClosed:
@@ -177,17 +193,22 @@ async def _orders(call: ClientConnection, url: str, token: str) -> None:
                 task.cancel()
 
 
-def _requested(message: str | bytes) -> str | None:
+def _requested(message: str | bytes) -> tuple[str | None, bool]:
+    """The line to open, and whether it is for the relay's own page."""
     if isinstance(message, str):
         try:
             order = json.loads(message)
         except ValueError, RecursionError:
-            return None
+            return None, False
         if isinstance(order, dict) and order.get("type") == "open":
-            line = order.get("line")
-            if isinstance(line, str) and re.fullmatch(r"[a-zA-Z0-9_-]{43}", line):
-                return line
-    return None
+            line, to = order.get("line"), order.get("to")
+            if (
+                isinstance(line, str)
+                and re.fullmatch(r"[a-zA-Z0-9_-]{43}", line)
+                and to in (None, "portal")
+            ):
+                return line, to == "portal"
+    return None, False
 
 
 async def _read_report() -> str:

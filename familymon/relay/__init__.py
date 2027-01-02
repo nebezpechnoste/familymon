@@ -17,8 +17,13 @@ from familymon.dashboard import tls
 from familymon.storage.untrusted import read_untrusted
 
 UNIT = "familymon-relay.service"
+DASHBOARD = "familymon-dashboard.service"
 STATUS = Path("/run/familymon-relay/status.json")
 REPORT_NOTICE = "The relay server can read this laptop's day report when it connects."
+PORTAL_NOTICE = (
+    "The relay's own page for parents can show this laptop's day, with window titles, "
+    "and press the dashboard's buttons."
+)
 MESSAGES = {
     "off": "The relay is off.",
     "unknown": "No report from the relay service.",
@@ -128,11 +133,11 @@ def _changing():
         os.close(fd)
 
 
-def _systemctl(*args: str) -> None:
+def _systemctl(*args: str, unit: str = UNIT) -> None:
     try:
-        subprocess.run(["systemctl", *args, UNIT], check=True, capture_output=True)
+        subprocess.run(["systemctl", *args, unit], check=True, capture_output=True)
     except OSError, subprocess.SubprocessError:
-        raise RelayError(f"Could not {args[0]} {UNIT}. Check the service.") from None
+        raise RelayError(f"Could not {args[0]} {unit}. Check the service.") from None
 
 
 def connect(url: str, code: str) -> None:
@@ -145,6 +150,7 @@ def connect(url: str, code: str) -> None:
         # The relay ends the old token when it gives a new one: be sure of the disk before.
         with _replacing(config_path()) as write:
             write(_pair(host, code, key))
+        _portal(False)  # said for the old pairing
         _systemctl("enable")
         _systemctl("restart")  # also starts it, with a fresh LoadCredential
 
@@ -153,6 +159,29 @@ def disconnect() -> None:
     with _changing():
         _systemctl("disable", "--now")
         config_path().unlink(missing_ok=True)
+        _portal(False)
+
+
+def _portal(on: bool) -> None:
+    mark = tls.portal_mark()
+    if mark.exists() == on:
+        return
+    if on:
+        mark.touch()
+        mark.chmod(0o644)  # whatever the umask: the dashboard is not root
+    else:
+        mark.unlink()
+    # Opens or takes away the socket. The relay notices the new dashboard and calls again.
+    _systemctl("restart", unit=DASHBOARD)
+
+
+def portal(on: bool) -> None:
+    """Whether the relay's own page for parents reaches the dashboard. The dashboard
+    itself asks for root's mark: the relay service cannot give it to itself."""
+    with _changing():
+        if on and not config_path().exists():
+            raise RelayError("The relay is off. Connect first.")
+        _portal(on)
 
 
 def _boot() -> int:
@@ -181,7 +210,7 @@ def status() -> dict:
     try:
         since = int(config_path().stat().st_mtime)
     except FileNotFoundError:
-        return {"state": "off", "since": None, "message": MESSAGES["off"]}
+        return {"state": "off", "since": None, "message": MESSAGES["off"], "portal": False}
     state = "unknown"
     try:
         raw, st = read_untrusted(STATUS, 512)
@@ -201,6 +230,7 @@ def status() -> dict:
         "state": state,
         "since": datetime.fromtimestamp(since).astimezone().isoformat(),
         "message": MESSAGES[state],
+        "portal": tls.portal_mark().exists(),
     }
 
 

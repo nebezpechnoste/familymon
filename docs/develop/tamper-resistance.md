@@ -235,6 +235,8 @@ uvicorn takes the local address from the accepted socket. Only that exact path w
 
 The relay has no capabilities, no access to the records and no dashboard password or private key. Beside the TLS socket, `/run/familymon-line/report.sock` has the same owner, group and mode. On connect the dashboard writes a single allow-listed day report and closes the socket. It reads no request. The relay can read this report and forward it to its server while paired. Its unit still hides `/var/lib/familymon` and `/etc/familymon`. The app's TLS traffic uses the other socket.
 
+With root's `relay portal on` there is a third socket, `portal.sock`, same owner and mode. There the dashboard asks for no password and answers a closed list only. Whoever takes over the relay service can then read the days and press. With the switch off the socket does not exist.
+
 Root reads the relay's status as a bounded regular file, accepts only known states and a time, and acts on none of them. A child can turn the network off. A compromised relay could drop connections or try passwords. Someone with both the parent's login and the dashboard password could press buttons through the relay even from the laptop.
 
 ### What is left

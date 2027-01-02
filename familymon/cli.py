@@ -205,14 +205,25 @@ def dashboard_cmd(bind: str | None, port: int | None) -> None:
     import socket
 
     config = uvicorn.Config(app, **options)
-    with config.bind_socket() as tcp, socket.socket(socket.AF_UNIX) as line:
-        path.unlink(missing_ok=True)  # left by an interrupted start or a crash
-        line.bind(str(path))
+    paths = [path, tls.portal_socket()]
+    with (
+        config.bind_socket() as tcp,
+        socket.socket(socket.AF_UNIX) as line,
+        socket.socket(socket.AF_UNIX) as portal,
+    ):
         try:
-            path.chmod(0o660)
-            uvicorn.Server(config).run(sockets=[tcp, line])
+            sockets = [tcp]
+            for sock, where in zip((line, portal), paths, strict=True):
+                where.unlink(missing_ok=True)  # left by an interrupted start or a crash
+                if sock is portal and not tls.portal_mark().exists():
+                    continue
+                sock.bind(str(where))
+                where.chmod(0o660)
+                sockets.append(sock)
+            uvicorn.Server(config).run(sockets=sockets)
         finally:
-            path.unlink(missing_ok=True)
+            for where in paths:
+                where.unlink(missing_ok=True)
 
 
 def _dash_tls() -> bool:
@@ -303,6 +314,19 @@ def relay_disconnect() -> None:
     click.echo("The relay is off.")
 
 
+@relay_group.command("portal")
+@click.argument("switch", type=click.Choice(["on", "off"]))
+def relay_portal(switch: str) -> None:
+    """Let the relay's own page for parents show this laptop's day and press its buttons.
+
+    Off after every pairing. When on, the relay server can read any day with window
+    titles, and switch what the dashboard can switch."""
+    from familymon import relay
+
+    _relay(relay.portal, switch == "on")
+    click.echo(relay.PORTAL_NOTICE if switch == "on" else "The relay's page shows the report only.")
+
+
 @relay_group.command("status")
 @_JSON_FLAG
 def relay_status(as_json: bool) -> None:
@@ -319,6 +343,8 @@ def relay_status(as_json: bool) -> None:
         click.echo(report["message"])
     if not as_json and report["state"] != "off":
         click.echo(relay.REPORT_NOTICE)
+        if report["portal"]:
+            click.echo(relay.PORTAL_NOTICE)
 
 
 @main.command("heartbeat-once")

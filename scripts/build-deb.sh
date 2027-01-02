@@ -241,7 +241,7 @@ cat > "$STAGING/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = "purge" ]; then
-    rm -f /etc/familymon/relay.json
+    rm -f /etc/familymon/relay.json /etc/familymon/relay-portal
     rm -rf /run/familymon-line /run/familymon-relay
     if getent passwd familymon-relay >/dev/null; then
         deluser --system --quiet familymon-relay

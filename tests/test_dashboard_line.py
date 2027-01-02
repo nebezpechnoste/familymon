@@ -26,6 +26,10 @@ def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
     context = ssl.create_default_context(cafile=str(cert.cert))
     path.touch()  # left over from a crash
     socket_path().touch()
+    tls.portal_socket().touch()
+    (tmp_path / "requests").mkdir()
+    monkeypatch.setenv("FAMILYMON_CONFIG_DIR", str(tmp_path))
+    tls.portal_mark().touch()
     create = app.create_app
     monkeypatch.setattr(
         app, "create_app", lambda **kw: create(session_factory=sessions, user="u", pwd="p", **kw)
@@ -107,6 +111,50 @@ def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
             finally:
                 writer.close()
                 await writer.wait_closed()
+            door = tls.portal_socket()
+            assert stat.S_IMODE(door.stat().st_mode) == 0o660
+
+            async def portal(what, body="", origin="https://portal"):
+                reader, writer = await asyncio.open_unix_connection(
+                    door, ssl=tls.local_context(), server_hostname="localhost"
+                )
+                writer.write(
+                    (
+                        f"{what} HTTP/1.1\r\nHost: portal\r\nOrigin: {origin}\r\n"
+                        f"Accept: application/json\r\nConnection: close\r\n"
+                        f"Content-Length: {len(body)}\r\n\r\n{body}"
+                    ).encode()
+                )
+                head, _, answer = (await reader.read()).partition(b"\r\n\r\n")
+                writer.close()
+                await writer.wait_closed()
+                return int(head.split()[1]), json.loads(answer)
+
+            code, state = await portal("GET /api/state")
+            assert code == 200 and state["control"]["why_not"] is None
+            assert (await portal("GET /api/day?day=2027-01-02"))[0] == 200
+            assert (await portal("GET /api/study"))[0] == 200
+            assert await portal("POST /routine", "routine=free") == (
+                200,
+                {"id": "id", "outcome": "ok", "error": None},
+            )
+            assert (await portal("POST /routine", "routine=free", "https://elsewhere"))[0] == 403
+            assert presses.pop() == "start" and not presses
+            for closed in (
+                "GET /",
+                "GET /d/2027-01-02",
+                "GET /tasks",
+                "GET /study",
+                "GET /api/captures",
+                "GET /api/stats",
+                "GET /routine",
+                "POST /api/state",
+                "GET /api/state/",
+                "GET //api/state",
+            ):
+                assert (await portal(closed))[0] == 404, closed
+            tls.portal_mark().unlink()  # off at once, before the restart
+            assert (await portal("GET /api/state"))[0] == 404
             assert await post() == 303
             assert scopes[-1] == ((str(path), None), None)
             assert await post(tcp=True) == 403
@@ -146,5 +194,11 @@ def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
     }
     result = CliRunner().invoke(main, ["dashboard"], env=env, catch_exceptions=False)
     assert result.exit_code == 0, result.output
-    assert not path.exists()
+    assert not path.exists() and not tls.portal_socket().exists()
+
+    async def without(server):
+        assert path.exists() and not tls.portal_socket().exists()
+
+    monkeypatch.setattr(uvicorn.Server, "main_loop", without)
+    assert CliRunner().invoke(main, ["dashboard"], env=env, catch_exceptions=False).exit_code == 0
     assert not socket_path().exists()

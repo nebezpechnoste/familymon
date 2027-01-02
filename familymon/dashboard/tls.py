@@ -15,6 +15,7 @@ import hashlib
 import ipaddress
 import os
 import socket
+import ssl
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -132,14 +133,28 @@ def _key_sha256(*openssl_args: str, certificate: str | None = None) -> str:
     return hashlib.sha256(der).hexdigest()
 
 
-def line_key() -> str:
-    """Ask the running dashboard, even if a new certificate is already on disk.
-    The directory protects the socket. Only the dashboard can put it there."""
-    import ssl
+def portal_socket() -> Path:
+    """For a relay's own page for parents (docs/reference/relay.md)."""
+    return LINE_SOCKET.with_name("portal.sock")
 
+
+def portal_mark() -> Path:
+    """Root's yes to it. Without this file the dashboard has no such socket."""
+    return config_dir() / "relay-portal"
+
+
+def local_context() -> ssl.SSLContext:
+    """For the dashboard's sockets: who answers there is settled by the directory."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
+    return context
+
+
+def line_key() -> str:
+    """Ask the running dashboard, even if a new certificate is already on disk.
+    The directory protects the socket. Only the dashboard can put it there."""
+    context = local_context()
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(4)
         sock.connect(str(LINE_SOCKET))

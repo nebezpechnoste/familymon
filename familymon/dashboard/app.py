@@ -134,8 +134,25 @@ def _from_relay(request: Request) -> bool:
     )
 
 
+# What a relay's own page for parents may ask for, without the password. No
+# pictures, no single captures and none of the pages.
+PORTAL_MAY = frozenset(
+    [("GET", f"/api/{name}") for name in ("state", "day", "study")]
+    + [
+        ("POST", f"/{name}")
+        for name in ("routine", "extra", "games", "youtube", "todo", "tasks", "study")
+    ]
+)
+
+
+def _from_portal(request: Request) -> bool:
+    """Only the relay service can reach this socket, and it is there only after
+    root's `familymonctl relay portal on`."""
+    return request.scope.get("server") == (str(tls.portal_socket()), None)
+
+
 def _make_auth_dependency(user: str, pwd: str, throttle: Throttle) -> Callable[..., str]:
-    security = HTTPBasic(realm="familymon")
+    security = HTTPBasic(realm="familymon", auto_error=False)
 
     # Use the default-value form (`= Depends(security)`) rather than
     # Annotated[..., Depends(security)] — under Python 3.14's deferred
@@ -144,7 +161,15 @@ def _make_auth_dependency(user: str, pwd: str, throttle: Throttle) -> Callable[.
     # FastAPI then mistakes the parameter for a query string instead of a
     # dependency. The default-value form is captured at function-definition
     # time and works regardless.
-    def check(request: Request, creds: HTTPBasicCredentials = Depends(security)) -> str:
+    def check(request: Request, creds: HTTPBasicCredentials | None = Depends(security)) -> str:
+        if _from_portal(request):
+            return "portal"  # `guard` has let only PORTAL_MAY through
+        if creds is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Not authenticated",
+                headers={"WWW-Authenticate": 'Basic realm="familymon"'},
+            )
         client = None if _from_relay(request) else (request.client.host if request.client else "")
         if throttle.blocked(client):
             raise HTTPException(
@@ -250,6 +275,10 @@ def create_app(
 
     @app.middleware("http")
     async def guard(request: Request, call_next) -> Response:
+        if _from_portal(request) and not (
+            tls.portal_mark().exists() and (request.method, request.url.path) in PORTAL_MAY
+        ):
+            return JSONResponse({"detail": "not for the portal"}, status_code=404)
         # Decided before anything queues for a worker thread: later the laptop
         # may have dropped the address the request came from. A pipelined
         # request still gets here late; what closes that is cutting the unit
@@ -572,7 +601,7 @@ def create_app(
 
 def _why_not(request: Request, own_address: Callable[[str], bool]) -> str | None:
     """Why this connection may not switch routines, for the parent to read."""
-    if _from_relay(request):
+    if _from_relay(request) or _from_portal(request):
         return None
     host, port = request.scope.get("server") or ("", None)
     if not is_privileged(port):

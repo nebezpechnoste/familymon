@@ -326,3 +326,30 @@ def test_service_reads_only_the_systemd_credential(home, monkeypatch):
     credential.unlink()
     with pytest.raises(SystemExit):
         client.main()
+
+
+def test_portal_is_a_switch_of_root_and_ends_with_the_pairing(home, monkeypatch):
+    did = []
+    monkeypatch.setattr(
+        relay, "_systemctl", lambda *args, **unit: did.append((*args, *unit.values()))
+    )
+    again = ("restart", relay.DASHBOARD)
+    with pytest.raises(relay.RelayError, match="Connect first"):
+        relay.portal(True)
+    relay.portal(False)
+    assert relay.status()["portal"] is False and not did
+    relay.config_path().write_text("{}")
+    for on in (True, False, True):
+        relay.portal(on)
+        relay.portal(on)  # said twice, done once
+        assert relay.status()["portal"] is on and did.pop() == again and not did
+    assert tls.portal_mark().stat().st_mode & 0o044 == 0o044  # the dashboard is not root
+    monkeypatch.setattr(tls, "line_key", lambda: "a" * 64)
+    monkeypatch.setattr(
+        relay, "_pair", lambda *args: {"url": URL, "token": TOKEN, "name": "Laptop"}
+    )
+    relay.connect(URL, "123456")
+    assert relay.status()["portal"] is False and did == [again, ("enable",), ("restart",)]
+    relay.portal(True)
+    relay.disconnect()
+    assert not tls.portal_mark().exists() and did[-1] == again

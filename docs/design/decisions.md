@@ -466,6 +466,18 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 
 **Rejected.** A separate `look` message duplicates the report and gives the page nothing to show. Asking the laptop on each page visit leaves the page empty while the laptop sleeps.
 
+## 2027-01-02 · The relay server's own page may use the dashboard
+
+**Decided.** After `relay portal on` the relay server reaches the dashboard's interface for the app, without the dashboard's password, for a closed list of requests. It is off by default and after each pairing.
+
+**Why.** The parent wants the same details and buttons on the family's one page as in the app and on the dashboard. One interface for both keeps them alike.
+
+**Price.** The server can read the days and press. The end-to-end protection of the app's line does not hold for what goes to the page. That is a parent's choice for their own server, so it is a switch and not a default.
+
+**The switch is the dashboard's.** Without root's file there is no socket. The relay service talks to the internet, so its word alone must not open the day.
+
+**Rejected.** Keeping the dashboard's password on the server: it opens more than the list and cannot be taken back by a switch. TLS in the browser: a page cannot check the laptop's certificate. New messages on the standing call for each button: a second interface to keep in step.
+
 ## 2027-01-02 · An Android host can give the laptops module a line
 
 **Decided:** a host gives `LaptopWays` to its tab, page and lines. The module asks for a stream of bytes by the paired key and uses its usual TLS key check on that stream. Android's TLS gets a socket on the phone's loopback address.
