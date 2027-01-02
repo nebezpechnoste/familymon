@@ -35,7 +35,7 @@ from familymon.policy.programs import (
     runner,
 )
 from familymon.policy.webblock import process_uid, scan_processes
-from familymon.storage.models import BY_ANSWER, BY_RECORDER
+from familymon.storage.models import BY_ANSWER, BY_MASK, BY_RECORDER
 
 logger = logging.getLogger(__name__)
 
@@ -435,6 +435,9 @@ class ProgramWatch:
             }
         return False
 
+    def _on_a_mask(self, p: Program, known: Known) -> bool:
+        return bool(p.exe) and any(m.sees(p.exe, p.cmdline) for m in known.game_masks)
+
     def _started_by(self, pid: int | None) -> Iterator[tuple[str, str]]:
         """The child's programs above this one that timekpr can read, as a mask
         may fit only the sandbox that a game runs in."""
@@ -454,11 +457,10 @@ class ProgramWatch:
             raw = _read(above / "cmdline", _CMDLINE_MAX)
             yield exe.removesuffix(" (deleted)"), _decode(raw.replace(b"\0", b" ")).strip()
 
-    def _by_file(self, p: Program, pid: int | None, known: Known, lib: GameLibrary | None) -> str:
+    def _by_file(self, p: Program, known: Known, lib: GameLibrary | None) -> str:
         """GAME, FINE or "", from nothing that the child can just write."""
-        masks = known.game_masks
-        if p.exe and self._timekpr_reads(pid) and any(m.sees(p.exe, p.cmdline) for m in masks):
-            return GAME  # and charged as one
+        if self._on_a_mask(p, known):
+            return GAME
         if lib is not None and any(p.exe.startswith(d) for d in lib.game_dirs):
             return GAME
         return FINE if p.installed or self._steam_client(p.exe) else ""
@@ -479,7 +481,7 @@ class ProgramWatch:
         windows = [*([active] if active else []), *result.other_windows]
         order = sorted(range(len(windows)), key=lambda i: windows[i].hidden)[:MAX_WINDOWS]
         behind = covered([_view(w) for w in windows])
-        other_game = False
+        other_game = unread = False
         answered: list[Answer] = []
         unknown: dict[str, tuple[WindowSnapshot, Program]] = {}
         recognised: set[str] = set()
@@ -490,7 +492,9 @@ class ProgramWatch:
             identity, answer = known.answers.judge(p.identity, p.carrier)
             if identity != p.identity:
                 p = Program(identity, exe=p.exe, cmdline=p.cmdline)
-            verdict = self._by_file(p, w.pid, known, gamelib)
+            verdict = self._by_file(p, known, gamelib)
+            # timekpr charges what its masks find, unless it cannot read it.
+            unread = unread or (self._on_a_mask(p, known) and not self._timekpr_reads(w.pid))
             in_game = verdict != GAME and any(
                 m.sees(exe, cmdline)
                 for exe, cmdline in self._started_by(w.pid)
@@ -523,8 +527,8 @@ class ProgramWatch:
             windows[i] = w.model_copy(update={"exe": None, "run_in": None, "no_game": False})
 
         game_by = None
-        if answered and not self._charged(known):
-            game_by = BY_RECORDER
+        if (answered or unread) and not self._charged(known):
+            game_by = BY_MASK if unread else BY_RECORDER
         elif answered and not other_game:
             game_by = BY_ANSWER
         asked = [] if away else self._count(unknown, recognised, known, at, personal_time)

@@ -39,7 +39,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from familymon.analyze.heuristics import looks_like_browser
-from familymon.storage.models import BY_LATER_ANSWER, BY_RECORDER, Capture, Classification
+from familymon.storage.models import BY_LATER_ANSWER, BY_MASK, BY_RECORDER, Capture, Classification
 from familymon.storage.session import make_readonly_engine  # noqa: F401  (re-exported)
 
 logger = logging.getLogger(__name__)
@@ -149,14 +149,14 @@ def find_chargeable_captures(
                 Capture.captured_at >= start,
                 Capture.captured_at < end,
                 Classification.category == "games",
-                or_(Capture.game_running.is_(False), Capture.game_by == BY_RECORDER),
+                or_(Capture.game_running.is_(False), Capture.game_by.in_((BY_RECORDER, BY_MASK))),
                 Capture.game_by.is_distinct_from(BY_LATER_ANSWER),
             )
             .order_by(Capture.id)
         ).all()
     out = []
     for cid, ts, wm, title, game_by in rows:
-        if game_by == BY_RECORDER:
+        if game_by in (BY_RECORDER, BY_MASK):
             out.append((cid, ts))
             continue
         if not browser_games or not looks_like_browser(wm):

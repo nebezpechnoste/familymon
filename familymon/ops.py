@@ -3652,7 +3652,7 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
         return []
     from sqlalchemy import or_, select
 
-    from familymon.storage.models import BY_LATER_ANSWER, Capture
+    from familymon.storage.models import BY_ANSWER, BY_LATER_ANSWER, BY_RECORDER, Capture
     from familymon.storage.session import make_engine, make_session_factory
     from familymon.timeline import day_bounds
 
@@ -3666,6 +3666,7 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
         fine = found is not None and found.verdict == FINE
         return window if fine == window.get("no_game", False) else window | {"no_game": fine}
 
+    by_answers = (BY_ANSWER, BY_RECORDER, BY_LATER_ANSWER)
     start, end = day_bounds(day)
     more = fewer = 0
     with make_session_factory(make_engine(db_path()))() as s:
@@ -3673,7 +3674,7 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
             select(Capture).where(
                 Capture.captured_at >= start,
                 Capture.captured_at < end,
-                or_(Capture.game_running.is_(False), Capture.game_by.is_not(None)),
+                or_(Capture.game_running.is_(False), Capture.game_by.in_(by_answers)),
             )
         )
         for row in rows:

@@ -1043,6 +1043,17 @@ def test_a_bad_mask_in_the_policy_hides_no_answer(state):
     assert ops.known_programs().answers.find("/home/kid/g")
 
 
+def test_a_listed_game_that_timekpr_cannot_read_is_charged_by_the_recorder(watch, proc):
+    """One argument that is no text, and timekpr gives up on it."""
+    known = Known(Programs(), (Mask(f".*{SYSTEM}.*"),))
+    pid = proc.add(SYSTEM)
+    shot = _shot(_win(pid))
+    assert watch(known).look(shot, AT).game_by is None
+    (proc.root / str(pid) / "cmdline").write_bytes(b"game\0\xff\0")
+    look = watch(known).look(shot, AT)
+    assert look.game_running and look.game_by == "mask"
+
+
 def test_an_answer_makes_no_browser_game_beside_it_free(state):
     sessions = make_session_factory(make_engine(state / "captures.db"))
     noon = datetime.combine(date.today(), time(12))

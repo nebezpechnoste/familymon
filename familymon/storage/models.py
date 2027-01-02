@@ -19,6 +19,7 @@ class Base(DeclarativeBase):
 
 BY_ANSWER = "answer"  # timekpr charges it
 BY_RECORDER = "recorder"  # timekpr cannot see it: policy/chargeback.py charges it
+BY_MASK = "mask"  # the same for a game of the policy's masks, whatever the answers say
 BY_LATER_ANSWER = "later"  # sorted anew after an answer, game or not: nobody charges it
 
 
@@ -49,7 +50,8 @@ class Capture(Base):
     screenshot_redacted: Mapped[bool] = mapped_column(Boolean, default=False)
     # A visible window belongs to an installed game (trusted detection).
     game_running: Mapped[bool] = mapped_column(Boolean, default=False)
-    # Set when it is a game only by the parent's answer (policy/programs.py):
+    # Set when it is a game only by the parent's answer (policy/programs.py), or
+    # when timekpr cannot see it:
     # one of the BY_ values. NULL: by the library or a mask, which timekpr charges.
     game_by: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
     # Captured inside the parent's personal-time window (policy

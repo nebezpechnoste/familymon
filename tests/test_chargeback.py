@@ -230,7 +230,7 @@ def test_a_game_that_timekpr_cannot_see_is_charged_in_front_or_not(sessions):
     """Also while browser games are free, and never for what came before the answer."""
     t = datetime(2026, 10, 19, 12, 0)
     with sessions() as s:
-        for by in ("recorder", "answer", "later", None):
+        for by in ("recorder", "answer", "later", None, "mask"):
             row = Capture(
                 captured_at=t, active_wm_class="google-chrome", windows=[], game_running=True
             )
@@ -242,4 +242,4 @@ def test_a_game_that_timekpr_cannot_see_is_charged_in_front_or_not(sessions):
         s.commit()
     for browser in (True, False):
         rows = find_chargeable_captures(sessions, since_id=0, today=t.date(), browser_games=browser)
-        assert [cid for cid, _ in rows] == [1]
+        assert [cid for cid, _ in rows] == [1, 5]
