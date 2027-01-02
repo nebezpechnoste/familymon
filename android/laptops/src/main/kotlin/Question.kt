@@ -67,6 +67,7 @@ internal fun AskRemove(
     title: String,
     onDismiss: () -> Unit,
     general: Boolean = true,
+    days: String? = null,
     onYes: () -> Unit,
 ) = Ask(
     stringResource(
@@ -76,7 +77,7 @@ internal fun AskRemove(
     stringResource(if (general) R.string.laptops_task_take_off else R.string.laptops_remove_do),
     onDismiss,
     onYes,
-) { Text(stringResource(R.string.laptops_ask_study_remove_text)) }
+) { Text(listOfNotNull(days, stringResource(R.string.laptops_ask_study_remove_text)).joinToString("\n\n")) }
 
 @Composable
 private fun Ask(

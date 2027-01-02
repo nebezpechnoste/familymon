@@ -213,7 +213,8 @@
   <div>On other days</div>
   <ul class="todo">
     {% for t in routine.todo.other_tasks %}
-    <li><span class="what">{{ t.title }}</span>
+    <li><span class="what">{{ t.title }}
+      <small>{% if t.every %}every {{ t.every|map('capitalize')|join(', ') }}{% else %}once{% endif %}, from {{ t.start }}</small></span>
       <a class="button" href="/tasks?remove={{ t.id|urlencode }}" aria-label="Take off: {{ t.title }}">Take off</a></li>
     {% endfor %}
   </ul>

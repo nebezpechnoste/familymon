@@ -248,7 +248,8 @@
     <string name="laptops_task_today">Today</string>
     <string name="laptops_task_tomorrow">Tomorrow</string>
     <string name="laptops_task_date">A date</string>
-    <string name="laptops_task_date_format">Date (YYYY-MM-DD)</string>
+    <string name="laptops_task_pick_date">Choose a date</string>
+    <string name="laptops_task_date_do">Take this date</string>
     <string name="laptops_task_preview">Preview</string>
     <string name="laptops_task_save">Add</string>
     <string name="laptops_task_change">Change</string>

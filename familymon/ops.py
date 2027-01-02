@@ -2553,7 +2553,7 @@ def _put_on_list(
     and may refuse with a TodoError. So does another first day than `counts_from`,
     the one a parent has seen. `source` is for the log."""
     from familymon.policy.todo import TodoStore
-    from familymon.policy.todo_rules import TodoError
+    from familymon.policy.todo_rules import TASKS_MAX, TodoError
 
     today = now.date()
     first = today if start is None else _day(start)
@@ -2575,6 +2575,9 @@ def _put_on_list(
                 raise TodoError(CHANGED)
             added = False
             return todo  # even if it has been taken off since
+        # They stay in the file for a year, and every tick reads it.
+        if source is not None and todo.over_on(today) >= TASKS_MAX:
+            raise TodoError("too many tasks were added and finished or taken off today")
         if check is not None:
             check(todo)
         school_time = first == today and routine_show(now)["school_block"]
@@ -2780,7 +2783,7 @@ def todo_add_studies(
     (`listed_at`). Without `counts_from` this is the preview and saves nothing; with
     it, it must still be the first day that counts."""
     from familymon.policy import study
-    from familymon.policy.todo_rules import MIN_RIGHT, TASKS_MAX, Goal, TodoError, progress
+    from familymon.policy.todo_rules import MIN_RIGHT, Goal, TodoError, progress
 
     now = now or datetime.now()
     cfg = _need_study_config()
@@ -2803,9 +2806,6 @@ def todo_add_studies(
         raise OpsError(f'"{twice.title}" is in two of your choices. Tick the week or the theme.')
 
     def check(todo) -> None:
-        # They stay in the file for a year, and every tick reads it.
-        if sum(t.study is not None and t.ended == now.date() for t in todo.tasks) >= TASKS_MAX:
-            raise TodoError("too many study tasks were added and removed today")
         taken = study.on_list(todo)
         for title, part in chosen:
             if why := study.why_not(part, taken):

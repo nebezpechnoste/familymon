@@ -672,18 +672,20 @@ internal class AppModel(
         val card = card(at.id) ?: return
         val state = card.state ?: return
         if (at.trying || at.offer != null || card.pressing || state.todo?.taskButtons != true) return
-        val press = Press.TaskTry(at.day, title, every, start)
-        screen = at.copy(trying = true, refused = null, trouble = null)
+        // The day may have changed while the parent was typing.
+        val press = Press.TaskTry(state.date, title, every, start)
+        val asked = at.copy(day = state.date, refused = null, trouble = null)
+        screen = asked.copy(trying = true)
         taskJob = viewModelScope.launch {
             val reply = push(card.laptop, press)
             val notice = reply.notice(press)
             val preview = (reply as? Reply.Ok)?.value?.taskPreview
             if ((screen as? Screen.AddTask)?.id != at.id) return@launch
             screen = when {
-                notice is Notice.Refused -> at.copy(refused = notice)
-                !notice.good -> at.copy(trouble = reply.trouble() ?: Trouble.NO_ANSWER)
-                preview == null -> at.copy(trouble = Trouble.ODD_ANSWER)
-                else -> at.copy(offer = Press.TaskAdd(press, preview))
+                notice is Notice.Refused -> asked.copy(refused = notice)
+                !notice.good -> asked.copy(trouble = reply.trouble() ?: Trouble.NO_ANSWER)
+                preview == null -> asked.copy(trouble = Trouble.ODD_ANSWER)
+                else -> asked.copy(offer = Press.TaskAdd(press, preview))
             }
         }
     }

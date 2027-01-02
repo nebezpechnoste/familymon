@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import java.io.File
 import java.time.LocalDate
@@ -148,6 +149,37 @@ class ScreenTest {
         offer = offer.copy(preview = preview.copy(enforced = false))
         screen.onNodeWithText("The to-do list is switched off", substring = true).assertIsDisplayed()
         screen.onNodeWithText("It first counts tomorrow.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `tasks with one title are told apart by their days`() {
+        val todo = Todo(taskButtons = true, otherTasks = listOf(
+            Task("a", "Bins", removable = true, every = listOf("monday"), start = "2027-01-18"),
+            Task("b", "Bins", removable = true, every = listOf("saturday"), start = "2027-01-16"),
+        ))
+        show(card(state = STATE.copy(todo = todo)))
+        screen.onNodeWithText("Every Saturday", substring = true).performScrollTo().assertIsDisplayed()
+        screen.onAllNodesWithText("Take off")[1].performScrollTo().performClick()
+        screen.onNodeWithText("Every Saturday from Sat, Jan 16, 2027.\n\nEarlier days", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a date is picked in a calendar, and no day before today`() {
+        val sent = mutableListOf<Triple<String, String, String>>()
+        val todo = STATE.copy(todo = Todo(taskButtons = true))
+        screen.setContent {
+            MaterialTheme {
+                AddTaskPage(Screen.AddTask(KID.id, STATE.date), card(state = todo), {}, { a, b, c -> sent += Triple(a, b, c) }, {})
+            }
+        }
+        screen.onNodeWithText("What needs doing?").performTextInput("Empty the dishwasher")
+        screen.onNodeWithText("A date").performScrollTo().performClick()
+        screen.onNodeWithText("January 10, 2027", substring = true).assertIsNotEnabled() // today is the 11th
+        screen.onNodeWithText("January 20, 2027", substring = true).performClick()
+        screen.onNodeWithText("Take this date").performClick()
+        screen.onNodeWithText("Wed, Jan 20, 2027").performScrollTo().assertIsDisplayed()
+        screen.onNodeWithText("Preview").performScrollTo().performClick()
+        assertEquals(listOf(Triple("Empty the dishwasher", "", "2027-01-20")), sent)
     }
 
     @Test

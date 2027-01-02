@@ -305,9 +305,13 @@ def test_add_in_own_words_through_the_page(web, monkeypatch):  # noqa: F811
     assert "&lt;img" in page and "<img src=x" not in page
     task = web.get("/api/state", auth=AUTH).json()["todo"]["other_tasks"][0]
     assert task["title"] == preview["title"] and task["id"] == preview["id"]
+    # Two tasks may have the same title: the days tell them apart.
+    assert task["every"] == ["monday", "thursday"] and task["start"] == tomorrow
+    assert f"every Monday, Thursday, from {tomorrow}" in page
 
     page = web.get(f"/tasks?remove={task['id']}", auth=AUTH).text
     assert "Earlier days keep this task" in page and "the day may open" in page
+    assert f"every Monday, Thursday, from {tomorrow}" in page
     assert "&lt;img" in page and "<img src=x" not in page
     assert TodoStore(todo_path()).load().unfinished()
     response = _task_form(web, "remove", headers=ORIGIN, task=task["id"])
@@ -460,6 +464,33 @@ def test_tasks_need_login_and_same_origin(web):  # noqa: F811
         )
     assert _task_form(web, "try", title="🧽" * 121, start=TODAY, every="").status_code == 400
     assert _task_form(web, "try", title="Bins", start=TODAY, every="chosen").status_code == 400
+
+
+def test_the_form_keeps_what_was_typed(web):  # noqa: F811
+    page = _task_form(
+        web, "try", headers=ORIGIN, title="Empty the bins", every="chosen", start="tomorrow"
+    )
+    assert page.status_code == 400 and "Choose at least one day" in page.text
+    assert 'value="Empty the bins"' in page.text
+    assert '<option value="chosen" selected>' in page.text
+    assert '<option value="tomorrow" selected>' in page.text
+    page = _task_form(
+        web, "try", headers=ORIGIN, title="x" * 121, every="chosen", days=["friday"], start=TODAY
+    )
+    assert page.status_code == 400
+    assert "x" * 121 in page.text and 'value="friday" checked' in page.text
+
+
+@pytest.mark.parametrize("end", ["remove", "approve"])
+def test_a_loop_of_presses_does_not_fill_the_list(state, monkeypatch, end):  # noqa: F811
+    monkeypatch.setattr("familymon.policy.todo_rules.TASKS_MAX", 3)
+    for n in range(3):
+        task = ops.todo_add(f"Task {n}", source="dashboard")
+        getattr(ops, f"todo_{end}")(task["id"])
+    with pytest.raises(ops.OpsError, match="too many tasks"):
+        ops.todo_add("One more", source="dashboard")
+    assert ops.todo_add("By the command", source=None)
+    assert len(TodoStore(todo_path()).load().tasks) == 4
 
 
 def test_a_process_on_the_childs_laptop_cannot_press(state, sessions, monkeypatch):  # noqa: F811

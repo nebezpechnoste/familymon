@@ -656,7 +656,10 @@ private fun TodoList(
             Quiet(stringResource(R.string.laptops_task_other_days))
             for (task in other) key(state.date, task.id) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(childText(task.title), Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(childText(task.title))
+                        task.start?.let { Quiet(taskDays(task.every, it)) }
+                    }
                     TakeOffButton(task.title, can) { removing = task.id }
                 }
             }
@@ -671,7 +674,7 @@ private fun TodoList(
         }
     }
     val task = (todo.tasks + other).firstOrNull { it.id == removing && it.removable }
-    if (taskButtons && can && task != null) AskRemove(card.laptop.label, task.title, { removing = null }) {
+    if (taskButtons && can && task != null) AskRemove(card.laptop.label, task.title, { removing = null }, days = task.start?.let { taskDays(task.every, it) }) {
         removing = null
         onPress(Press.TaskRemove(task.id, task.title, state.date))
     }

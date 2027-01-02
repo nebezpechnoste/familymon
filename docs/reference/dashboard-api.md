@@ -73,7 +73,7 @@ What holds now, and today's totals. Contains no app names and no window titles.
 | `heartbeat.status` | `ok`, `stale`, `dead`, `never`, `idle` (nobody logged in) or `watcher_down`; see [Is it recording?](../dashboard/README.md#is-it-recording). `session`, `age_seconds` and `last_capture_at` can be `null` |
 | `seconds_per_category`, `conflicts`, `capture_problems`, `school_break` | Today, as on the page |
 
-`todo.task_buttons` advertises [`POST /tasks`](#post-tasks). Treat a missing flag as false. Show **Add a task** and **Take off** only with this flag, `control.enabled` and a readable list. A task in `tasks` can be taken off when `removable` is true. That includes a repeating task whose occurrence today is approved. `other_tasks` has the unfinished tasks that are not on today's list, with `id`, `title`, `removable: true` and `counts: false`.
+`todo.task_buttons` advertises [`POST /tasks`](#post-tasks). Treat a missing flag as false. Show **Add a task** and **Take off** only with this flag, `control.enabled` and a readable list. A task in `tasks` can be taken off when `removable` is true. That includes a repeating task whose occurrence today is approved. `other_tasks` has the unfinished tasks that are not on today's list, with `id`, `title`, `removable: true`, `counts: false`, `every` as in `tasks`, and `start`, its first day. Show the days too: two tasks may have the same title.
 
 ## GET /api/day
 

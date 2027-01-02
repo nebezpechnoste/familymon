@@ -1,5 +1,6 @@
 package io.github.nebezpechnoste.familymon
 
+import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,15 +12,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +40,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -60,12 +68,13 @@ internal fun AddTaskPage(
     onPreview: (String, String, String) -> Unit,
     onAdd: () -> Unit,
 ) {
-    var title by rememberSaveable(at.id, at.day) { mutableStateOf("") }
-    var repeat by rememberSaveable(at.id, at.day) { mutableStateOf(Repeat.ONCE) }
-    var days by rememberSaveable(at.id, at.day) { mutableStateOf(emptyList<String>()) }
-    var start by rememberSaveable(at.id, at.day) { mutableStateOf(Start.TODAY) }
-    var date by rememberSaveable(at.id, at.day) { mutableStateOf("") }
-    val today = parseDate(at.day) ?: return
+    var title by rememberSaveable(at.id) { mutableStateOf("") }
+    var repeat by rememberSaveable(at.id) { mutableStateOf(Repeat.ONCE) }
+    var days by rememberSaveable(at.id) { mutableStateOf(emptyList<String>()) }
+    var start by rememberSaveable(at.id) { mutableStateOf(Start.TODAY) }
+    var date by rememberSaveable(at.id) { mutableStateOf("") }
+    var picking by rememberSaveable(at.id) { mutableStateOf(false) }
+    val today = parseDate(card?.state?.date ?: at.day) ?: return
     val begins = when (start) {
         Start.TODAY -> today
         Start.TOMORROW -> today.plusDays(1)
@@ -75,6 +84,10 @@ internal fun AddTaskPage(
     val offer = at.offer
     val scroll = rememberScrollState()
     val locale = LocalLocale.current.platformLocale
+    if (picking) PickDate(today, begins ?: today, { picking = false }) {
+        date = it.toString()
+        picking = false
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -130,15 +143,12 @@ internal fun AddTaskPage(
                     Text(stringResource(R.string.laptops_task_start), style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (choice in Start.entries) {
-                            FilterChip(start == choice, { start = choice }, { Text(stringResource(choice.label)) }, enabled = !at.trying)
+                            FilterChip(start == choice, { start = choice; picking = choice == Start.DATE }, { Text(stringResource(choice.label)) }, enabled = !at.trying)
                         }
                     }
-                    if (start == Start.DATE) OutlinedTextField(
-                        date, { date = it }, Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.laptops_task_date_format)) },
-                        singleLine = true,
-                        enabled = !at.trying,
-                    )
+                    if (start == Start.DATE) OutlinedButton({ picking = true }, enabled = !at.trying) {
+                        Text(begins?.let { dayText(it, locale) } ?: stringResource(R.string.laptops_task_pick_date))
+                    }
                     Button(
                         onClick = {
                             val every = if (repeat == Repeat.CHOSEN) days.joinToString(",") else repeat.field
@@ -153,21 +163,44 @@ internal fun AddTaskPage(
     }
 }
 
+/** The calendar counts in UTC days, so no time zone can move the date. Days before today cannot be chosen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickDate(today: LocalDate, at: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = at.toEpochDay() * DAY_MILLIS,
+        yearRange = today.year..today.year + 2,
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= today.toEpochDay() * DAY_MILLIS
+        },
+    )
+    DatePickerDialog(
+        onDismiss,
+        confirmButton = {
+            TextButton(
+                { state.selectedDateMillis?.let { onPick(LocalDate.ofEpochDay(it.floorDiv(DAY_MILLIS))) } },
+                enabled = state.selectedDateMillis != null,
+            ) { Text(stringResource(R.string.laptops_task_date_do)) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.laptops_cancel)) } },
+    ) { DatePicker(state) }
+}
+
+private const val DAY_MILLIS = 86_400_000L
+
+/** "Tue, 5 Jan 2027", in the order of the phone's language. */
+private fun dayText(day: LocalDate, locale: Locale): String =
+    day.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEdMMMyyyy"), locale))
+
 @Composable
 private fun TaskOffer(offer: Press.TaskAdd) {
     val preview = offer.preview
     val today = offer.tried.day
     val tomorrow = parseDate(today)?.plusDays(1)?.toString()
     val locale = LocalLocale.current.platformLocale
+    val said = { day: String -> parseDate(day)?.let { dayText(it, locale) } ?: day }
     Text(childText(preview.title), style = MaterialTheme.typography.titleLarge)
-    val days = preview.every?.mapNotNull { name ->
-        DayOfWeek.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
-            ?.getDisplayName(TextStyle.FULL, locale)
-    }
-    Text(
-        if (days.isNullOrEmpty()) stringResource(R.string.laptops_task_once_from, preview.start)
-        else stringResource(R.string.laptops_task_every_from, days.joinToString(", "), preview.start)
-    )
+    Text(taskDays(preview.every, preview.start))
     if (!preview.enforced) {
         Warning(stringResource(R.string.laptops_task_switched_off))
         return
@@ -182,10 +215,23 @@ private fun TaskOffer(offer: Press.TaskAdd) {
         Text(when (preview.firstCount) {
             null -> stringResource(R.string.laptops_task_no_date)
             tomorrow -> stringResource(R.string.laptops_task_counts_tomorrow)
-            else -> stringResource(R.string.laptops_task_counts_on, preview.firstCount)
+            else -> stringResource(R.string.laptops_task_counts_on, said(preview.firstCount))
         })
     }
     Text(stringResource(R.string.laptops_task_stays_school))
+}
+
+/** "Every Monday, Saturday from Tue, 5 Jan 2027." */
+@Composable
+internal fun taskDays(every: List<String>?, start: String): String {
+    val locale = LocalLocale.current.platformLocale
+    val from = parseDate(start)?.let { dayText(it, locale) } ?: start
+    val days = every.orEmpty().mapNotNull { name ->
+        DayOfWeek.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?.getDisplayName(TextStyle.FULL, locale)
+    }
+    return if (days.isEmpty()) stringResource(R.string.laptops_task_once_from, from)
+    else stringResource(R.string.laptops_task_every_from, days.joinToString(", "), from)
 }
 
 @Composable

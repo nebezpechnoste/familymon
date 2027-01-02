@@ -253,6 +253,13 @@ class TodoList:
         }
         return tuple(t for t in self.tasks if t.ended is None and t.id not in over)
 
+    def over_on(self, day: date) -> int:
+        """How many went off the list on `day`: taken off, or a one-off approved."""
+        approved = {
+            task for (task, d), got in self._standing().items() if not d and got == (APPROVED, day)
+        }
+        return sum(t.ended == day or t.id in approved for t in self.tasks)
+
     def _standing(self) -> dict[tuple[str, date | None], tuple[State, date]]:
         """How each task stands after all that was said, and for which day:
         repeating tasks by day, one-off ones under None."""

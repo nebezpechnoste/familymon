@@ -346,7 +346,7 @@ def create_app(
             raise HTTPException(status_code=400, detail="day must be YYYY-MM-DD") from None
         return press(request, f"todo-{form['todo']}", task=form["task"], day=day)
 
-    def task_page(request: Request, **context: Any) -> HTMLResponse:
+    def task_page(request: Request, status_code: int = 200, **context: Any) -> HTMLResponse:
         now = datetime.now()
         return templates.TemplateResponse(
             request,
@@ -360,6 +360,7 @@ def create_app(
                 "draft": {},
                 **context,
             },
+            status_code=status_code,
         )
 
     @app.get("/tasks", response_class=HTMLResponse)
@@ -388,12 +389,14 @@ def create_app(
         action = "task-" + form.get("do", [""])[0]
         if action not in TASK_ACTIONS:
             raise HTTPException(status_code=400, detail="choose preview, add or take off")
+        draft = _task_draft(form)
         try:
-            what, draft = _task_fields(action, form)
+            what = _task_fields(action, form)
         except ValueError as e:
             if _wants_json(request):
                 raise HTTPException(status_code=400, detail=str(e)) from None
-            return task_page(request, error=str(e))
+            return task_page(request, status_code=400, draft=draft, error=str(e))
+        draft["title"] = what.get("title", "")
         if action != "task-try":
             return press(request, action, **what)
         rid, outcome, last = ask_root(request, action, **what)
@@ -608,10 +611,15 @@ async def _picker_form(request: Request) -> dict[str, list[str]]:
     return parse_qs(body.decode("ascii", "replace"), keep_blank_values=True)
 
 
-def _task_fields(action: str, form: dict[str, list[str]]) -> tuple[dict[str, Any], dict[str, Any]]:
+def _task_draft(form: dict[str, list[str]]) -> dict[str, Any]:
+    """What the parent chose, as it was, to show the form again."""
+    draft = {k: form.get(k, [""])[0] for k in ("title", "every", "start", "date")}
+    return {**draft, "days": form.get("days", [])}
+
+
+def _task_fields(action: str, form: dict[str, list[str]]) -> dict[str, Any]:
     """Resolve the form's day choices and pass the same fields the root reader checks."""
     what = {k: form[k][0] for k in TASK_ACTIONS[action] if k in form}
-    draft = {}
     if action == "task-try":
         every, start = what.get("every"), what.get("start")
         days = form.get("days", [])
@@ -627,15 +635,12 @@ def _task_fields(action: str, form: dict[str, list[str]]) -> tuple[dict[str, Any
                 raise ValueError("Choose a start date.") from None
         elif start == "date":
             what["start"] = form.get("date", [""])[0]
-        draft = {"every": every, "start": start, "days": days}
-        if start == "date":
-            draft["date"] = what["start"]
     if what.get("enforced") in ("0", "1"):
         what["enforced"] = what["enforced"] == "1"
     checked = task_request("", {"action": action, **what})
     if "title" in what:
-        what["title"] = draft["title"] = checked.title
-    return what, draft
+        what["title"] = checked.title
+    return what
 
 
 def _study_fields(do: str, form: dict[str, list[str]]) -> dict[str, Any]:
@@ -809,7 +814,14 @@ def _todo(day: date, *, holds: bool) -> dict[str, Any]:
         "study_tasks": study_list_path().exists(),
         "task_buttons": True,
         "other_tasks": [
-            {"id": t.id, "title": t.title, "removable": True, "counts": False}
+            {
+                "id": t.id,
+                "title": t.title,
+                "removable": True,
+                "counts": False,
+                "every": [DAY_NAMES[i] for i in t.weekdays] or None,
+                "start": t.start.isoformat(),
+            }
             for t in unfinished.values()
             if t.id not in listed
         ],

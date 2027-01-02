@@ -162,6 +162,8 @@ internal data class Task(
     val every: List<String>? = null,
     val study: Progress? = null,
     val removable: Boolean = false,
+    /** The first day, only for a task that is not on today's list. */
+    val start: String? = null,
 ) {
     /** Is it on the list of the day after `day` too, if nobody approves it? */
     fun staysAfter(day: String): Boolean =

@@ -183,7 +183,7 @@ For the `study-` actions root believes nothing but its own files:
 - **Only an unfinished study task can be removed,** no ordinary task.
 - **A look asks only the pinned server,** and not while it is being asked or for a minute after a good answer.
 
-For `task-` actions root uses the same one-line title cleaning, date and repeat rules, and list as the command line. It recalculates when a task counts and checks whether the list is switched on before adding. A repeated save with the preview's task ID adds nothing. Taking a task off requires it to be unfinished. The dashboard escapes titles even when they came from the parent.
+For `task-` actions root uses the same one-line title cleaning, date and repeat rules, and list as the command line. It recalculates when a task counts and checks whether the list is switched on before adding. A repeated save with the preview's task ID adds nothing. When 100 tasks have been finished or taken off on one day, the dashboard can add no more that day: they stay in the file for a year. Taking a task off requires it to be unfinished. The dashboard escapes titles even when they came from the parent.
 
 A compromised dashboard can therefore switch routines, which includes `free` and with it opening a laptop that is closed for the night, switch games off and on again, block or allow YouTube, approve tasks of today's to-do list or send them back, give extra time within these limits, give ordinary or study tasks, and take off unfinished tasks. It can do nothing else to policy or hours.
 

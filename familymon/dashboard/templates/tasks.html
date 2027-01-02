@@ -22,9 +22,11 @@
 {% if why_not %}<div class="box note">{{ why_not }}</div>{% endif %}
 {% if error %}<div class="box error" role="alert">{{ error }}</div>{% endif %}
 
+{% macro when(t) %}{% if t.every %}every {{ t.every|map('capitalize')|join(', ') }}{% else %}once{% endif %}{% if t.start %}, from {{ t.start }}{% endif %}{% endmacro %}
 {% if remove %}
 <div class="box">
   <h2>Take off “{{ remove.title }}”?</h2>
+  <p>It is on the list {{ when(remove) }}.</p>
   <p>Earlier days keep this task. If this is the last task that counts today, the day may open.</p>
   <form method="post" action="/tasks" class="answer">
     <input type="hidden" name="day" value="{{ today }}">

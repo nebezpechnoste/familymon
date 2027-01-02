@@ -536,6 +536,21 @@ class ModelTest {
         model.previewTask(title, "", tomorrow)
         runCurrent()
         val offer = (model.screen as Screen.AddTask).offer!!
+        model.back() // "Change": the refusal from before is over
+        assertEquals(Screen.AddTask(KID.id, STATE.date), model.screen)
+        // The day changes while the form is open.
+        kid.state = Reply.Ok(state.copy(date = tomorrow))
+        model.refresh()
+        runCurrent()
+        model.previewTask(title, "", tomorrow)
+        runCurrent()
+        assertEquals(tomorrow, (model.screen as Screen.AddTask).offer!!.tried.day)
+        model.back()
+        kid.state = Reply.Ok(state)
+        model.refresh()
+        runCurrent()
+        model.previewTask(title, "", tomorrow)
+        runCurrent()
         kid.onPress = { Reply.NoAnswer(sent = true) }
         model.pressTask(KID.id, offer)
         model.pressTask(KID.id, offer)
