@@ -190,7 +190,8 @@ def _portal(on: bool) -> None:
     else:
         mark.unlink(missing_ok=True)
     # By the socket, not the mark: after a restart that failed, the next try has to do it.
-    if _portal_open() == on:
+    # One that is still starting may not listen yet, so off goes by the file.
+    if _portal_open() if on else not tls.portal_socket().exists():
         return
     try:
         # The relay notices the new dashboard and calls again.

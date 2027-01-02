@@ -413,6 +413,15 @@ def test_portal_on_wakes_a_dashboard_that_is_gone(dashboard):
     assert dashboard == [AGAIN]
 
 
+def test_portal_off_reaches_a_dashboard_that_is_still_starting(dashboard):
+    relay.config_path().write_text("{}")
+    relay.portal(True)
+    dashboard.stop()  # the file is there, and nobody listens yet
+    dashboard.clear()
+    relay.portal(False)
+    assert dashboard == [AGAIN]
+
+
 @pytest.mark.parametrize("trouble", [None, "dashboard", "relay"])
 def test_pairing_again_ends_the_portal_and_always_uses_the_new_token(
     dashboard, monkeypatch, trouble
