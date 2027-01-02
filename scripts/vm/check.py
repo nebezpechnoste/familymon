@@ -89,7 +89,16 @@ def pretend(unit: str, path: str) -> None:
 
 
 def clock(text: str) -> None:
+    # timekpr takes its pause from this clock: set back while it looks at the
+    # users, it sleeps for hours, and neither charges nor closes anything.
+    back = int(sh("date", "-d", text, "+%s")) < time.time()
+    if back:
+        sh("systemctl", "stop", "timekpr")
     sh("date", "-s", text)
+    if back:
+        sh("systemctl", "start", "timekpr")
+        if not eventually(lambda: "kid" in sh("timekpra", "--userlist", check=False)):
+            raise RuntimeError("timekpr does not answer after its restart")
 
 
 def eventually(what: Callable[[], object], seconds: float = 20) -> object:
