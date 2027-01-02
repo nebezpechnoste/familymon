@@ -513,6 +513,50 @@ class ModelTest {
 
     private val AppModel.study get() = screen as Screen.Study
 
+    @Test
+    fun `lost task answers are read from the list without sending them again`() = test {
+        val todo = Todo(taskButtons = true)
+        val state = STATE.copy(todo = todo)
+        kid.state = Reply.Ok(state.copy(todo = Todo())) // old laptop
+        val model = model(KID)
+        model.addTask(KID.id)
+        assertEquals(Screen.Home, model.screen)
+        kid.state = Reply.Ok(state)
+        model.refresh()
+        runCurrent()
+        model.addTask(KID.id)
+        val title = "Empty the dishwasher"
+        val tomorrow = "2027-01-12"
+        val preview = TaskPreview("3f9c2a1b5d7e8064", title, tomorrow, tomorrow, tomorrow, null, true)
+        kid.onPress = { Reply.Refused("Try another date.") }
+        model.previewTask(title, "", tomorrow)
+        runCurrent()
+        assertEquals(Notice.Refused("Try another date."), (model.screen as Screen.AddTask).refused)
+        kid.onPress = { Reply.Ok(Outcome("ok", taskPreview = preview)) }
+        model.previewTask(title, "", tomorrow)
+        runCurrent()
+        val offer = (model.screen as Screen.AddTask).offer!!
+        kid.onPress = { Reply.NoAnswer(sent = true) }
+        model.pressTask(KID.id, offer)
+        model.pressTask(KID.id, offer)
+        runCurrent()
+        assertEquals(Notice.NotKnown, model.card().notice)
+        val task = Task(preview.id, title, removable = true)
+        kid.state = Reply.Ok(state.copy(todo = todo.copy(otherTasks = listOf(task))))
+        model.refresh()
+        runCurrent()
+        assertEquals(Notice.Done(offer), model.card().notice)
+        val remove = Press.TaskRemove(task.id, title, STATE.date)
+        model.press(KID.id, remove)
+        runCurrent()
+        assertEquals(Notice.NotKnown, model.card().notice)
+        kid.state = Reply.Ok(state)
+        model.refresh()
+        runCurrent()
+        assertEquals(Notice.Done(remove), model.card().notice)
+        assertEquals(listOf(offer, remove), kid.presses.filter { it.kind() != null })
+    }
+
     private fun AppModel.addStudy() = (screen as? Screen.Study)?.let { at -> at.offer?.let { pressStudy(at.id, it) } }
 
     private fun AppModel.removeStudy(task: StudyTask) = pressStudy(study.id, Press.StudyRemove(task, study.day))

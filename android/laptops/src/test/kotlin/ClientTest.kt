@@ -397,6 +397,33 @@ class ClientTest {
     }
 
     @Test
+    fun `the task preview supplies the id for adding, even when the answer is lost`() = runBlocking {
+        val id = "3f9c2a1b5d7e8064"
+        val day = "2027-01-11"
+        val tomorrow = "2027-01-12"
+        val title = "Empty the dishwasher"
+        val tried = Press.TaskTry(day, title, "", day)
+        answer(body = """{"id":"$id","outcome":"ok","task_preview":{
+            "id":"$id","title":"$title","start":"$day","holds_from":"$tomorrow",
+            "first_count":"$tomorrow","every":null,"enforced":true}}""")
+        val preview = (client().press(tried) as Reply.Ok).value.taskPreview!!
+        assertEquals(TaskPreview(id, title, day, tomorrow, tomorrow, null, true), preview)
+        val fields = "day=$day&title=Empty+the+dishwasher&every=&start=$day"
+        val request = server.takeRequest()
+        assertEquals("/tasks", request.target)
+        assertEquals("do=try&$fields", request.body?.utf8())
+        assertEquals("https://" + request.headers["Host"], request.headers["Origin"])
+
+        server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build())
+        assertEquals(Reply.NoAnswer(sent = true), client().press(Press.TaskAdd(tried, preview)))
+        assertEquals("do=add&$fields&task=$id&counts_from=$tomorrow&enforced=1", server.takeRequest().body?.utf8())
+        assertEquals(2, server.requestCount)
+        answer()
+        client().press(Press.TaskRemove(id, title, day))
+        assertEquals("do=remove&day=$day&task=$id", server.takeRequest().body?.utf8())
+    }
+
+    @Test
     fun `a slow answer is waited for`() = runBlocking {
         server.enqueue(
             MockResponse.Builder().body("""{"outcome": "ok"}""").headersDelay(12, TimeUnit.SECONDS).build()

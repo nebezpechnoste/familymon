@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>familymon — {{ 'Take off a task' if remove else 'Add a task' }}</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="{{ logo }}">
+{% include "picker-style.html" %}
+<style>
+  .draft label { display: inline-flex; gap: 0.4rem; align-items: center; margin: 0.3rem 0.6rem 0.3rem 0; }
+  .draft .title { width: 100%; }
+  .draft input, .draft select { font: inherit; }
+  .draft fieldset { margin: 0.6rem 0; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1><img src="{{ logo }}" alt="" width="30" height="30">{{ 'Take off a task' if remove else 'Add a task' }}</h1>
+  <a href="/">Back to today</a>
+</header>
+
+{% if why_not %}<div class="box note">{{ why_not }}</div>{% endif %}
+{% if error %}<div class="box error" role="alert">{{ error }}</div>{% endif %}
+
+{% if remove %}
+<div class="box">
+  <h2>Take off “{{ remove.title }}”?</h2>
+  <p>Earlier days keep this task. If this is the last task that counts today, the day may open.</p>
+  <form method="post" action="/tasks" class="answer">
+    <input type="hidden" name="day" value="{{ today }}">
+    <input type="hidden" name="task" value="{{ remove.id }}">
+    {% if not why_not %}<button name="do" value="remove" class="off">Take off</button>{% endif %}
+    <a class="button" href="/">Keep it</a>
+  </form>
+</div>
+{% elif not why_not %}
+{% if preview %}
+<div class="box">
+  <h2>Add “{{ preview.title }}”?</h2>
+  <p>{% if preview.every %}Every {{ preview.every|map('capitalize')|join(', ') }} from {{ preview.start }}.{% else %}Once, from {{ preview.start }}.{% endif %}</p>
+  {% if not preview.enforced %}
+  <p class="warning">The to-do list is switched off on this laptop, so this task keeps nothing closed. Ask your agent to switch it on.</p>
+  {% else %}
+    {% if preview.first_count == today %}
+    <p>It counts today.</p>
+    {% elif preview.holds_from > today and preview.start == today %}
+    <p>It does not count today. Today is open already.{% if preview.first_count %} It first counts {{ 'tomorrow' if preview.first_count == tomorrow else 'on ' ~ preview.first_count }}.{% endif %}</p>
+    {% elif preview.first_count %}
+    <p>It does not count today. It first counts {{ 'tomorrow' if preview.first_count == tomorrow else 'on ' ~ preview.first_count }}.</p>
+    {% else %}
+    <p>It does not count today. There is no matching date.</p>
+    {% endif %}
+  <p>When it counts, the laptop stays in school time until you approve it.</p>
+  {% endif %}
+  <form method="post" action="/tasks" class="answer">
+    {% for name, value in tried.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="task" value="{{ preview.id }}">
+    <input type="hidden" name="counts_from" value="{{ preview.holds_from }}">
+    <input type="hidden" name="enforced" value="{{ 1 if preview.enforced else 0 }}">
+    <button name="do" value="add" class="go">Add</button>
+  </form>
+</div>
+<details class="box"><summary>Change</summary>
+{% endif %}
+<form method="post" action="/tasks" class="draft{% if not preview %} box{% endif %}" autocomplete="off">
+  <input type="hidden" name="day" value="{{ today }}">
+  <label for="title">What needs doing? <small>Up to {{ title_max }} characters</small></label>
+  <input type="text" name="title" id="title" class="title" required value="{{ draft.title|default('') }}">
+  <fieldset>
+    <legend>Which days?</legend>
+    <select name="every" aria-label="Which days?">
+      {% for value, label in [('','Once'), ('daily','Every day'), ('weekdays','Weekdays'), ('weekends','Weekends'), ('chosen','Choose days')] %}
+      <option value="{{ value }}"{% if draft.every == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <div><small>For “Choose days”</small></div>
+    {% for day in days %}
+    <label><input type="checkbox" name="days" value="{{ day }}"{% if day in draft.days|default([]) %} checked{% endif %}>{{ day|capitalize }}</label>
+    {% endfor %}
+  </fieldset>
+  <fieldset>
+    <legend>From when?</legend>
+    <select name="start" aria-label="From when?">
+      {% for value, label in [('today','Today'), ('tomorrow','Tomorrow'), ('date','A date')] %}
+      <option value="{{ value }}"{% if draft.start == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <label><small>For “A date”</small> <input type="date" name="date" min="{{ today }}" value="{{ draft.date|default('') }}"></label>
+  </fieldset>
+  <button name="do" value="try">Preview</button>
+</form>
+{% if preview %}</details>{% endif %}
+{% endif %}
+</body>
+</html>

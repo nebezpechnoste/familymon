@@ -1,0 +1,45 @@
+<style>
+  :root { --fg: #222; --muted: #666; --bg: #fafafa; --line: #e6e6e6; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
+         color: var(--fg); background: var(--bg);
+         max-width: 640px; margin: 1.5rem auto; padding: 0 1rem; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
+           margin-bottom: 0.8rem; }
+  h1 { font-size: 1.3rem; margin: 0; font-weight: 600; }
+  h1 img { vertical-align: -0.4rem; margin-right: 0.55rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 0.4rem; font-weight: 600; overflow-wrap: anywhere; }
+  a { color: #1a3d7a; }
+  small { color: var(--muted); font-size: 0.85rem; }
+  .box { border: 1px solid var(--line); background: #fff; border-radius: 6px;
+         padding: 0.8rem 0.9rem; margin-bottom: 0.8rem; }
+  .box p { margin: 0.4rem 0; }
+  .note { color: var(--muted); }
+  .error { background: #ffe0e0; border-color: #e0a0a0; color: #7a1b1b; }
+  .warning { background: #fff8e0; border: 1px solid #e6d27a; border-radius: 4px; color: #6e5300;
+             padding: 0.4rem 0.7rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  li:first-child { border-top: 0; }
+  .row { display: flex; gap: 0.7rem; align-items: center; min-height: 3rem; padding: 0.3rem 0; }
+  .row > span { flex: 1; min-width: 0; }
+  .row small { display: block; }
+  label.row { cursor: pointer; }
+  input[type=checkbox], input[type=radio] { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
+  .row > .none { width: 1.25rem; flex: none; }
+  .theme { margin: 0 0 0.4rem 1.95rem; color: var(--muted); }
+  details { margin-left: 1.95rem; }
+  .finished { margin: 0; border-top: 1px solid var(--line); }
+  summary { cursor: pointer; color: var(--muted); padding: 0.4rem 0; }
+  .bar { position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--line);
+         margin: 0 -0.9rem -0.8rem; padding: 0.6rem 0.9rem; border-radius: 0 0 6px 6px;
+         display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+  .bar label { display: flex; gap: 0.4rem; align-items: center; min-height: 2rem; cursor: pointer; }
+  .bar button { margin-left: auto; }
+  button, .button { font: inherit; padding: 0.55rem 1.1rem; border-radius: 6px; cursor: pointer;
+                    border: 1px solid #ccc; background: #f4f4f4; color: var(--fg);
+                    text-decoration: none; display: inline-block; }
+  button.go { background: #1b6e3a; border-color: #1b6e3a; color: #fff; }
+  button.off { background: #a11; border-color: #a11; color: #fff; }
+  .answer { display: flex; gap: 0.7rem; align-items: center; margin-top: 0.8rem; }
+</style>

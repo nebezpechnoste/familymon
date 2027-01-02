@@ -6,13 +6,13 @@ The app talks straight to the [dashboard](../docs/dashboard/README.md) of each l
 
 - **A card per laptop:** what holds now, whether it is recording, game time left, closing time, the to-do list of today, today by category, distractions during lessons. Read every 10 seconds while the app is open, never in the background.
 - **Buttons:** school time, free time, break, bedtime, back to schedule; more game time, no games, YouTube blocked or allowed, and a later closing time for today. Every question names the laptop.
-- **To-do list:** the laptop stays in school time until every task of the day is approved. You approve them; a task from the study app can be approved by itself. A task that your child says is done stands out. **Approve** it, or **Send back** what is not done; Send back also undoes an approval. From here you can also [add study tasks](#add-study-tasks). Other tasks, such as the dishwasher, are added by your agent or on the command line.
+- **To-do list:** the laptop stays in school time until every task of the day is approved. A task that your child says is done stands out. **Approve** it, or **Send back** what is still to do. Send back also undoes an approval. Give [a task in your own words](#add-a-task) or [a task from the study app](#add-study-tasks).
 - **Timeline:** any day, as on the dashboard.
 - **A laptop that does not answer** says so, and its last known state is greyed. It is never shown as fine.
 
 - [Put it on a phone](#put-it-on-a-phone), [on a second one too](#a-second-phone)
 - [Pair a laptop](#pair-a-laptop)
-- [Add study tasks](#add-study-tasks)
+- [Add a task](#add-a-task), [add study tasks](#add-study-tasks)
 - [Update the app](#update-the-app), [remove it](#remove-it)
 - [A phone is lost](#a-phone-is-lost)
 - [What the app says when something is wrong](#what-the-app-says-when-something-is-wrong)
@@ -79,6 +79,15 @@ You need the dashboard set up [on port 443 with HTTPS and a password](../docs/da
 
 When the laptop's address or the password changes, press **Change** on its card; pairing stays. When the laptop gets a new key (`dashboard-cert --new-key`), the app refuses to talk to it until you pair again.
 
+## Add a task
+
+1. On the laptop's card, press **Add a task**, even when the list is empty.
+2. Write one line, for example "Empty the dishwasher". Choose once, every day, weekdays, weekends or particular days, and start today, tomorrow or on a date you enter.
+3. Press **Preview**. It says whether the task counts today and when it first counts. A day that has opened stays open. When the task counts, the laptop stays in school time until you approve it. The preview also says if the list is switched off.
+4. Press **Add**. The card says what happened. When due, the task appears on the child's list.
+
+Press **Take off** by any unfinished task, including one under **On other days**. The app asks first. Earlier days keep it, and if it was the last task that counts today, the day may open. Older laptops have neither of these buttons.
+
 ## Add study tasks
 
 A [study task](../docs/reference/cli.md#study-tasks) is a week or a theme of questions in the study app, such as "Finish Week 3".
@@ -89,7 +98,7 @@ A [study task](../docs/reference/cli.md#study-tasks) is a week or a theme of que
 4. Press **Next**. You see what would be added, how many questions are left, and whether it counts today or from tomorrow. Nothing is added yet.
 5. Press **Add**. The laptop's card says whether it worked.
 
-**Take one off again:** the same screen lists the unfinished study tasks under "On the list already". Press **Remove** and confirm. If nothing else on the list is open, the day opens. Other tasks cannot be removed in the app.
+**Take one off again:** the same screen lists the unfinished study tasks under "On the list already". Press **Take off** (**Remove** on an older laptop) and confirm.
 
 There is no such button when the study app is not set up on the laptop, or when its familymon is too old for it. Your child gets no notification; the task appears on their list.
 

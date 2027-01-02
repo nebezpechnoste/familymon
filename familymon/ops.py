@@ -72,6 +72,7 @@ from familymon.policy.routines import (
     LOOKS,
     SCHOOL,
     STUDY_ACTIONS,
+    TASK_ACTIONS,
     TODO_ACTIONS,
     GamesOff,
     Period,
@@ -2513,13 +2514,25 @@ def todo_add(
     start: str | date | None = None,
     dry_run: bool = False,
     now: datetime | None = None,
+    task_id: str | None = None,
+    counts_from: date | None = None,
+    source: str | None = None,
 ) -> dict[str, Any]:
     """Put a task on the list: one-off, or repeating with `every`. On a day that
     has opened already it is shown at once and counts from the next day. A dry
     run saves nothing."""
     days = _every(every) if every is not None else ()
     now = now or datetime.now()
-    (task,) = _put_on_list([(title, None)], days=days, start=start, dry_run=dry_run, now=now)
+    (task,) = _put_on_list(
+        [(title, None)],
+        days=days,
+        start=start,
+        dry_run=dry_run,
+        now=now,
+        task_id=task_id,
+        counts_from=counts_from,
+        source=source,
+    )
     return task
 
 
@@ -2533,6 +2546,7 @@ def _put_on_list(
     check=None,
     counts_from: date | None = None,
     source: str | None = None,
+    task_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Add a task for each title and study goal (or None) of `new`: all of them in
     one change, or none. `check` sees the list just before, with nobody in between,
@@ -2545,16 +2559,30 @@ def _put_on_list(
     first = today if start is None else _day(start)
     if first < today:
         raise OpsError(f"{first} is over; start today or later")
-    school_time = first == today and routine_show(now)["school_block"]
+    added = True
 
     def how(todo):
+        nonlocal added
+        existing = next((t for t in todo.tasks if t.id == task_id), None) if task_id else None
+        if existing is not None:
+            ((title, goal),) = new
+            if (existing.title, existing.study, existing.start, existing.weekdays) != (
+                title,
+                goal,
+                first,
+                tuple(sorted(set(days))),
+            ) or existing.holds_from != counts_from:
+                raise TodoError(CHANGED)
+            added = False
+            return todo  # even if it has been taken off since
         if check is not None:
             check(todo)
+        school_time = first == today and routine_show(now)["school_block"]
         holds_from = todo.counts_from(first, today, school_time=school_time)
         if counts_from not in (None, holds_from):
             raise TodoError(CHANGED)
         for title, goal in new:
-            todo = todo.add(title, first, days, holds_from=holds_from, study=goal)
+            todo = todo.add(title, first, days, holds_from=holds_from, study=goal, task_id=task_id)
         return todo
 
     if dry_run:
@@ -2563,7 +2591,10 @@ def _put_on_list(
         except TodoError as e:
             raise OpsError(str(e)) from None
         return [{**_task_dict(t), "id": None} for t in todo.tasks[-len(new) :]]
-    tasks = [_task_dict(t) for t in _todo_change(how, now).tasks[-len(new) :]]
+    todo = _todo_change(how, now)
+    if not added:
+        return [_task_dict(todo.task(task_id))]
+    tasks = [_task_dict(t) for t in todo.tasks[-len(new) :]]
     for task in tasks:
         _audit("todo_add", {**task, "source": source} if source else task)
     _kick_web_block(wait=source is not None)
@@ -3073,13 +3104,17 @@ def study_list_apply(answer: Path, *, now: datetime | None = None) -> bool:
     return True
 
 
-def todo_remove(task_id: str, *, now: datetime | None = None) -> dict[str, Any]:
+def todo_remove(
+    task_id: str, *, now: datetime | None = None, source: str | None = None
+) -> dict[str, Any]:
     """Take a task off the list from today on; earlier days keep it."""
-    return _take_off_list(task_id, now or datetime.now())
+    return _take_off_list(task_id, now or datetime.now(), source)
 
 
-def _take_off_list(task_id: str, now: datetime, source: str | None = None) -> dict[str, Any]:
-    """With a `source`, the dashboard, only a study task that is not finished."""
+def _take_off_list(
+    task_id: str, now: datetime, source: str | None = None, *, study_only: bool = False
+) -> dict[str, Any]:
+    """From the dashboard, take off only unfinished tasks."""
     from familymon.policy.todo_rules import TodoError
 
     def how(todo):
@@ -3087,7 +3122,7 @@ def _take_off_list(task_id: str, now: datetime, source: str | None = None) -> di
             there = {t.id: t.study for t in todo.unfinished()}
             if task_id not in there:
                 raise TodoError("this task is finished or no longer on the list")
-            if there[task_id] is None:
+            if study_only and there[task_id] is None:
                 raise TodoError("only a study task can be removed here")
         return todo.remove(task_id, now.date())
 
@@ -3245,7 +3280,7 @@ def _study_request(req: Request, now: datetime) -> dict[str, Any] | None:
     if req.day != now.date():
         raise OpsError("that was the list of another day; open today's first")
     if req.action == "study-remove":
-        _take_off_list(req.task or "", now, source="dashboard")
+        _take_off_list(req.task or "", now, source="dashboard", study_only=True)
         return None
     got = todo_add_studies(
         req.picks,
@@ -3255,6 +3290,45 @@ def _study_request(req: Request, now: datetime) -> dict[str, Any] | None:
         now=now,
     )
     return got if req.action == "study-try" else None
+
+
+def _task_request(req: Request, now: datetime) -> dict[str, Any] | None:
+    """The same add and remove as the CLI, with the day and preview checked."""
+    today = now.date()
+    if req.day != today:
+        raise OpsError("that was the list of another day; open today's first")
+    if req.action == "task-remove":
+        todo_remove(req.task or "", now=now, source="dashboard")
+        return None
+    preview = req.action == "task-try"
+    enforced = _todo_switches()[1]
+    if not preview and req.enforced != enforced:
+        raise OpsError(CHANGED)
+    task = todo_add(
+        req.title or "",
+        every=req.every or None,
+        start=req.start,
+        dry_run=preview,
+        now=now,
+        task_id=req.task,
+        counts_from=req.counts_from,
+        source="dashboard",
+    )
+    if not preview:
+        return None
+    earliest = date.fromisoformat(task["holds_from"])
+    first_count: date | None = earliest
+    days = task["every"]
+    if days:
+        offset = min((DAY_NAMES.index(day) - earliest.weekday()) % 7 for day in days)
+        ordinal = earliest.toordinal() + offset
+        first_count = date.fromordinal(ordinal) if ordinal <= date.max.toordinal() else None
+    return {
+        **task,
+        "id": req.id,
+        "enforced": enforced,
+        "first_count": first_count.isoformat() if first_count else None,
+    }
 
 
 def routine_requests(*, transport=None, now: datetime | None = None) -> list[dict[str, Any]]:
@@ -3305,6 +3379,8 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
                     )
                 elif req.action in STUDY_ACTIONS:
                     preview = _study_request(req, now or datetime.now())
+                elif req.action in TASK_ACTIONS:
+                    preview = _task_request(req, now or datetime.now())
                 elif req.action == "stop":
                     routine_stop(
                         only=req.routine,
@@ -3327,8 +3403,8 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
             except Exception as e:  # the page must not wait for an answer that never comes
                 log.exception("routine request %s failed", rid)
                 error = f"internal error ({type(e).__name__}), see the journal"
-        about_study = isinstance(req, Request) and req.action in STUDY_ACTIONS
-        if error is None and not about_study:
+        about_tasks = isinstance(req, Request) and req.action in (*STUDY_ACTIONS, *TASK_ACTIONS)
+        if error is None and not about_tasks:
             # Before the answer: the page reads them right after it.
             publish_limits_quietly(transport=transport, now=now)
         result = {

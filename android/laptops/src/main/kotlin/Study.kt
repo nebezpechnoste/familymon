@@ -63,6 +63,7 @@ internal fun Study(
     onRemove: (StudyTask) -> Unit = {},
 ) {
     val name = card?.laptop?.label.orEmpty()
+    val taskButtons = card?.state?.todo?.taskButtons == true
     // Kept here, so that they are as they were when the parent comes back from the preview.
     var open by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val place = rememberLazyListState()
@@ -109,7 +110,7 @@ internal fun Study(
             if (list.onList.isNotEmpty()) {
                 item { Heading(stringResource(R.string.laptops_study_on_list), Modifier.wide()) }
                 items(list.onList) { task ->
-                    OnList(task, card?.pressing == false, Modifier.wide()) { removing = task.id }
+                    OnList(task, card?.pressing == false, taskButtons, Modifier.wide()) { removing = task.id }
                 }
             }
             if (at.looking || list.weeks.isEmpty()) return@LazyColumn
@@ -126,7 +127,7 @@ internal fun Study(
     }
 
     val task = at.list?.onList?.find { it.id == removing }
-    if (task != null) AskRemove(name, task, { removing = null }) {
+    if (task != null) AskRemove(name, task.title, { removing = null }, taskButtons) {
         removing = null
         onRemove(task)
     }
@@ -204,7 +205,7 @@ internal fun questions(closed: Int?, total: Int?, right: Int?): String? =
     else stringResource(R.string.laptops_study_questions, closed, total, right)
 
 @Composable
-private fun OnList(task: StudyTask, can: Boolean, modifier: Modifier, onRemove: () -> Unit) =
+private fun OnList(task: StudyTask, can: Boolean, taskButtons: Boolean, modifier: Modifier, onRemove: () -> Unit) =
     Row(modifier, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         val title = childText(task.title)
         val spoken = stringResource(R.string.laptops_study_remove_spoken, title)
@@ -212,7 +213,8 @@ private fun OnList(task: StudyTask, can: Boolean, modifier: Modifier, onRemove: 
             Text(title)
             questions(task.closed, task.total, task.right)?.let { Quiet(it) }
         }
-        TextButton(onRemove, Modifier.semantics { contentDescription = spoken }, can) {
+        if (taskButtons) TakeOffButton(task.title, can, onRemove)
+        else TextButton(onRemove, Modifier.semantics { contentDescription = spoken }, can) {
             Text(stringResource(R.string.laptops_remove_do))
         }
     }

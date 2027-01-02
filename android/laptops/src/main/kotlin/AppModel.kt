@@ -136,6 +136,15 @@ internal sealed interface Screen {
         val busy get() = looking || trying
     }
 
+    data class AddTask(
+        override val id: String,
+        val day: String,
+        val trying: Boolean = false,
+        val offer: Press.TaskAdd? = null,
+        val refused: Notice.Refused? = null,
+        val trouble: Trouble? = null,
+    ) : Screen
+
     data class Edit(val draft: Draft) : Screen {
         override val id get() = draft.id
     }
@@ -243,6 +252,7 @@ internal class AppModel(
     private var numbers = 0
     private var timelineJob: Job? = null
     private var studyJob: Job? = null
+    private var taskJob: Job? = null
     private var draftJob: Job? = null
 
     init {
@@ -388,7 +398,7 @@ internal class AppModel(
             }
         }
         val settled = card(id)?.notice
-        if (card.notice is Notice.StillWorking && settled?.good == true) {
+        if (card.notice?.isOpen == true && settled?.good == true) {
             viewModelScope.launch { fade(id, settled) }
         }
         card.laptop.takeIf { reply is Reply.Ok }
@@ -403,12 +413,26 @@ internal class AppModel(
 
     /** Any other id is an earlier press, or one from another phone, and answers nothing here. */
     private fun Card.settled(): Card {
-        val open = notice as? Notice.StillWorking ?: return this
-        val last = state?.lastRequest?.takeIf { it.id != null && it.id == open.id } ?: return this
-        return copy(
-            notice = if (last.ok) Notice.Done(open.press) else Notice.Refused(last.error),
-            open = null,
-        )
+        if (notice?.isOpen != true) return this
+        val waiting = notice as? Notice.StillWorking
+        val last = state?.lastRequest
+        if (waiting != null && last?.id != null && last.id == waiting.id) {
+            return copy(
+                notice = if (last.ok) Notice.Done(waiting.press) else Notice.Refused(last.error),
+                open = null,
+            )
+        }
+        // The reply itself may be lost, including the request id. Look at the task
+        // from the preview, or at the same day's list after taking one off.
+        val todo = state?.todo?.takeIf { fresh && it.taskButtons && it.error == null } ?: return this
+        val tasks = todo.tasks + todo.otherTasks
+        val sent = press ?: return this
+        val done = when (sent) {
+            is Press.TaskAdd -> tasks.any { it.id == sent.preview.id }
+            is Press.TaskRemove -> state.date == sent.day && tasks.none { it.id == sent.id }
+            else -> false
+        }
+        return if (done) copy(notice = Notice.Done(sent), open = null) else this
     }
 
     // --- the buttons ---------------------------------------------------------
@@ -510,13 +534,17 @@ internal class AppModel(
     fun home() {
         timelineJob?.cancel()
         studyJob?.cancel()
+        taskJob?.cancel()
         draftJob?.cancel()
         screen = Screen.Home
     }
 
     fun back() {
-        val at = screen as? Screen.Study
-        if (at?.offer != null) screen = at.copy(offer = null) else home()
+        when (val at = screen) {
+            is Screen.Study -> if (at.offer != null) screen = at.copy(offer = null) else home()
+            is Screen.AddTask -> if (at.offer != null) screen = at.copy(offer = null) else home()
+            else -> home()
+        }
     }
 
     /** `date` null: today, as the laptop has it. */
@@ -630,6 +658,40 @@ internal class AppModel(
         if (at.id != id || press is Press.StudyAdd && press != at.offer) return
         if (card(id)?.pressing != false) return
         press(id, press)
+        home()
+    }
+
+    fun addTask(id: String) {
+        val state = card(id)?.state ?: return
+        if (state.todo?.taskButtons != true || !state.control.enabled) return
+        screen = Screen.AddTask(id, state.date)
+    }
+
+    fun previewTask(title: String, every: String, start: String) {
+        val at = screen as? Screen.AddTask ?: return
+        val card = card(at.id) ?: return
+        val state = card.state ?: return
+        if (at.trying || at.offer != null || card.pressing || state.todo?.taskButtons != true) return
+        val press = Press.TaskTry(at.day, title, every, start)
+        screen = at.copy(trying = true, refused = null, trouble = null)
+        taskJob = viewModelScope.launch {
+            val reply = push(card.laptop, press)
+            val notice = reply.notice(press)
+            val preview = (reply as? Reply.Ok)?.value?.taskPreview
+            if ((screen as? Screen.AddTask)?.id != at.id) return@launch
+            screen = when {
+                notice is Notice.Refused -> at.copy(refused = notice)
+                !notice.good -> at.copy(trouble = reply.trouble() ?: Trouble.NO_ANSWER)
+                preview == null -> at.copy(trouble = Trouble.ODD_ANSWER)
+                else -> at.copy(offer = Press.TaskAdd(press, preview))
+            }
+        }
+    }
+
+    fun pressTask(id: String, offer: Press.TaskAdd) {
+        val at = screen as? Screen.AddTask ?: return
+        if (at.id != id || at.offer != offer || card(id)?.pressing != false) return
+        press(id, offer)
         home()
     }
 

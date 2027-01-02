@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import java.io.File
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -118,6 +119,52 @@ class ConfirmTest {
 
     /** Without what only asks the laptop something. */
     private val sent get() = kid.presses.filter { it.kind() != null }
+
+    @Test
+    fun `a task in your own words is stricter and taking it off can give more`() {
+        start()
+        val todo = Todo(taskButtons = true)
+        laptop(STATE.copy(todo = todo))
+        tap("Add a task")
+        val day = STATE.date
+        val title = "Empty the dishwasher"
+        val tried = Press.TaskTry(day, title, "monday", day)
+        val preview = TaskPreview("3f9c2a1b5d7e8064", title, day, day, day, listOf("monday"), true)
+        screen.onNodeWithText("What needs doing?").performTextInput(title)
+        tap("Choose days")
+        tap("Mon")
+        kid.onPress = { Reply.Ok(Outcome("ok", taskPreview = preview)) }
+        tap("Preview")
+        screen.onNodeWithText("It counts today.").assertIsDisplayed()
+        screen.onNodeWithText("When it counts, the laptop stays in school time until you approve it.").assertIsDisplayed()
+        assertTrue(asked.isEmpty())
+        assertEquals(listOf<Press>(tried), kid.presses)
+        answer = { false }
+        tap("Add")
+        assertEquals(listOf(PressRequest("Kid", PressKind.ADD_TASKS, false)), asked)
+        assertTrue(sent.isEmpty())
+        answer = { true }
+        tap("Add")
+        screen.waitForIdle()
+        assertEquals(listOf<Press>(Press.TaskAdd(tried, preview)), sent)
+
+        laptop(STATE.copy(todo = todo.copy(tasks = listOf(task.copy(id = preview.id, removable = true)))))
+        tapSpoken("Take off: $title")
+        screen.onNodeWithText("Earlier days keep this task.", substring = true).assertIsDisplayed()
+        tap("Cancel")
+        assertEquals(2, asked.size)
+        answer = { false }
+        tapSpoken("Take off: $title")
+        tap("Take off")
+        assertEquals(PressRequest("Kid", PressKind.REMOVE_TASK, true), asked.last())
+        assertEquals(1, sent.size)
+        answer = { true }
+        tapSpoken("Take off: $title")
+        tap("Take off")
+        screen.waitForIdle()
+        assertEquals(Press.TaskRemove(preview.id, title, day), sent.last())
+        assertEquals(2, sent.size)
+    }
 
     @Test
     fun `there is a tap for every kind`() =

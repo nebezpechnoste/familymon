@@ -40,6 +40,7 @@ picks up and validates (`take_requests`).
 
 import json
 import logging
+import re
 import secrets
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
@@ -484,14 +485,19 @@ STUDY_ACTIONS = {
     "study-add": ("day", "list", "picks", "opens", "counts_from"),
     "study-remove": ("day", "task"),
 }
+TASK_ACTIONS = {
+    "task-try": ("day", "title", "every", "start"),
+    "task-add": ("day", "title", "every", "start", "task", "counts_from", "enforced"),
+    "task-remove": ("day", "task"),
+}
 # Those that change nothing: see RoutineStore.last_look.
-LOOKS = ("study-look", "study-try")
+LOOKS = ("study-look", "study-try", "task-try")
 
 
 @dataclass(frozen=True)
 class Request:
     id: str
-    # "start", "stop", "extra", or one of SWITCHES, TODO_ACTIONS or STUDY_ACTIONS
+    # "start", "stop", "extra", or one of SWITCHES, TODO_ACTIONS, STUDY_ACTIONS or TASK_ACTIONS
     action: str
     routine: str | None = None
     until: str | None = None  # "HH:MM"
@@ -502,13 +508,19 @@ class Request:
     picks: tuple[str, ...] = ()  # "week:ID" or "theme:ID"
     opens: bool | None = None
     counts_from: date | None = None
+    title: str | None = None
+    every: str | None = None
+    start: date | None = None
+    enforced: bool | None = None
 
 
 def write_request(directory: Path, action: str, **what: Any) -> str:
     """Drop a request for root to pick up; returns its id. Runs in the
     dashboard, whose one writable directory this is."""
     rid = secrets.token_hex(8)
-    body = json.dumps({"action": action, **{k: v for k, v in what.items() if v is not None}})
+    body = json.dumps(
+        {"action": action, **{k: v for k, v in what.items() if v is not None}}, ensure_ascii=False
+    )
     tmp = directory / f".{rid}.tmp"
     tmp.write_text(body)
     tmp.replace(directory / f"{rid}.json")
@@ -526,6 +538,8 @@ def _read_request(path: Path, now: float) -> Request:
     raw = json.loads(data)
     if isinstance(raw, dict) and raw.get("action") in tuple(STUDY_ACTIONS):
         return _read_study_request(path.stem, raw)
+    if isinstance(raw, dict) and raw.get("action") in tuple(TASK_ACTIONS):
+        return task_request(path.stem, raw)
     if not isinstance(raw, dict) or set(raw) - {
         "action",
         "routine",
@@ -584,6 +598,37 @@ def _read_study_request(rid: str, raw: dict[str, Any]) -> Request:
         got["picks"] = tuple(picks)
         if type(got["opens"]) is not bool:
             raise ValueError("opens is true or false")
+    return Request(rid, action, **got)
+
+
+def task_request(rid: str, raw: dict[str, Any]) -> Request:
+    """Validate the task form at the dashboard and again at the request file."""
+    from familymon.policy.todo_rules import clean_title
+
+    action = raw["action"]
+    if set(raw) != {"action", *TASK_ACTIONS[action]}:
+        raise ValueError("some task details are missing or unexpected")
+    got = {k: v for k, v in raw.items() if k != "action"}
+    for name in ("day", "start", "counts_from"):
+        if name in got:
+            value = got[name]
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+                raise ValueError(f"{name} must be YYYY-MM-DD")
+            got[name] = date.fromisoformat(value)
+    if "task" in got:
+        task = got["task"]
+        if not isinstance(task, str) or not 1 <= len(task) <= 64 or not task.isprintable():
+            raise ValueError("say which task")
+        if action == "task-add" and not re.fullmatch(r"[a-f0-9]{16}", task):
+            raise ValueError("look at the task before adding it")
+    if "title" in got:
+        if not isinstance(got["title"], str):
+            raise ValueError("a task needs a title")
+        got["title"] = clean_title(got["title"])
+        if not isinstance(got["every"], str) or not re.fullmatch(r"[a-z,]{0,80}", got["every"]):
+            raise ValueError("choose which days")
+    if "enforced" in got and type(got["enforced"]) is not bool:
+        raise ValueError("enforced is true or false")
     return Request(rid, action, **got)
 
 

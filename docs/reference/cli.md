@@ -845,6 +845,8 @@ familymonctl todo show [--day YYYY-MM-DD] [--json]
 
 ### todo add
 
+On the dashboard or in the app, [**Add a task**](../operate/today.md#a-task-in-your-own-words) uses the same rules as this command.
+
 ```
 familymonctl todo add TITLE [--every DAYS] [--start YYYY-MM-DD] [--dry-run]
 familymonctl todo add --study-week N [--study-subject S] [--min-right P] [--ask-parent]
@@ -887,6 +889,8 @@ familymonctl todo send-back TASK_ID [--day YYYY-MM-DD]
 `approve` says, as a parent, that the task is done on that day (default today). `send-back` takes back the child's "done" or an approval. The kid gets a desktop notice when it is about today.
 
 ### todo remove
+
+Use **Take off** on the dashboard or in the app for unfinished tasks.
 
 ```
 familymonctl todo remove TASK_ID

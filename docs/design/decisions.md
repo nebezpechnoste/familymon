@@ -467,3 +467,11 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **Which way:** a look starts at home when it can. It uses the line if home gives no answer before the request leaves, or shows a different key. After a reply over the line, it tries home about once a minute, when the host gives new ways, and at once when the line stops answering. A different key at home is named only when the line gives no answer either: it may be a stranger with the same address, or the laptop with a new key. A press goes once by the way that last answered.
 
 **Consequences:** the app in this repository uses the home network. Pairing still needs it. A host can reach paired laptops over its line without Android's home network permission. The card says when the answer came over the line.
+
+## 2027-01-02 · A parent gives tasks in their own words from the dashboard and the app
+
+**Decided:** a parent can add an ordinary task and take off any unfinished task from the dashboard or the Android app. This was asked for by the maintainer: a parent gives tasks from the app, not through the agent.
+
+**What a press means:** the preview says when the task first counts. Root checks the day and recalculates the preview before saving. An unfinished repeating task is taken off from today onwards, so the question comes before the press. In the app, taking a task off can give more time and follows the host's confirmation for that.
+
+**Consequences:** `POST /tasks` uses the existing request folder and calls the same operations as `todo add` and `todo remove`. A preview gives the task its ID, so a second copy of the same add still gives only one task. A lost answer is followed by a read. The laptop advertises the buttons in `/api/state`. The same [checks on who may press](../develop/tamper-resistance.md#who-may-press) apply.

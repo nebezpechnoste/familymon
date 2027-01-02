@@ -142,6 +142,9 @@ internal data class Todo(
     val tasks: List<Task> = emptyList(),
     /** Can tasks from the study app be added? An older familymon does not say, and cannot. */
     val studyTasks: Boolean = false,
+    /** Can this laptop add a task in the parent's words and take off any unfinished task? */
+    val taskButtons: Boolean = false,
+    val otherTasks: List<Task> = emptyList(),
 )
 
 /**
@@ -158,6 +161,7 @@ internal data class Task(
     val counts: Boolean = true,
     val every: List<String>? = null,
     val study: Progress? = null,
+    val removable: Boolean = false,
 ) {
     /** Is it on the list of the day after `day` too, if nobody approves it? */
     fun staysAfter(day: String): Boolean =
@@ -323,13 +327,25 @@ internal data class NewTask(
 
 // --- the buttons -------------------------------------------------------------
 
-/** `preview`: only the answer to [Press.StudyTry] has one. */
+/** The two previews describe what their respective add presses would do. */
 @Serializable
 internal data class Outcome(
     val outcome: String = "",
     val error: String? = null,
     val id: String? = null,
     val preview: Preview? = null,
+    val taskPreview: TaskPreview? = null,
+)
+
+@Serializable
+internal data class TaskPreview(
+    val id: String,
+    val title: String,
+    val start: String,
+    val holdsFrom: String,
+    val firstCount: String?,
+    val every: List<String>? = null,
+    val enforced: Boolean,
 )
 
 @Serializable
@@ -415,6 +431,26 @@ internal sealed interface Press {
         override val fields = mapOf("study" to "remove", "day" to day, "task" to task.id)
     }
 
+    data class TaskTry(val day: String, val title: String, val every: String, val start: String) : Press {
+        override val path = "tasks"
+        override val fields = mapOf(
+            "do" to "try", "day" to day, "title" to title, "every" to every, "start" to start,
+        )
+    }
+
+    data class TaskAdd(val tried: TaskTry, val preview: TaskPreview) : Press {
+        override val path = "tasks"
+        override val fields = tried.fields + mapOf(
+            "do" to "add", "task" to preview.id, "title" to preview.title,
+            "counts_from" to preview.holdsFrom, "enforced" to if (preview.enforced) "1" else "0",
+        )
+    }
+
+    data class TaskRemove(val id: String, val title: String, val day: String) : Press {
+        override val path = "tasks"
+        override val fields = mapOf("do" to "remove", "day" to day, "task" to id)
+    }
+
     data class OpenUntil(val until: LocalTime) : Press {
         override val path = "extra"
         override val fields = mapOf("until" to until.hhmm())
@@ -461,7 +497,7 @@ internal fun parseTime(text: String?): LocalTime? =
 /** What a title from the child's screen may take up here; it is their text, not ours. */
 internal fun childText(text: String): String =
     text.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.trim().let {
-        if (it.length <= 200) it else it.take(200) + "…"
+        if (it.codePointCount(0, it.length) <= 200) it else it.substring(0, it.offsetByCodePoints(0, 200)) + "…"
     }
 
 /** What the parent typed as the address, as the base of all requests. Null when unusable. */

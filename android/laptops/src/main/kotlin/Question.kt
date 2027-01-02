@@ -60,11 +60,20 @@ internal fun Question(card: Card, question: String, onDismiss: () -> Unit, onPre
     }
 }
 
-/** Asks before a task from the study app goes off the list. */
+/** Asks before a task goes off the list. */
 @Composable
-internal fun AskRemove(name: String, task: StudyTask, onDismiss: () -> Unit, onYes: () -> Unit) = Ask(
-    stringResource(R.string.laptops_ask_study_remove, name, childText(task.title)),
-    stringResource(R.string.laptops_remove_do),
+internal fun AskRemove(
+    name: String,
+    title: String,
+    onDismiss: () -> Unit,
+    general: Boolean = true,
+    onYes: () -> Unit,
+) = Ask(
+    stringResource(
+        if (general) R.string.laptops_ask_task_remove else R.string.laptops_ask_study_remove,
+        name, childText(title),
+    ),
+    stringResource(if (general) R.string.laptops_task_take_off else R.string.laptops_remove_do),
     onDismiss,
     onYes,
 ) { Text(stringResource(R.string.laptops_ask_study_remove_text)) }

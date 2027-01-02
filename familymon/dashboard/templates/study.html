@@ -6,51 +6,7 @@
 {% if study.state == 'asking' and not preview and not remove %}<meta http-equiv="refresh" content="3;url=/study">{% endif %}
 <title>familymon — study tasks</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="{{ logo }}">
-<style>
-  :root { --fg: #222; --muted: #666; --bg: #fafafa; --line: #e6e6e6; }
-  * { box-sizing: border-box; }
-  body { font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
-         color: var(--fg); background: var(--bg);
-         max-width: 640px; margin: 1.5rem auto; padding: 0 1rem; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
-           margin-bottom: 0.8rem; }
-  h1 { font-size: 1.3rem; margin: 0; font-weight: 600; }
-  h1 img { vertical-align: -0.4rem; margin-right: 0.55rem; }
-  h2 { font-size: 1.05rem; margin: 0 0 0.4rem; font-weight: 600; overflow-wrap: anywhere; }
-  a { color: #1a3d7a; }
-  small { color: var(--muted); font-size: 0.85rem; }
-  .box { border: 1px solid var(--line); background: #fff; border-radius: 6px;
-         padding: 0.8rem 0.9rem; margin-bottom: 0.8rem; }
-  .box p { margin: 0.4rem 0; }
-  .note { color: var(--muted); }
-  .error { background: #ffe0e0; border-color: #e0a0a0; color: #7a1b1b; }
-  .warning { background: #fff8e0; border: 1px solid #e6d27a; border-radius: 4px; color: #6e5300;
-             padding: 0.4rem 0.7rem; }
-  ul { list-style: none; margin: 0; padding: 0; }
-  li { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-  li:first-child { border-top: 0; }
-  .row { display: flex; gap: 0.7rem; align-items: center; min-height: 3rem; padding: 0.3rem 0; }
-  .row > span { flex: 1; min-width: 0; }
-  .row small { display: block; }
-  label.row { cursor: pointer; }
-  input[type=checkbox], input[type=radio] { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
-  .row > .none { width: 1.25rem; flex: none; }
-  .theme { margin: 0 0 0.4rem 1.95rem; color: var(--muted); }
-  details { margin-left: 1.95rem; }
-  .finished { margin: 0; border-top: 1px solid var(--line); }
-  summary { cursor: pointer; color: var(--muted); padding: 0.4rem 0; }
-  .bar { position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--line);
-         margin: 0 -0.9rem -0.8rem; padding: 0.6rem 0.9rem; border-radius: 0 0 6px 6px;
-         display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
-  .bar label { display: flex; gap: 0.4rem; align-items: center; min-height: 2rem; cursor: pointer; }
-  .bar button { margin-left: auto; }
-  button, .button { font: inherit; padding: 0.55rem 1.1rem; border-radius: 6px; cursor: pointer;
-                    border: 1px solid #ccc; background: #f4f4f4; color: var(--fg);
-                    text-decoration: none; display: inline-block; }
-  button.go { background: #1b6e3a; border-color: #1b6e3a; color: #fff; }
-  button.off { background: #a11; border-color: #a11; color: #fff; }
-  .answer { display: flex; gap: 0.7rem; align-items: center; margin-top: 0.8rem; }
-</style>
+{% include "picker-style.html" %}
 </head>
 <body>
 
@@ -121,12 +77,12 @@
 
 {% elif remove %}
 <div class="box">
-  <h2>Remove "{{ remove.title }}"?</h2>
-  <p>If nothing else on the list is open, the day opens.</p>
+  <h2>Take off "{{ remove.title }}"?</h2>
+  <p>Earlier days keep this task. If this is the last task that counts today, the day may open.</p>
   <form method="post" action="/study" class="answer">
     <input type="hidden" name="day" value="{{ today }}">
     <input type="hidden" name="task" value="{{ remove.id }}">
-    {% if not why_not %}<button name="study" value="remove" class="off">Remove</button>{% endif %}
+    {% if not why_not %}<button name="study" value="remove" class="off">Take off</button>{% endif %}
     <a class="button" href="/study">Keep it</a>
   </form>
 </div>
@@ -193,7 +149,7 @@
   <ul>
     {% for t in study.on_list %}
     <li><div class="row"><span>{{ t.title }}<small>{% if t.total is none %}no numbers yet{% else %}{{ far(t) }}{% endif %}</small></span>
-      {% if not why_not %}<a class="button" href="/study?remove={{ t.id|urlencode }}" aria-label="Remove: {{ t.title }}">Remove</a>{% endif %}</div></li>
+      {% if not why_not %}<a class="button" href="/study?remove={{ t.id|urlencode }}" aria-label="Take off: {{ t.title }}">Take off</a>{% endif %}</div></li>
     {% endfor %}
   </ul>
 </div>

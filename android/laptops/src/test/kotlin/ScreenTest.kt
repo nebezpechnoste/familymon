@@ -122,6 +122,35 @@ class ScreenTest {
     }
 
     @Test
+    fun `task buttons depend on the laptop, even with an empty list`() {
+        val old = Todo(studyTasks = true, tasks = listOf(Task("a", "Bins", removable = true)))
+        show(card(state = STATE.copy(todo = old)), card(SISTER, STATE.copy(todo = Todo(taskButtons = true))))
+        screen.onAllNodesWithText("Add a task").assertCountEquals(1)
+        screen.onNodeWithText("Add study tasks").assertIsDisplayed()
+        screen.onNodeWithText("Take off").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the task preview tells when the task first counts`() {
+        val day = STATE.date
+        val tomorrow = "2027-01-12"
+        val title = "Empty the dishwasher"
+        val tried = Press.TaskTry(day, title, "", day)
+        val preview = TaskPreview("3f9c2a1b5d7e8064", title, day, tomorrow, tomorrow, null, true)
+        var offer by mutableStateOf(Press.TaskAdd(tried, preview))
+        screen.setContent {
+            MaterialTheme {
+                AddTaskPage(Screen.AddTask(KID.id, day, offer = offer), card(), {}, { _, _, _ -> }, {})
+            }
+        }
+        screen.onNodeWithText("It does not count today. Today is open already.").assertIsDisplayed()
+        screen.onNodeWithText("It first counts tomorrow.").assertIsDisplayed()
+        offer = offer.copy(preview = preview.copy(enforced = false))
+        screen.onNodeWithText("The to-do list is switched off", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("It first counts tomorrow.").assertDoesNotExist()
+    }
+
+    @Test
     fun `no routine adds total time, and the card says so`() {
         show(card(state = STATE.copy(limits = Limits(openNow = false, staysClosed = TIME_USED_UP))))
         screen.onNodeWithText("total time is used up", substring = true).assertIsDisplayed()
@@ -425,7 +454,7 @@ class ScreenTest {
         screen.onNodeWithText("Next: 2 tasks").performClick()
         screen.onNodeWithContentDescription("Remove: Finish Week 1").performClick()
         screen.onNodeWithText("Kid: remove “Finish Week 1”?").assertIsDisplayed()
-        screen.onNodeWithText("the day opens", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("the day may open", substring = true).assertIsDisplayed()
         screen.onNodeWithText("Cancel").performClick()
         assertEquals(listOf("preview"), done)
         screen.onNodeWithContentDescription("Remove: Finish Week 1").performClick()

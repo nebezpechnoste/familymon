@@ -118,6 +118,7 @@ internal fun App(
             onAdd = model::add,
             onTimeline = { model.timeline(it, null) },
             onStudy = model::study,
+            onAddTask = model::addTask,
             onChange = model::edit,
             onPairAgain = model::pairAgain,
             onLostSeen = model::forgetNoticeOfLoss,
@@ -149,8 +150,20 @@ internal fun App(
                 if (offer != null) gate.pass({ card(at.id) }, offer) { model.pressStudy(at.id, offer) }
             },
             onRemove = { task ->
-                val press = Press.StudyRemove(task, at.day)
+                val press = if (card(at.id)?.state?.todo?.taskButtons == true) {
+                    Press.TaskRemove(task.id, task.title, at.day)
+                } else Press.StudyRemove(task, at.day)
                 gate.pass({ card(at.id) }, press) { model.pressStudy(at.id, press) }
+            },
+        )
+        is Screen.AddTask -> AddTaskPage(
+            at = at,
+            card = card(at.id),
+            onBack = model::back,
+            onPreview = model::previewTask,
+            onAdd = {
+                val offer = at.offer
+                if (offer != null) gate.pass({ card(at.id) }, offer) { model.pressTask(at.id, offer) }
             },
         )
         is Screen.Edit -> Edit(
@@ -191,6 +204,7 @@ internal fun Home(
     onAdd: () -> Unit = {},
     onTimeline: (String) -> Unit = {},
     onStudy: (String) -> Unit = {},
+    onAddTask: (String) -> Unit = {},
     onChange: (String) -> Unit = {},
     onPairAgain: (String) -> Unit = {},
     onLostSeen: () -> Unit = {},
@@ -260,6 +274,7 @@ internal fun Home(
                         onNoticeSeen = { onNoticeSeen(card.laptop.id) },
                         onTimeline = { onTimeline(card.laptop.id) },
                         onStudy = { onStudy(card.laptop.id) },
+                        onAddTask = { onAddTask(card.laptop.id) },
                         onChange = { onChange(card.laptop.id) },
                         onPairAgain = { onPairAgain(card.laptop.id) },
                     )
@@ -339,6 +354,7 @@ private fun LaptopCard(
     onNoticeSeen: () -> Unit,
     onTimeline: () -> Unit,
     onStudy: () -> Unit,
+    onAddTask: () -> Unit,
     onChange: () -> Unit,
     onPairAgain: () -> Unit,
 ) = Panel(
@@ -376,7 +392,7 @@ private fun LaptopCard(
             val known = Modifier.alpha(if (fresh) 1f else 0.55f)
             Column(known, Arrangement.spacedBy(10.dp)) {
                 Now(card.state)
-                TodoList(card, card.state, fresh, onPress, onStudy)
+                TodoList(card, card.state, fresh, onPress, onStudy, onAddTask)
             }
             if (card.byList && (card.pressing || card.notice != null)) TodoAnswer(card, onNoticeSeen)
             Column(known, Arrangement.spacedBy(10.dp)) {
@@ -613,34 +629,61 @@ private fun TodoList(
     fresh: Boolean,
     onPress: (Press) -> Unit,
     onStudy: () -> Unit,
+    onAddTask: () -> Unit,
 ) {
     val todo = state.todo ?: return
     if (todo.error != null) return Warning(todo.error, title = stringResource(R.string.laptops_todo))
     val buttons = card.trouble == null && state.control.enabled
-    val add = buttons && todo.studyTasks
-    if (todo.tasks.isEmpty() && !add) return
+    val addStudy = buttons && todo.studyTasks
+    val taskButtons = buttons && todo.taskButtons
+    val can = fresh && !card.pressing
+    val other = todo.otherTasks.takeIf { taskButtons }.orEmpty()
+    if (todo.tasks.isEmpty() && !addStudy && !taskButtons) return
+    var removing by rememberSaveable(card.laptop.id, state.date) { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Quiet(stringResource(R.string.laptops_todo))
         for (task in todo.tasks) {
             // So that a finger already on a button never presses that of the task that takes its place.
             key(state.date, task.id) {
-                TaskRow(task, state.date, buttons, fresh && !card.pressing) {
-                    onPress(Press.Approve(task, state.date, it))
+                TaskRow(
+                    task, state.date, buttons, can,
+                    onApprove = { onPress(Press.Approve(task, state.date, it)) },
+                    onRemove = if (taskButtons && task.removable) ({ removing = task.id }) else null,
+                )
+            }
+        }
+        if (other.isNotEmpty()) {
+            Quiet(stringResource(R.string.laptops_task_other_days))
+            for (task in other) key(state.date, task.id) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(childText(task.title), Modifier.weight(1f))
+                    TakeOffButton(task.title, can) { removing = task.id }
                 }
             }
         }
-        if (add) FillRow {
-            OutlinedButton(onStudy, enabled = fresh && !card.pressing) {
+        if (taskButtons || addStudy) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (taskButtons) OutlinedButton(onAddTask, enabled = can) {
+                Text(stringResource(R.string.laptops_task_add))
+            }
+            if (addStudy) OutlinedButton(onStudy, enabled = can) {
                 Text(stringResource(R.string.laptops_study_add_tasks))
             }
         }
+    }
+    val task = (todo.tasks + other).firstOrNull { it.id == removing && it.removable }
+    if (taskButtons && can && task != null) AskRemove(card.laptop.label, task.title, { removing = null }) {
+        removing = null
+        onPress(Press.TaskRemove(task.id, task.title, state.date))
     }
 }
 
 /** The last press was about the to-do list, and there is still a place for it on the card. */
 private val Card.byList
-    get() = (press is Press.Approve || press is Press.StudyAdd || press is Press.StudyRemove) &&
-        state?.todo?.let { it.tasks.isNotEmpty() || it.studyTasks } == true
+    get() = when (press) {
+        is Press.Approve, is Press.StudyAdd, is Press.StudyRemove, is Press.TaskAdd, is Press.TaskRemove ->
+            state?.todo?.let { it.tasks.isNotEmpty() || it.studyTasks || it.taskButtons } == true
+        else -> false
+    }
 
 /** What a press in the to-do list comes to, right under it: the end of the card is far away. */
 @Composable
@@ -670,6 +713,7 @@ private fun TaskRow(
     buttons: Boolean,
     can: Boolean,
     onApprove: (Boolean) -> Unit,
+    onRemove: (() -> Unit)?,
 ) = FlowRow(
     Modifier.fillMaxWidth(),
     Arrangement.SpaceBetween,
@@ -722,6 +766,7 @@ private fun TaskRow(
                 Text(stringResource(R.string.laptops_approve))
             }
         }
+        if (onRemove != null) TakeOffButton(task.title, can, onRemove)
     }
 }
 
@@ -968,7 +1013,9 @@ private fun NoticeBox(notice: Notice, onSeen: () -> Unit) {
                 else stringResource(R.string.laptops_done_study_adds, tasks.size)
             }
             is Press.StudyRemove -> stringResource(R.string.laptops_done_study_remove, childText(p.task.title))
-            Press.StudyLook, is Press.StudyTry -> return // these have a screen of their own
+            is Press.TaskAdd -> stringResource(R.string.laptops_done_study_add, childText(p.preview.title))
+            is Press.TaskRemove -> stringResource(R.string.laptops_done_task_remove, childText(p.title))
+            Press.StudyLook, is Press.StudyTry, is Press.TaskTry -> return // these have a screen of their own
             is Press.OpenUntil -> stringResource(
                 R.string.laptops_done_open,
                 if (p.until.hhmm() == "00:00") stringResource(R.string.laptops_midnight) else p.until.hhmm(),

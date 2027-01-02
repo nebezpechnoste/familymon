@@ -45,7 +45,9 @@ What holds now, and today's totals. Contains no app names and no window titles.
   "todo": {
     "holds": false,
     "error": null,
-    "tasks": [{"id": "3f9c2a1b5d7e8064", "title": "Empty the dishwasher", "state": "claimed", "counts": true, "every": ["monday", "thursday"], "study": null}]
+    "task_buttons": true,
+    "other_tasks": [],
+    "tasks": [{"id": "3f9c2a1b5d7e8064", "title": "Empty the dishwasher", "state": "claimed", "counts": true, "every": ["monday", "thursday"], "study": null, "removable": true}]
   },
   "control": {"enabled": true, "why_not": null, "break_minutes": 30, "opens_laptop": true},
   "last_request": {"id": "9f1c…", "action": "extra", "ok": true, "error": null, "at": "2027-01-11T16:20:04"},
@@ -67,9 +69,11 @@ What holds now, and today's totals. Contains no app names and no window titles.
 | `youtube` | `by_hand`: `block` or `allow` when the parent switched YouTube for the rest of the day, else `null`. `blocked`: whether Chrome blocks it now, for whatever reason; it follows a press by a few seconds. `failing`: three minutes after the press Chrome's policy still says something else. For one button: offer `usual` when `by_hand` is set, else `allow` when `blocked` is true, else `block`. A block by hand outside school time is not in `block`, because it is no lesson block. Missing on a laptop whose familymon cannot do it: show no button |
 | `todo` | Today's [to-do list](../operate/today.md#approve-the-to-do-list). `holds`: the unfinished list, and nothing else, keeps the laptop in school time, as Chrome has it; it follows a press by a few seconds. `block` is then up with the subject "To-do list" and no `until`. `error`: a sentence when the list cannot be read; `tasks` is then empty. In a task, `state` is `open`, `claimed` (the child says it is done) or `approved`. `counts`: it is not approved and counts today; false also for one added after the day had opened, which counts from the next day. `every`: the days on which it comes back, or `null` for a one-off task. `study`: for a [study task](cli.md#study-tasks) an object with `closed` of `total` questions answered, `right` and `first` (right at the first try), `min_right` (percent), `opens`, `finished`, `enough`, `at` (when the study app said so), `fault` (a sentence, or `null`), `themes` and `next`; the numbers and `at` are `null` while there are none. `null` for any other task, and missing in an older familymon. Titles are plain text, never markup. `study_tasks`: study tasks can be added, so offer it ([below](#get-apistudy)); missing in an older familymon. The whole object is missing on a laptop whose familymon cannot do it: show no list |
 | `control` | Whether this client may press buttons, and if not, a sentence that says why. `opens_laptop`: `school` and `free` open a closed laptop; missing in an older familymon, where they do not |
-| `last_request` | How the last press went, or `null`. `id` is that of the press, as its answer gave it. `action` is `start`, `stop`, `extra`, `games-off`, `games-on`, `youtube-block`, `youtube-allow`, `youtube-usual`, `todo-approve`, `todo-send-back`, `study-add` or `study-remove`, or `null` for a request that could not be read. `study=look` and `study=try` change nothing and do not show here |
+| `last_request` | How the last press went, or `null`. `id` is that of the press, as its answer gave it. `action` is `start`, `stop`, `extra`, `games-off`, `games-on`, `youtube-block`, `youtube-allow`, `youtube-usual`, `todo-approve`, `todo-send-back`, `study-add`, `study-remove`, `task-add` or `task-remove`, or `null` for a request that could not be read. Looking and previewing change nothing and do not show here |
 | `heartbeat.status` | `ok`, `stale`, `dead`, `never`, `idle` (nobody logged in) or `watcher_down`; see [Is it recording?](../dashboard/README.md#is-it-recording). `session`, `age_seconds` and `last_capture_at` can be `null` |
 | `seconds_per_category`, `conflicts`, `capture_problems`, `school_break` | Today, as on the page |
+
+`todo.task_buttons` advertises [`POST /tasks`](#post-tasks). Treat a missing flag as false. Show **Add a task** and **Take off** only with this flag, `control.enabled` and a readable list. A task in `tasks` can be taken off when `removable` is true. That includes a repeating task whose occurrence today is approved. `other_tasks` has the unfinished tasks that are not on today's list, with `id`, `title`, `removable: true` and `counts: false`.
 
 ## GET /api/day
 
@@ -161,3 +165,30 @@ The buttons. The body is a form (`application/x-www-form-urlencoded`).
 A time that is no time is `refused` too. Other answers: 400 for an unknown routine, for `games` out of range or, at `/games`, neither `off` nor `on`, for any other value at `/youtube`, `/todo` or `/study`, for a missing `task` or a `day` that is no date, for a missing or wrong field of `/study`, and for none or both of the fields of `/extra`, 413 for a form that is too large (1 KB, at `/study` 4 KB), 403 when this client may not press (the laptop itself, a port from 1024 up, a missing `Origin`), 503 when the install takes no requests. The reason is in `detail`.
 
 What the buttons can do, and who may press them: [tamper resistance](../develop/tamper-resistance.md#who-may-press).
+
+## POST /tasks
+
+The same login, origin, form encoding and outcomes apply. The limit is 4 KB. Send `Accept: application/json`.
+
+| Field | Value |
+|---|---|
+| `do` | `try` to preview, `add` to save the preview, or `remove` to take off an unfinished task of any kind |
+| `day` | Today's `date` from `/api/state`, for all three |
+| `title` | For `try` and `add`, one line of plain text, at most 120 characters after the same cleaning as the command line |
+| `every` | For `try` and `add`, empty for once, `daily`, `weekdays`, `weekends`, or days such as `mon,thu` |
+| `start` | For `try` and `add`, the start date as `YYYY-MM-DD`, today or later on the laptop |
+| `task` | For `add`, the preview's `id`. For `remove`, the task's `id` from the state |
+| `counts_from` | For `add`, the preview's `holds_from` |
+| `enforced` | For `add`, `1` or `0` as the preview's `enforced` was true or false |
+
+After `do=try`, the answer has `task_preview`, null unless the outcome is `ok`:
+
+```json
+{"id": "3f9c2a1b5d7e8064", "title": "Empty the dishwasher", "start": "2027-01-02",
+ "holds_from": "2027-01-03", "every": ["monday", "thursday"],
+ "first_count": "2027-01-04", "enforced": true}
+```
+
+`holds_from` is the earliest date the task can count. `first_count` is the first matching date on or after it, or null if there is no matching date. The task counts today if `enforced` is true and `first_count` is today's date. When enforcement is off the preview still gives the dates, but the task holds nothing. A pending preview leaves the list as it is. Ask for a fresh preview before offering to save it.
+
+The ID in the preview becomes the ID of the new task. Sending the same add with that ID cannot create another task. The ID returned by the **add or remove request** identifies its answer in `last_request`. If the reply was lost, read today's state again and check for the task ID in both `tasks` and `other_tasks`. Never resend a press automatically.

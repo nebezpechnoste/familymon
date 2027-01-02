@@ -24,6 +24,7 @@ Routes:
   POST /games          — no games today, or allow them again
   POST /youtube        — YouTube blocked, allowed or as usual, for today
   POST /todo           — approve a task of today's to-do list, or send it back
+  GET, POST /tasks     — preview and add a task in your own words, or take one off
   GET /study           — pick tasks for that list from the study app (HTML)
   GET /api/study       — the same choice (JSON, for the app)
   POST /study          — look what there is, try, add, or take a task off
@@ -73,9 +74,11 @@ from familymon.policy.routines import (
     BREAK_MINUTES,
     EXTRA_GAMES_MAX,
     ROUTINES,
+    TASK_ACTIONS,
     GamesOff,
     Period,
     RoutineStore,
+    task_request,
 )
 from familymon.policy.study import (
     PICK,
@@ -89,7 +92,7 @@ from familymon.policy.study import (
     when_seen,
 )
 from familymon.policy.todo import TodoStore
-from familymon.policy.todo_rules import TodoError, TodoList
+from familymon.policy.todo_rules import TITLE_MAX, TodoError, TodoList
 from familymon.policy.webblock import (
     CHROME_POLICY_DIR,
     POLICY_FILE_NAME,
@@ -343,6 +346,72 @@ def create_app(
             raise HTTPException(status_code=400, detail="day must be YYYY-MM-DD") from None
         return press(request, f"todo-{form['todo']}", task=form["task"], day=day)
 
+    def task_page(request: Request, **context: Any) -> HTMLResponse:
+        now = datetime.now()
+        return templates.TemplateResponse(
+            request,
+            "tasks.html",
+            {
+                "today": now.date().isoformat(),
+                "tomorrow": (now.date() + timedelta(days=1)).isoformat(),
+                "why_not": _controls(now, request.state.why_not)["control"]["why_not"],
+                "days": DAY_NAMES,
+                "title_max": TITLE_MAX,
+                "draft": {},
+                **context,
+            },
+        )
+
+    @app.get("/tasks", response_class=HTMLResponse)
+    def tasks(
+        request: Request, remove: str | None = None, _authed: str = Depends(auth)
+    ) -> HTMLResponse:
+        if remove is None:
+            return task_page(request)
+        todo = _todo(date.today(), holds=False)
+        task = next(
+            (
+                t
+                for t in (*todo["tasks"], *todo["other_tasks"])
+                if t["id"] == remove and t["removable"]
+            ),
+            None,
+        )
+        return task_page(request, remove=task, error=todo["error"] or (None if task else _GONE))
+
+    @app.post("/tasks")
+    def change_tasks(
+        request: Request,
+        _authed: str = Depends(auth),
+        form: dict[str, list[str]] = Depends(_picker_form),
+    ) -> Response:
+        action = "task-" + form.get("do", [""])[0]
+        if action not in TASK_ACTIONS:
+            raise HTTPException(status_code=400, detail="choose preview, add or take off")
+        try:
+            what, draft = _task_fields(action, form)
+        except ValueError as e:
+            if _wants_json(request):
+                raise HTTPException(status_code=400, detail=str(e)) from None
+            return task_page(request, error=str(e))
+        if action != "task-try":
+            return press(request, action, **what)
+        rid, outcome, last = ask_root(request, action, **what)
+        if _wants_json(request):
+            return JSONResponse(
+                {
+                    "id": rid,
+                    "outcome": outcome,
+                    "error": last.get("error"),
+                    "task_preview": last.get("preview"),
+                }
+            )
+        if outcome == "ok":
+            return task_page(request, preview=last["preview"], draft=draft, tried=what)
+        return task_page(
+            request, draft=draft, error=_STUDY_TROUBLE.get(outcome) or last.get("error")
+        )
+
     def study_page(request: Request, status_code: int = 200, **more: Any) -> HTMLResponse:
         now = datetime.now()
         got = _study(now)
@@ -390,7 +459,7 @@ def create_app(
     def change_study(
         request: Request,
         _authed: str = Depends(auth),
-        form: dict[str, list[str]] = Depends(_study_form),
+        form: dict[str, list[str]] = Depends(_picker_form),
     ) -> Response:
         do = form.get("study", [""])[0]
         if do not in ("look", "try", "add", "remove"):
@@ -496,6 +565,8 @@ _NOTICES = {
     "youtube-usual": "The usual rules for YouTube apply again.",
     "todo-approve": "Approved.",
     "todo-send-back": "Sent back: not done yet.",
+    "task-add": "Added to the to-do list.",
+    "task-remove": "Taken off the to-do list.",
     "study-add": "Added to the to-do list.",
     "study-remove": "Removed from the to-do list.",
     "pending": "The laptop is still working on it.",
@@ -527,14 +598,44 @@ async def _button_form(request: Request) -> dict[str, str]:
     return {k: fields[k][0][: 64 if k == "task" else 20] for k in known if k in fields}
 
 
-async def _study_form(request: Request) -> dict[str, list[str]]:
-    """The fields of the forms at /study, where one may come several times."""
+async def _picker_form(request: Request) -> dict[str, list[str]]:
+    """The fields of task forms, where some may come several times."""
     body = b""
     async for chunk in request.stream():
         body += chunk
         if len(body) > 4096:
             raise HTTPException(status_code=413, detail="form too large")
-    return parse_qs(body.decode("ascii", "replace"))
+    return parse_qs(body.decode("ascii", "replace"), keep_blank_values=True)
+
+
+def _task_fields(action: str, form: dict[str, list[str]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Resolve the form's day choices and pass the same fields the root reader checks."""
+    what = {k: form[k][0] for k in TASK_ACTIONS[action] if k in form}
+    draft = {}
+    if action == "task-try":
+        every, start = what.get("every"), what.get("start")
+        days = form.get("days", [])
+        if every == "chosen":
+            if not days or any(day not in DAY_NAMES for day in days):
+                raise ValueError("Choose at least one day of the week.")
+            what["every"] = ",".join(day for day in DAY_NAMES if day in days)
+        if start in ("today", "tomorrow"):
+            try:
+                day = date.fromisoformat(what.get("day", ""))
+                what["start"] = (day + timedelta(days=start == "tomorrow")).isoformat()
+            except ValueError, OverflowError:
+                raise ValueError("Choose a start date.") from None
+        elif start == "date":
+            what["start"] = form.get("date", [""])[0]
+        draft = {"every": every, "start": start, "days": days}
+        if start == "date":
+            draft["date"] = what["start"]
+    if what.get("enforced") in ("0", "1"):
+        what["enforced"] = what["enforced"] == "1"
+    checked = task_request("", {"action": action, **what})
+    if "title" in what:
+        what["title"] = draft["title"] = checked.title
+    return what, draft
 
 
 def _study_fields(do: str, form: dict[str, list[str]]) -> dict[str, Any]:
@@ -605,6 +706,8 @@ def _refusal(last: dict[str, Any] | None, now: datetime, about: str = "") -> str
         "extra": "Not given",
         "todo-approve": "Not changed on the list",
         "todo-send-back": "Not changed on the list",
+        "task-add": "Not added",
+        "task-remove": "Not taken off",
         "study-look": "Not asked",
         "study-try": "Not added",
         "study-add": "Not added",
@@ -689,24 +792,34 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
 
 def _todo(day: date, *, holds: bool) -> dict[str, Any]:
     """The list of `day`. `holds` is Chrome's side of it, as for the school block."""
-    error, due = None, ()
+    error, todo = None, TodoList()
     try:
-        due = TodoStore(todo_path()).load().due(day)
+        todo = TodoStore(todo_path()).load()
     except (TodoError, OSError) as e:
         log.warning("to-do list: %s", e)
         error = _NO_LIST
     numbers = load_numbers(study_path())
+    due = todo.due(day)
+    listed = {d.task.id for d in due}
+    unfinished = {t.id: t for t in todo.unfinished()}
     return {
         "holds": holds,
         "error": error,
         # Tasks can be added at /study: the policy names a study app.
         "study_tasks": study_list_path().exists(),
+        "task_buttons": True,
+        "other_tasks": [
+            {"id": t.id, "title": t.title, "removable": True, "counts": False}
+            for t in unfinished.values()
+            if t.id not in listed
+        ],
         "tasks": [
             {
                 "id": d.task.id,
                 "title": d.task.title,
                 "state": d.state,
                 "counts": d.holds,
+                "removable": d.task.id in unfinished,
                 "every": [DAY_NAMES[i] for i in d.task.weekdays] or None,
                 "study": (
                     summary(d.task.study, numbers, sent_back=d.sent_back)

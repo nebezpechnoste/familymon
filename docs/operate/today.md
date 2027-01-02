@@ -14,7 +14,7 @@ One-off changes that end by themselves, at the latest at midnight. The timetable
 | More minutes for games | **+15**, **+30** or **+60 min games**: [more](#more-game-time-today) |
 | No games for the rest of the day, and everything else as usual | **No games today**: [more](#no-games-today) |
 | No YouTube for the rest of the day, or YouTube although it is school time | **Block YouTube** or **Allow YouTube**: [more](#youtube-today) |
-| To say that a task on the to-do list is done | **Approve**: [more](#approve-the-to-do-list) |
+| To give a task, take it off, or say it is done | **Add a task**, **Take off**, **Approve** ([more](#approve-the-to-do-list)) |
 | To end a routine | **Back to schedule**, or **End the break** |
 
 **On your phone:** the [Android app](../../android/README.md) has the same buttons on each laptop's card. Where this page says "on the dashboard", you can use it too. It differs in this:
@@ -188,7 +188,7 @@ With the [to-do list](../reference/cli.md#todo) switched on (`todo.enabled` in t
 
 **On the dashboard or in the app:** press **Approve** beside the task. **Send back** takes it back. The kid is told each time.
 
-**Ask your agent:** "The dishwasher is done", "Put 'buy bananas' on the list for tomorrow." Tasks are added and removed by the agent or with a command, those from the study app also [on the dashboard](#a-task-from-the-study-app):
+**Ask your agent:** "The dishwasher is done" or "Put 'buy bananas' on the list for tomorrow." The commands are:
 
 ```bash
 sudo familymonctl todo show
@@ -202,9 +202,15 @@ Your child sees the same tasks under **My to-do list** in the start menu of the 
 
 **Check:** the box at the top of the dashboard no longer says "School time until the to-do list is approved".
 
+### A task in your own words
+
+On the dashboard or in the app, press **Add a task**. Write what needs doing, choose the days and when it starts, then **Preview**. The preview says whether it counts today, when it first counts, and whether the list is switched off. Press **Add** when it says what you want. The task appears on the child's list when due, without a notification.
+
+**Take off** asks before removing an unfinished task, including a repeating or a study task. Earlier days keep it. If it was the last task that counted today, the day may open.
+
 ### A task from the study app
 
-**On the dashboard:** press **Add study tasks** under the to-do list, tick weeks or themes, press **Next**, read what will happen, and press **Add** ([step by step](../dashboard/README.md#the-to-do-list)). **Remove** is on the same page. Your child gets no message; the task is on their list.
+**On the dashboard:** press **Add study tasks** under the to-do list, tick weeks or themes, press **Next**, read what will happen, and press **Add** ([step by step](../dashboard/README.md#the-to-do-list)). **Take off** is on the same page. Your child gets no message; the task is on their list.
 
 **Does it count today?** Yes, if it is school time at that moment, by the timetable or because you switched it on, or if something on the list still holds the day. Otherwise today is open already and is not closed again: the task counts from tomorrow. This is also so in a long gap between two lessons and while Free time is on. To make it count today, press **School time** first.
 

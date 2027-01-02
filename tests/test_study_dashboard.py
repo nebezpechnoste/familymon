@@ -816,7 +816,7 @@ def test_through_the_page(ready):
     task = _tasks()[0].id
     assert f'href="/study?remove={task}"' in page
     page = _get(ready, f"/study?remove={task}")
-    assert "If nothing else on the list is open, the day opens." in page
+    assert "Earlier days keep this task" in page and "the day may open" in page
     r = _post(ready, headers=ORIGIN, study="remove", day=TODAY, task=task)
     assert r.headers["location"] == "/?notice=study-remove"
     assert _tasks() == ()

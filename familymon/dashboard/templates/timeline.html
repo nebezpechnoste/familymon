@@ -50,8 +50,9 @@
                     margin-top: 0.6rem; }
   .routine .games { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
   .routine .extra span { color: var(--muted); font-size: 0.85rem; }
-  .routine button { font: inherit; padding: 0.45rem 0.9rem; border-radius: 6px;
+  .routine button, .routine a.button { font: inherit; padding: 0.45rem 0.9rem; border-radius: 6px;
                     border: 1px solid #ccc; background: #f4f4f4; cursor: pointer; }
+  .routine a.button { display: inline-block; color: var(--fg); text-decoration: none; }
   .routine button.on { background: #1a3d7a; border-color: #1a3d7a; color: #fff; }
   .routine button.games-today { background: #0073d1; border-color: #0073d1; color: #fff; }
   .routine button.youtube { background: #c00; border-color: #c00; color: #fff; }
@@ -64,7 +65,7 @@
   .routine ul.todo small { color: var(--muted); }
   .routine ul.todo .claimed small { color: #6e5300; font-weight: 600; }
   .routine ul.todo small.study { display: block; }
-  .routine form.study { margin: 0.3rem 0 0.9rem; }
+  .routine .add-tasks { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.3rem 0 0.9rem; }
   .routine ul.todo .approved .what { color: var(--muted); }
   .routine button.approve { background: #1b6e3a; border-color: #1b6e3a; color: #fff; }
   .routine .note { color: var(--muted); font-size: 0.85rem; margin-top: 0.5rem; }
@@ -185,7 +186,7 @@
   </div>
   {% if routine.todo.error %}
   <div class="error">{{ routine.todo.error }}</div>
-  {% elif routine.todo.tasks or (routine.todo.study_tasks and routine.enabled) %}
+  {% elif routine.todo.tasks or routine.enabled %}
   <div><strong>To-do list</strong></div>
   {% if routine.todo.tasks %}
   <ul class="todo">
@@ -201,15 +202,30 @@
         {% if t.state != 'approved' %}<button name="todo" value="approve" class="approve" aria-label="Approve: {{ t.title }}">Approve</button>{% endif %}
         {% if t.state != 'open' %}<button name="todo" value="send-back" aria-label="Send back: {{ t.title }}">Send back</button>{% endif %}
       </form>
+      {% if t.removable %}<a class="button" href="/tasks?remove={{ t.id|urlencode }}" aria-label="Take off: {{ t.title }}">Take off</a>{% endif %}
       {% endif %}
     </li>
     {% endfor %}
   </ul>
   {% endif %}
-  {% if routine.todo.study_tasks and routine.enabled %}
-  <form method="post" action="/study" class="study">
-    <button name="study" value="look">Add study tasks</button>
-  </form>
+  {% if routine.enabled %}
+  {% if routine.todo.other_tasks %}
+  <div>On other days</div>
+  <ul class="todo">
+    {% for t in routine.todo.other_tasks %}
+    <li><span class="what">{{ t.title }}</span>
+      <a class="button" href="/tasks?remove={{ t.id|urlencode }}" aria-label="Take off: {{ t.title }}">Take off</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <div class="add-tasks">
+    <a class="button" href="/tasks">Add a task</a>
+    {% if routine.todo.study_tasks %}
+    <form method="post" action="/study">
+      <button name="study" value="look">Add study tasks</button>
+    </form>
+    {% endif %}
+  </div>
   {% endif %}
   {% endif %}
   {% if routine.enabled %}

@@ -23,7 +23,7 @@ enum class PressKind {
     /** Of a task on the to-do list. */
     APPROVE, SEND_BACK,
 
-    /** Of tasks from the study app. */
+    /** Of tasks on the to-do list, including study tasks. */
     ADD_TASKS, REMOVE_TASK,
 
     /**
@@ -55,9 +55,9 @@ internal fun Press.kind(): PressKind? = when (this) {
     }
     is Press.OpenUntil -> PressKind.OPEN_UNTIL
     is Press.Approve -> if (on) PressKind.APPROVE else PressKind.SEND_BACK
-    is Press.StudyAdd -> PressKind.ADD_TASKS
-    is Press.StudyRemove -> PressKind.REMOVE_TASK
-    Press.StudyLook, is Press.StudyTry -> null
+    is Press.StudyAdd, is Press.TaskAdd -> PressKind.ADD_TASKS
+    is Press.StudyRemove, is Press.TaskRemove -> PressKind.REMOVE_TASK
+    Press.StudyLook, is Press.StudyTry, is Press.TaskTry -> null
 }
 
 /** `routine` as the contract has it; null for one that it does not know yet. */
