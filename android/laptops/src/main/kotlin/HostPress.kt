@@ -108,16 +108,16 @@ class PlannedPress internal constructor(
     /** What to ask the parent, the same as the card would ask the host. */
     val request: PressRequest,
     private val seen: List<Any?>,
-    private val doubt: Press?,
+    private val open: Int?,
 ) {
     internal var result: Deferred<PressResult>? = null
 
-    /** Does the yes still cover it? `card` has just been read, and `doubt` is the open press of before. */
-    internal fun holds(card: Card, at: LocalDateTime, doubt: Press?): Boolean {
+    /** Does the yes still cover it? `card` has just been read. */
+    internal fun holds(card: Card, at: LocalDateTime): Boolean {
         val now = card.state ?: return false
         return when {
             wish.on(now) != press -> false // its end or the day is over
-            card.undecided && doubt != this.doubt -> false // it may still change what this one ends
+            card.undecided && card.open != open -> false // it may still change what this one ends
             request.mayGiveMore -> press.seen(now) == seen
             else -> !press.mayGiveMore(card.known(at))
         }
@@ -129,7 +129,7 @@ internal fun Card.plan(wish: LaptopPress, at: LocalDateTime): PlannedPress? {
     val now = state?.takeIf { answers(at) && it.control.enabled } ?: return null
     val press = wish.on(now) ?: return null
     val request = PressRequest(laptop.label, press.kind()!!, press.mayGiveMore(known(at)))
-    return PlannedPress(laptop, wish, press, request, press.seen(now), doubt)
+    return PlannedPress(laptop, wish, press, request, press.seen(now), open)
 }
 
 /** What a yes to giving more hangs on: what the press ends, and what it opens. */
@@ -139,16 +139,17 @@ private fun Press.Switch.seen(now: State): List<Any?> = listOf(
 )
 
 private fun LaptopPress.on(now: State): Press.Switch? = when (this) {
-    is LaptopPress.SchoolTime -> now.until(until)?.let { Press.Switch(SCHOOL, end(SCHOOL, it)) }
-    is LaptopPress.Break -> now.until(until)?.let { Press.Switch(BREAK, end(BREAK, it)) }
+    is LaptopPress.SchoolTime -> now.until(until)?.let { Press.Switch(SCHOOL, it) }
+    is LaptopPress.Break -> now.until(until)?.let { Press.Switch(BREAK, it) }
     LaptopPress.EndBreak -> Press.Switch(END_BREAK)
     LaptopPress.BackToSchedule -> Press.Switch(SCHEDULE)
 }
 
-/** The laptop takes only a time, and would take it for one of its own day. */
+/** The laptop takes only a time, would take it for one of its own day, and does not know midnight. */
 private fun State.until(end: LocalDateTime) = clock()?.toLocalDateTime()?.let { now ->
-    val minute = end.truncatedTo(ChronoUnit.MINUTES)
-    minute.toLocalTime().takeIf { minute > now && minute <= now.toLocalDate().midnight() }
+    val midnight = now.toLocalDate().midnight()
+    val last = end.truncatedTo(ChronoUnit.MINUTES).takeIf { it <= midnight }?.coerceAtMost(midnight.minusMinutes(1))
+    last?.takeIf { it > now }?.toLocalTime()
 }
 
 private fun LocalDate.midnight() = plusDays(1).atStartOfDay()
@@ -162,10 +163,12 @@ internal fun State.facts(): LaptopFacts? {
             limits == null -> LaptopOpen.NOT_KNOWN
             limits.staysClosed == TIME_USED_UP -> LaptopOpen.TIME_USED_UP
             limits.openNow -> LaptopOpen.OPEN
-            // An older laptop does not say `staysClosed`, so it may be closed by its hours as well.
-            control.opensLaptop && limits.staysClosed == null && routine?.active in setOf(BREAK, BEDTIME) ->
-                LaptopOpen.CLOSED_BY_HAND
-            else -> LaptopOpen.CLOSED
+            limits.staysClosed != null -> LaptopOpen.CLOSED
+            // An older laptop never says so, and may be closed by its hours as well.
+            !control.opensLaptop -> LaptopOpen.CLOSED
+            routine?.active in setOf(BREAK, BEDTIME) -> LaptopOpen.CLOSED_BY_HAND
+            // Its figures can be a minute old: they are still from a break that is over.
+            else -> LaptopOpen.NOT_KNOWN
         },
         openUntil = limits?.takeIf { it.openNow }?.openUntil
             ?.let { if (it == "24:00") day.midnight() else parseTime(it)?.let(day::atTime) },

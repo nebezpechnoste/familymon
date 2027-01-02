@@ -286,7 +286,7 @@ when (val result = laptops.send(planned)) { … }
    | `LaptopFacts` | |
    |---|---|
    | `clock` | the laptop's own clock with its offset, at `asOf`. All times below are by it. Work out the end from it, not from the phone's clock: the parent can be abroad |
-   | `open`, `openUntil` | `OPEN` with the closing time (midnight is 00:00 of the next day), `CLOSED`, `CLOSED_BY_HAND` (only by a break or a bedtime), `TIME_USED_UP`, or `NOT_KNOWN`. During a break the laptop does not say when it closes for the day. They can be a minute old |
+   | `open`, `openUntil` | `OPEN` with the closing time (midnight is 00:00 of the next day), `CLOSED`, `CLOSED_BY_HAND` (only by a break or a bedtime), `TIME_USED_UP`, or `NOT_KNOWN`, also for up to a minute after a break or a bedtime by hand has ended. During a break the laptop does not say when it closes for the day. They can be a minute old |
    | `byHand` | what a parent switched on, until when, and for a break what goes on `then` |
    | `takesPresses`, `whyNot` | false when the laptop takes no press from here now, and its own sentence about that, or null. Leave it out of the question |
    | `opensForSchool` | false with an older familymon: school time is "done" there, but a closed laptop stays closed. Do not offer it. Such a laptop says `CLOSED` also when only a break or a bedtime closes it |

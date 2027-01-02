@@ -102,7 +102,7 @@ private fun soon(): LocalTime {
  * Midnight is no time a routine takes. For a bedtime that is the rest of the day. School time and
  * free time need an end to keep the laptop open that long, and a break needs one anyway.
  */
-internal fun end(routine: String, picked: LocalTime): LocalTime? = when {
+private fun end(routine: String, picked: LocalTime): LocalTime? = when {
     picked != LocalTime.MIDNIGHT -> picked
     routine == BEDTIME -> null
     else -> LocalTime.of(23, 59)

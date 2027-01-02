@@ -38,6 +38,9 @@ internal enum class Trouble { NO_ANSWER, WRONG_KEY, WRONG_PASSWORD, TOO_MANY_TRI
 internal sealed interface Notice {
     val good get() = false
 
+    /** More may be heard of the press. */
+    val isOpen get() = this is StillWorking || this == NotKnown
+
     data class Done(val press: Press) : Notice {
         override val good get() = true
     }
@@ -61,13 +64,18 @@ internal data class Card(
     val readAt: LocalDateTime? = null,
     val trouble: Trouble? = null,
     val troubleSince: LocalDateTime? = null,
+    /** A press of this phone is under way, and no other one is taken. */
     val pressing: Boolean = false,
-    /** The last one sent from here: `pressing` and `notice` are about it. */
+    /** Its number once it is sent. Null while the laptop is only read for it: nothing has left yet. */
+    val sending: Int? = null,
+    /** The last one sent from here: `sending` and `notice` are about it. */
     val press: Press? = null,
     val notice: Notice? = null,
-    /** A press was sent of which nobody knows yet what it did. It outlives `notice`. */
-    val undecided: Boolean = false,
+    /** The number of a press that was sent and of which nobody knows yet what it did. It outlives `notice`. */
+    val open: Int? = null,
 ) {
+    val undecided get() = open != null
+    val looking get() = pressing && sending == null
     val fresh get() = state != null && trouble == null
 
     /**
@@ -79,12 +87,6 @@ internal data class Card(
 
     /** The state, unless it may have changed since or is about to: also while a press is undecided. */
     fun known(at: LocalDateTime): State? = state.takeIf { answers(at) && !undecided }
-
-    /** The notice is about a press of which more may be heard. */
-    val isWaiting get() = notice is Notice.StillWorking || notice == Notice.NotKnown
-
-    /** The press that is [undecided]. */
-    val doubt get() = press.takeIf { undecided }
 
     private companion object {
         const val TWO_READS = 25L // one every ten seconds, and the time for the answer
@@ -199,6 +201,7 @@ internal class AppModel(
 
     private val dashboards = mutableMapOf<String, Pair<Laptop, Dashboard?>>()
     private val reading = mutableMapOf<String, Mutex>()
+    private var sent = 0
     private var timelineJob: Job? = null
     private var studyJob: Job? = null
     private var draftJob: Job? = null
@@ -290,10 +293,10 @@ internal class AppModel(
     }
 
     /** The laptop does one press after the other, so one that it has done ends the doubt. */
-    private fun Card.undecidedAfter(notice: Notice) = when {
-        notice is Notice.StillWorking || notice == Notice.NotKnown -> true
-        notice.good -> false
-        else -> undecided
+    private fun Card.openAfter(number: Int, notice: Notice) = when {
+        notice.isOpen -> number
+        notice.good -> null
+        else -> open
     }
 
     /** Any other id is an earlier press, or one from another phone, and answers nothing here. */
@@ -302,7 +305,7 @@ internal class AppModel(
         val last = state?.lastRequest?.takeIf { it.id != null && it.id == open.id } ?: return this
         return copy(
             notice = if (last.ok) Notice.Done(open.press) else Notice.Refused(last.error),
-            undecided = false,
+            open = null,
         )
     }
 
@@ -312,18 +315,24 @@ internal class AppModel(
     fun press(id: String, press: Press) {
         val card = card(id) ?: return
         if (card.pressing) return
-        change(id) { it.copy(pressing = true, press = press, notice = null) }
-        viewModelScope.launch { carryOut(card.laptop, press) }
+        val number = starts(id, press)
+        viewModelScope.launch { carryOut(card.laptop, press, number) }
+    }
+
+    private fun starts(id: String, press: Press): Int = (++sent).also { number ->
+        change(id) { it.copy(pressing = true, sending = number, press = press, notice = null) }
     }
 
     /** `tell` gets what the card says of it, as soon as it does. */
-    private suspend fun carryOut(laptop: Laptop, press: Press, tell: (Notice) -> Unit = {}) {
+    private suspend fun carryOut(laptop: Laptop, press: Press, number: Int, tell: (Notice) -> Unit = {}) {
         val id = laptop.id
         val reply = dashboard(laptop)?.press(press) ?: Reply.NoAnswer(sent = false)
         val notice = reply.notice(press)
         cardTrouble(id, reply)
         read(id)
-        change(id) { it.copy(pressing = false, notice = notice, undecided = it.undecidedAfter(notice)).settled() }
+        change(id) {
+            it.copy(pressing = false, sending = null, notice = notice, open = it.openAfter(number, notice)).settled()
+        }
         val shown = card(id)?.notice ?: notice
         tell(shown)
         if (shown.good) {
@@ -346,30 +355,25 @@ internal class AppModel(
         var known: PressResult = PressResult.NothingHappened
         val card = card(id)
         if (card?.laptop != laptop || card.pressing) return told.apply { complete(known) }
-        change(id) { it.copy(pressing = true, press = planned.press, notice = null) }
+        // Until something is sent, the card is still about the press before, and may hear of it.
+        change(id) { it.copy(pressing = true) }
         viewModelScope.launch {
             read(id)
-            val read = card(id)?.takeIf { it.laptop == laptop && it.answers(now()) }
-            if (read == null) {
-                if (card.isWaiting) backTo(card)
-                else change(id) { it.copy(pressing = false, notice = Notice.NothingHappened) }
-            } else if (planned.holds(read, now(), card.doubt)) {
+            val read = card(id)?.takeIf { it.looking } ?: return@launch // typed anew meanwhile
+            if (read.laptop != laptop || !read.answers(now())) {
+                change(id) {
+                    if (it.notice?.isOpen == true) it.copy(pressing = false)
+                    else it.copy(pressing = false, press = planned.press, notice = Notice.NothingHappened)
+                }
+            } else if (planned.holds(read, now())) {
                 known = PressResult.NotKnown // until there is an answer
-                carryOut(laptop, planned.press) { told.complete(it.result()) }
+                carryOut(laptop, planned.press, starts(id, planned.press)) { told.complete(it.result()) }
             } else {
-                known = PressResult.Changed
-                backTo(card)
+                known = PressResult.Changed // the host says so
+                change(id) { it.copy(pressing = false) }
             }
         }.invokeOnCompletion { told.complete(known) } // also when the model is cleared
         return told
-    }
-
-    /** Nothing was sent, and the host says so. The card is about the press `before` again, and what became of that. */
-    private fun backTo(before: Card) {
-        val id = before.laptop.id
-        val notice = before.notice?.takeUnless { it.good }
-        change(id) { it.copy(pressing = false, press = before.press, notice = notice).settled() }
-        card(id)?.notice?.takeIf { it.good }?.let { viewModelScope.launch { fade(id, it) } }
     }
 
     private fun Reply<Outcome>.notice(press: Press): Notice = when (this) {
@@ -665,7 +669,7 @@ internal class AppModel(
             if (known.any { it.laptop.id == laptop.id }) {
                 known.map {
                     // A press on its way is still that, whatever is typed here meanwhile.
-                    if (it.laptop.id == laptop.id) fresh.copy(undecided = it.undecided || it.pressing) else it
+                    if (it.laptop.id == laptop.id) fresh.copy(open = it.sending ?: it.open) else it
                 }
             } else {
                 known + fresh

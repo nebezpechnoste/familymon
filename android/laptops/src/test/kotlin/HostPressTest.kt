@@ -88,7 +88,7 @@ class HostPressTest {
         assertEquals(
             listOf(
                 LaptopOpen.NOT_KNOWN to null, LaptopOpen.OPEN to at(21), LaptopOpen.OPEN to at(0).plusDays(1),
-                LaptopOpen.OPEN to null, LaptopOpen.CLOSED to null, LaptopOpen.CLOSED to null,
+                LaptopOpen.OPEN to null, LaptopOpen.NOT_KNOWN to null, LaptopOpen.CLOSED to null,
                 LaptopOpen.CLOSED_BY_HAND to null, LaptopOpen.CLOSED to null, LaptopOpen.TIME_USED_UP to null,
             ),
             listOf(
@@ -129,9 +129,12 @@ class HostPressTest {
         fun both(time: LocalTime?) = listOf(time, time)
         assertEquals(both(LocalTime.of(17, 20)), sent(at(17, 20).plusSeconds(5)))
         assertEquals("the latest end there is", both(LocalTime.of(23, 59)), sent(at(0).plusDays(1)))
+        assertEquals(both(LocalTime.of(23, 59)), sent(at(23, 59)))
         for (no in listOf(at(0), at(16), at(16, 20), at(0, 1).plusDays(1), at(17).minusDays(1))) {
             assertEquals("$no", both(null), sent(no))
         }
+        laptop(STATE.copy(now = "2027-01-11T23:59:20+01:00"))
+        assertEquals("nothing is left of the day", both(null), sent(at(0).plusDays(1)))
         laptop(STATE.copy(now = ""))
         assertEquals(both(null), sent(at(17)))
     }
@@ -331,6 +334,87 @@ class HostPressTest {
         laptop(STATE.copy(lastRequest = LastRequest("b", ok = true)))
         assertEquals(Notice.Done(card.press!!), card.notice)
         assertFalse(card.undecided)
+    }
+
+    @Test
+    fun `what the look before says of an earlier press counts already`() = test {
+        fun TestScope.pending() {
+            laptop(STATE)
+            kid.onPress = { Reply.Ok(Outcome("pending", id = "a")) }
+            model.press(KID.id, Press.Switch(BEDTIME))
+            runCurrent()
+            assertTrue(card.undecided)
+            kid.state = Reply.Ok(STATE.copy(lastRequest = LastRequest("a", false, "why")))
+        }
+        val before = plan(LaptopPress.Break(at(17)))
+        pending()
+        kid.onPress = { Reply.Ok(Outcome("refused", "no")) }
+        assertEquals("nothing is open any more", PressResult.Refused("no"), send(before))
+        assertFalse(card.undecided)
+        pending()
+        val after = plan(LaptopPress.Break(at(17)))
+        kid.onPress = { Reply.Ok(Outcome("refused", "no")) }
+        assertEquals(PressResult.Refused("no"), send(after))
+        assertFalse(card.undecided)
+    }
+
+    @Test
+    fun `the same press twice is two`() = test {
+        kid.onPress = { Reply.NoAnswer(sent = true) }
+        model.press(KID.id, Press.Switch(BEDTIME))
+        runCurrent()
+        val planned = plan(LaptopPress.SchoolTime(at(22)))
+        model.press(KID.id, Press.Switch(BEDTIME))
+        runCurrent()
+        assertEquals(PressResult.Changed, send(planned))
+        val again = plan(LaptopPress.SchoolTime(at(22)))
+        kid.onPress = { Reply.Ok(Outcome("refused", "no")) }
+        model.press(KID.id, Press.Switch(FREE)) // it changes nothing of what the yes was for
+        runCurrent()
+        assertTrue(card.undecided)
+        kid.onPress = { Reply.Ok(Outcome("ok")) }
+        assertEquals(PressResult.Done, send(again))
+    }
+
+    @Test
+    fun `a laptop typed anew during the look gets nothing, and its card knows of nothing`() = test {
+        kid.onPress = { Reply.Ok(Outcome("pending", id = "a")) }
+        for (password in listOf("typed", "secret")) {
+            model.edit(KID.id)
+            model.change { it.copy(password = "secret") }
+            model.next()
+            runCurrent()
+            val look = CompletableDeferred<Unit>()
+            kid.onState = { look.await() }
+            val planned = plan(LaptopPress.Break(at(17)))
+            assertNull(send(planned))
+            assertTrue(card.pressing)
+            model.edit(KID.id)
+            model.change { it.copy(password = password) }
+            model.next()
+            kid.onState = {}
+            look.complete(Unit)
+            runCurrent()
+            assertEquals(PressResult.NothingHappened, send(planned))
+            assertEquals(Card(card.laptop, card.state, card.readAt), card)
+        }
+        assertTrue(kid.presses.isEmpty())
+    }
+
+    @Test
+    fun `another name during the look does not leave the card busy`() = test {
+        val look = CompletableDeferred<Unit>()
+        kid.onState = { look.await() }
+        val planned = plan(LaptopPress.Break(at(17)))
+        assertNull(send(planned))
+        model.edit(KID.id)
+        model.change { it.copy(label = "Other") }
+        model.next()
+        kid.onState = {}
+        look.complete(Unit)
+        runCurrent()
+        assertEquals(PressResult.NothingHappened, send(planned))
+        assertFalse(card.pressing)
     }
 
     @Test
