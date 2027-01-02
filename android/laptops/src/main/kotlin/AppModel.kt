@@ -9,20 +9,27 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -75,6 +82,8 @@ internal data class Card(
     val notice: Notice? = null,
     /** The number of a press that was sent and of which nobody knows yet what it did. It outlives `notice`. */
     val open: Int? = null,
+    /** The last answer was over the line. */
+    val away: Boolean = false,
 ) {
     val undecided get() = open != null
     val fresh get() = state != null && trouble == null
@@ -164,20 +173,24 @@ private fun Reply<*>.trouble(): Trouble? = when (this) {
     Reply.TooOld -> Trouble.TOO_OLD
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class AppModel(
     private val store: Store,
-    private val connect: (HttpUrl, Laptop) -> Dashboard = ::LaptopClient,
+    private val connect: (HttpUrl, Laptop) -> Dashboard = { address, laptop -> LaptopClient(address, laptop) },
     private val keyAt: suspend (HttpUrl) -> String? = ::readKey,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     val now: () -> LocalDateTime = LocalDateTime::now,
+    private val connectAway: (HttpUrl, Laptop, AwayLine) -> Dashboard = ::LaptopClient,
 ) : ViewModel() {
     private val _cards = MutableStateFlow<List<Card>?>(null)
 
     /** Null until the stored laptops are read. */
     val cards: StateFlow<List<Card>?> = _cards
 
+    private val _networkAllowed = MutableStateFlow<Boolean?>(null)
+
     /** May the app talk to the home network? Null until somebody has looked. One for the whole module. */
-    val networkAllowed = MutableStateFlow<Boolean?>(null)
+    val networkAllowed: StateFlow<Boolean?> = _networkAllowed
 
     /** As far as known, Android does not ask any more and only its settings help. */
     var networkRefused by mutableStateOf(false)
@@ -200,7 +213,32 @@ internal class AppModel(
      */
     val accepted: SharedFlow<String> = _accepted
 
-    private val dashboards = mutableMapOf<String, Pair<Laptop, Dashboard?>>()
+    private class Ways(val fromHost: LaptopWays, val home: Boolean)
+
+    private val available = MutableStateFlow(Ways(HOME_WAYS, home = true))
+
+    fun useWays(ways: LaptopWays) {
+        if (ways !== available.value.fromHost) {
+            available.value = Ways(ways, ways.home && networkAllowed.value != false)
+        }
+    }
+
+    fun allowHome(allowed: Boolean) {
+        _networkAllowed.value = allowed
+        val via = available.value
+        val home = via.fromHost.home && allowed
+        if (home != via.home) available.value = Ways(via.fromHost, home)
+    }
+
+    private class Dashboards(
+        val laptop: Laptop,
+        val ways: Ways,
+        val home: Dashboard?,
+        val away: Dashboard?,
+        var homeAt: LocalDateTime? = null,
+    )
+
+    private val dashboards = mutableMapOf<String, Dashboards>()
     private val reading = mutableMapOf<String, Mutex>()
     private var numbers = 0
     private var timelineJob: Job? = null
@@ -220,12 +258,63 @@ internal class AppModel(
     private fun change(id: String, how: (Card) -> Card) =
         _cards.update { all -> all?.map { if (it.laptop.id == id) how(it) else it } }
 
-    private fun dashboard(laptop: Laptop): Dashboard? {
+    private fun dashboards(laptop: Laptop, via: Ways): Dashboards {
         val known = dashboards[laptop.id]
-        if (known != null && known.first == laptop) return known.second
-        val made = parseAddress(laptop.address)?.let { connect(it, laptop) }
-        dashboards[laptop.id] = laptop to made
-        return made
+        if (known != null && known.laptop == laptop && known.ways == via) return known
+        val address = parseAddress(laptop.address)
+        return Dashboards(
+            laptop,
+            via,
+            address?.takeIf { via.home }?.let { connect(it, laptop) },
+            address?.let { at -> via.fromHost.away?.let { connectAway(at, laptop, it) } },
+        ).also { dashboards[laptop.id] = it }
+    }
+
+    private fun Reply<*>.answered() = this !is Reply.NoAnswer && this != Reply.WrongKey
+
+    private fun heard(laptop: Laptop, away: Boolean, reply: Reply<*>) {
+        if (reply.answered()) change(laptop.id) { if (it.laptop == laptop) it.copy(away = away) else it }
+    }
+
+    private suspend fun checkWays(via: Ways) {
+        currentCoroutineContext().ensureActive()
+        if (via !== available.value) throw CancellationException("ways changed")
+    }
+
+    private suspend fun <T> look(laptop: Laptop, via: Ways, ask: suspend Dashboard.() -> Reply<T>): Reply<T> {
+        checkWays(via)
+        val paths = dashboards(laptop, via)
+        val home = paths.home
+        val away = paths.away
+        val at = now()
+        val homeDue = paths.homeAt?.let { at < it || at >= it.plusSeconds(HOME_AGAIN) } ?: true
+        val tryHome = home != null && (away == null || card(laptop.id)?.away != true || homeDue)
+        if (tryHome) {
+            paths.homeAt = at
+            val reply = home.ask()
+            checkWays(via)
+            heard(laptop, away = false, reply)
+            if (away == null || reply.answered() || reply == Reply.NoAnswer(sent = true)) return reply
+        }
+        val remote = away?.ask() ?: Reply.NoAnswer(sent = false)
+        checkWays(via)
+        heard(laptop, away = true, remote)
+        return if (tryHome && remote == Reply.WrongKey) Reply.NoAnswer(sent = false) else remote
+    }
+
+    private suspend fun <T> look(laptop: Laptop, ask: suspend Dashboard.() -> Reply<T>): Reply<T> =
+        available.mapLatest { look(laptop, it, ask) }.first()
+
+    /** One way for a press, even when nothing comes back. */
+    private suspend fun push(laptop: Laptop, press: Press): Reply<Outcome> {
+        val via = available.value
+        val paths = dashboards(laptop, via)
+        val away = card(laptop.id)?.away == true
+        val path = if (away) paths.away else paths.home
+        val reply = path?.press(press) ?: Reply.NoAnswer(sent = false)
+        currentCoroutineContext().ensureActive()
+        heard(laptop, away, reply)
+        return reply
     }
 
     // --- reading -------------------------------------------------------------
@@ -237,13 +326,16 @@ internal class AppModel(
      * while another one does waits for its turn: two would ask with a wrong password twice as often.
      */
     suspend fun poll() = polling.withLock {
-        _cards.map { all -> all?.map { it.laptop.id } }.distinctUntilChanged().collectLatest { ids ->
-            coroutineScope {
-                ids?.forEach { id ->
-                    launch {
-                        while (true) {
-                            if (card(id)?.pressing != true) read(id)
-                            delay(POLL)
+        val ids = _cards.map { all -> all?.map { it.laptop.id } }.distinctUntilChanged()
+        ids.combine(available, ::Pair).collectLatest { (laptops, via) ->
+            if (via.home || via.fromHost.away != null) {
+                coroutineScope {
+                    laptops?.forEach { id ->
+                        launch {
+                            while (true) {
+                                if (card(id)?.pressing != true) read(id, via)
+                                delay(POLL)
+                            }
                         }
                     }
                 }
@@ -264,14 +356,17 @@ internal class AppModel(
     }
 
     /** The laptop as it was asked, if it gave an answer to that login; else null. */
-    private suspend fun read(id: String): Laptop? = reading.getOrPut(id, ::Mutex).withLock {
+    private suspend fun read(id: String): Laptop? = available.mapLatest { read(id, it) }.first()
+
+    private suspend fun read(id: String, via: Ways): Laptop? = reading.getOrPut(id, ::Mutex).withLock {
         val card = card(id) ?: return@withLock null
         // Ten wrong passwords shut the phone out, so one is where asking stops.
         if (card.trouble == Trouble.WRONG_PASSWORD) return@withLock null
         if (card.trouble == Trouble.TOO_MANY_TRIES &&
             card.troubleSince?.plusSeconds(WAIT_SECONDS)?.isAfter(now()) == true
         ) return@withLock null
-        val reply = dashboard(card.laptop)?.state() ?: Reply.NoAnswer(sent = false)
+        if (!via.home && via.fromHost.away == null) return@withLock null
+        val reply = look(card.laptop, via) { state() }
         change(id) { c ->
             if (c.laptop != card.laptop) return@change c // edited meanwhile
             if (reply is Reply.Ok && reply.value.api <= API_VERSION) {
@@ -327,7 +422,7 @@ internal class AppModel(
     /** `tell` gets what the card says of it, as soon as it does. */
     private suspend fun carryOut(laptop: Laptop, press: Press, number: Int, tell: (Notice) -> Unit = {}) {
         val id = laptop.id
-        val reply = dashboard(laptop)?.press(press) ?: Reply.NoAnswer(sent = false)
+        val reply = push(laptop, press)
         val notice = reply.notice(press)
         cardTrouble(id, reply)
         read(id)
@@ -424,7 +519,7 @@ internal class AppModel(
         timelineJob?.cancel()
         screen = Screen.Timeline(id, date)
         timelineJob = viewModelScope.launch {
-            val reply = dashboard(laptop)?.day(date) ?: Reply.NoAnswer(sent = false)
+            val reply = look(laptop) { day(date) }
             if (reply is Reply.WrongPassword) {
                 change(id) { it.copy(trouble = Trouble.WRONG_PASSWORD, troubleSince = now()) }
             }
@@ -459,27 +554,26 @@ internal class AppModel(
             day = card.state?.date ?: at.day, looking = true, offer = null, refused = null, trouble = null,
         )
         studyJob = viewModelScope.launch {
-            val laptop = dashboard(card.laptop)
-            val reply = laptop?.press(Press.StudyLook) ?: Reply.NoAnswer(sent = false)
+            val reply = push(card.laptop, Press.StudyLook)
             val notice = reply.notice(Press.StudyLook)
             when {
                 notice is Notice.Refused -> onStudy { it.copy(refused = notice) }
                 notice == Notice.NothingHappened -> studyTrouble(at.id, reply)
             }
-            if (laptop != null && notice != Notice.NothingHappened) withTimeoutOrNull(STUDY_WAIT) {
+            if (notice != Notice.NothingHappened) withTimeoutOrNull(STUDY_WAIT) {
                 // Until the laptop has begun, it still tells of the time before.
                 if (!notice.good && notice !is Notice.Refused) delay(STUDY_POLL)
-                while (readStudy(at.id, laptop) && notice !is Notice.Refused) delay(STUDY_POLL)
+                while (readStudy(card.laptop) && notice !is Notice.Refused) delay(STUDY_POLL)
             }
             onStudy { it.copy(looking = false) }
         }
     }
 
     /** Is there more to wait for? */
-    private suspend fun readStudy(id: String, laptop: Dashboard): Boolean {
-        val reply = laptop.study()
+    private suspend fun readStudy(laptop: Laptop): Boolean {
+        val reply = look(laptop) { study() }
         if (reply !is Reply.Ok) {
-            studyTrouble(id, reply)
+            studyTrouble(laptop.id, reply)
             return false
         }
         val list = reply.value
@@ -508,7 +602,7 @@ internal class AppModel(
         val press = Press.StudyTry(at.day, list, at.ticked.toList(), at.opens)
         screen = at.copy(trying = true, refused = null, trouble = null)
         studyJob = viewModelScope.launch {
-            val reply = dashboard(laptop)?.press(press) ?: Reply.NoAnswer(sent = false)
+            val reply = push(laptop, press)
             val notice = reply.notice(press)
             val preview = (reply as? Reply.Ok)?.value?.preview
             when {
@@ -604,6 +698,7 @@ internal class AppModel(
 
     private fun readCode(draft: Draft) {
         flaw(draft)?.let { return fail(it) }
+        if (!available.value.home) return fail(DraftError.NO_ANSWER)
         work {
             val pin = keyAt(parseAddress(draft.address)!!)
             when {
@@ -616,6 +711,7 @@ internal class AppModel(
     }
 
     private fun logIn(draft: Draft) {
+        if (!available.value.home) return fail(DraftError.NO_ANSWER)
         if (draft.user.isBlank() || draft.password.isEmpty()) return fail(DraftError.NO_LOGIN)
         val laptop = Laptop(
             id = draft.id ?: UUID.randomUUID().toString(),
@@ -696,5 +792,6 @@ internal class AppModel(
         val STUDY_POLL = 2.seconds
         val STUDY_WAIT = 60.seconds
         const val WAIT_SECONDS = 60L
+        const val HOME_AGAIN = 60L
     }
 }

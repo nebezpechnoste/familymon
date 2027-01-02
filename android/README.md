@@ -198,6 +198,7 @@ The app has three modules. Each has its code in `src/main/kotlin` and its tests 
 | **`laptops/`** | Everything about the laptops |
 | `Model.kt` | The API's data, addresses, small text helpers |
 | `Client.kt` | The connection: the key check and the kinds of answers |
+| `Away.kt` | The host's ways to a laptop and the socket for TLS over a line |
 | `Store.kt` | The encrypted file |
 | `AppModel.kt` | When to read, what a press came to, pairing |
 | `LaptopsTab.kt` | All of it as one composable: permission, back key, reading only while visible |
@@ -231,7 +232,7 @@ Your version catalogue `libs` needs these names, as in [`gradle/libs.versions.to
 
 Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receiver for updates come with the modules. They need no R8 rules of their own.
 
-**`LaptopsTab(file, title, top, foot, confirm, onPasswordAccepted)`** fills the place it gets, with a title bar of its own. In a `Scaffold`, give it the padding and mark that as used: `Modifier.padding(inside).consumeWindowInsets(inside)`. It takes its colours from your `MaterialTheme`.
+**`LaptopsTab(file, title, top, foot, confirm, ways, onPasswordAccepted)`** fills the place it gets, with a title bar of its own. In a `Scaffold`, give it the padding and mark that as used: `Modifier.padding(inside).consumeWindowInsets(inside)`. It takes its colours from your `MaterialTheme`.
 
 - `file`: put it into `noBackupFilesDir`, and switch backup off in your manifest. Its key in the key store is called `laptops`, so give yours another name.
 - `top` and `foot` stand above and below the cards. Give null when there is nothing to show.
@@ -241,13 +242,13 @@ Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receive
 - Its model belongs to the `ViewModelStoreOwner` around it. That has to outlive a change of tabs: the activity, or a navigation destination with saved state. Otherwise a press on its way is cut off, and nobody learns whether it worked.
 - Your activity needs `android:windowSoftInputMode="adjustResize"`, or the keyboard covers the password field.
 
-**`rememberLaptops(file, asking)`** gives you the same laptops for a screen of your own: what each says, in a line or two, and [presses of your own](#press-from-a-screen-of-your-own). It draws nothing. Call it where the screen is composed: it asks every 10 seconds, only while it is composed, the app is in front and `asking` is true. You decide that: give false on mobile data, where no laptop can answer.
+**`rememberLaptops(file, asking, ways)`** gives you the same laptops for a screen of your own: what each says, in a line or two, and [presses of your own](#press-from-a-screen-of-your-own). It draws nothing. Call it where the screen is composed: it asks every 10 seconds, only while it is composed, the app is in front and `asking` is true.
 
 | `Laptops` | |
 |---|---|
 | `lines` | a `LaptopLine` for each, null until they are read from the file |
 | `plan()`, `send()` | [a press from your own button](#press-from-a-screen-of-your-own) |
-| `network`, `allow()` | `ASK` or `DENIED`: the app may not use the home network, and nobody is asked. Call `allow()` only when the parent presses a button: it shows Android's question, or the settings |
+| `network`, `allow()` | `ASK` or `DENIED`: the app may not use the home network. A line can still reach a laptop. Call `allow()` only when the parent presses a button: it shows Android's question, or the settings |
 
 | `LaptopLine` | |
 |---|---|
@@ -256,13 +257,14 @@ Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receive
 | `now`, `figures` | the sentences of the card, shorter: `now` is what holds, the most important first ("School block is up: Maths", or "On schedule" when nothing else is to be said), `figures` is game time and closing time |
 | `openTasks`, `claimedTasks` | on the to-do list: not done yet and counting today; said to be done and waiting for you |
 | `asOf` | the time of all these. **They hold only with `ANSWERS`.** Else show them in grey with their time, or not at all. Nothing is kept when the app ends |
+| `away` | the last answer came over the away line. The card says so beside the time |
 | `since` | since when it is `NO_ANSWER` or `FAULT`. With `NO_ANSWER` and no `asOf` it is only when the app first asked: do not say "off since" |
 | `faults` | for red: what `FAULT` is, or that a laptop which answers does not record now. Distractions in lessons and the number of failed pictures of the day are only on the card. A `FAULT` stays when nobody asks any more: without `asking` show it as old |
 | `facts` | `LaptopFacts` for a press of your own: see below. Null unless it is `ANSWERS` |
 
 A laptop that you know and that is missing in `lines` was removed, or the file could not be read any more. The tab says which.
 
-**`LaptopPage(file, laptopKey, asking, title, top, confirm, onPasswordAccepted, onBack)`** is the card of one laptop, the one that the tab shows, with its buttons and everything that they lead to. It fills the place it gets, like the tab, and has an arrow back.
+**`LaptopPage(file, laptopKey, asking, title, top, confirm, onPasswordAccepted, ways, onBack)`** is the card of one laptop, the one that the tab shows, with its buttons and everything that they lead to. It fills the place it gets, like the tab, and has an arrow back.
 
 - `onBack` is called from the arrow, from the back key on the card, and when the laptop is not paired (any more). Inside, the back key goes back to the card.
 - Without `asking` the card is grey, its buttons are off, and pulling the page down asks nobody. Say why in `top`.
@@ -270,6 +272,14 @@ A laptop that you know and that is missing in `lines` was removed, or the file c
 - It closes what was open in the tab about another laptop, also a pairing that is not finished.
 
 Give all three the same `file` and the same `ViewModelStoreOwner`. Then they share one model: a laptop is asked once, however many of them are on the screen, and a wrong password is not tried twice.
+
+### Reach a paired laptop away from home
+
+Give all three the same `ways`. The default is `LaptopWays()`, for the home network alone. If the host can open a line, give `LaptopWays(home = onHomeNetwork, away = line)`. Keep that instance while the ways are the same, for example with `remember(onHomeNetwork, line)`. Give a new one when the ways change. Keep `asking` true on mobile data if a line can reach the laptops.
+
+`AwayLine.open(key)` gets the paired key as 64 lower-case hex digits. It blocks off the main thread until the line is ready. Throw `IOException` if it fails, and end the wait when interrupted. Its `AwayStream` carries bytes in order in both directions. Reads and writes may wait. `close()` must promptly release both, including when either is blocked. The module sends TLS over those bytes and checks the paired key before it sends a password or a request. Opening the line and connecting with TLS share a 12-second limit.
+
+A look tries home first if home is available and Android allows it. It tries the line if home shows a different key or gives no answer before anything was sent. After a reply over the line, it uses the line for looks and tries home again in about a minute, or when `ways` changes. If neither way answers, the card says the laptop is unreachable. A press goes once by the way that last answered, if that way is available. Pairing needs the home network.
 
 ### Press from a screen of your own
 
@@ -321,7 +331,7 @@ With `TIME_USED_UP` school time is on afterwards, but the laptop stays closed.
 | `NotKnown` | sent, and no answer came. Show what the laptop says now. **Do not send it again by yourself** |
 | `StillWorking` | the laptop took it and was not ready. Its card says later what came of it; `send` does not |
 
-- Call all of it on the main thread. `send` takes a second as a rule, and two minutes at the very most when the connection hangs.
+- Call all of it on the main thread. `send` takes a second as a rule, and longer when a connection hangs.
 - A plan is good for one yes and goes out once. When your screen is gone, the press goes on. Keep the `PlannedPress` and call `send` with it again: you get the same answer, and nothing is sent. For "again" make a new plan and ask again.
 - The laptop cannot check what you saw. If somebody else presses in the moment between the last look and your press, yours still counts.
 
@@ -340,5 +350,5 @@ Names of resources begin with `laptops_` and `update_`. Use other names: an app'
 ## Not there yet
 
 - Notifications. First planned: a distraction during a lesson.
-- Use away from home. The phone has to be in the same network as the laptop.
+- Use away from home in this app. A host app can [give the library a line](#reach-a-paired-laptop-away-from-home).
 - Pairing with a QR code instead of comparing.

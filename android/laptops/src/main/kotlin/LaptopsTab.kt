@@ -23,7 +23,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.File
-import kotlinx.coroutines.flow.collectLatest
 
 /** Whether the app may talk to the home network, and if not, how to get there. */
 enum class Network {
@@ -63,6 +62,7 @@ private const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
  *   one. It gets the laptop's key, a SHA-256 in hex. Anybody can pair a computer of their own and
  *   knows its password, so it proves something only for a key that the host knew before. It is not
  *   called when the laptop does not answer at once or the tab has left the screen meanwhile.
+ * @param ways how to reach paired laptops. Give the same ways to the tab, page and host's lines.
  */
 @Composable
 fun LaptopsTab(
@@ -71,8 +71,20 @@ fun LaptopsTab(
     top: (@Composable () -> Unit)?,
     foot: (@Composable () -> Unit)?,
     confirm: suspend (PressRequest) -> Boolean,
+    ways: LaptopWays = HOME_WAYS,
     onPasswordAccepted: (laptopKey: String) -> Unit = {},
-) = LaptopsTab(laptopsModel(file), title, top, foot, confirm, onPasswordAccepted)
+) = LaptopsTab(laptopsModel(file), title, top, foot, confirm, onPasswordAccepted, ways)
+
+/** Keeps calls with a positional password callback. */
+@Composable
+fun LaptopsTab(
+    file: File,
+    title: String,
+    top: (@Composable () -> Unit)?,
+    foot: (@Composable () -> Unit)?,
+    confirm: suspend (PressRequest) -> Boolean,
+    onPasswordAccepted: (laptopKey: String) -> Unit,
+) = LaptopsTab(file, title, top, foot, confirm, ways = HOME_WAYS, onPasswordAccepted = onPasswordAccepted)
 
 /** One for each file in the `LocalViewModelStoreOwner`, whatever of this module asks for it. */
 @Composable
@@ -87,8 +99,9 @@ internal fun LaptopsTab(
     foot: (@Composable () -> Unit)?,
     confirm: suspend (PressRequest) -> Boolean,
     onPasswordAccepted: (laptopKey: String) -> Unit = {},
+    ways: LaptopWays = HOME_WAYS,
 ) {
-    val home = homeNetwork(model)
+    val home = homeNetwork(model, ways = ways)
     Accepted(model, onPasswordAccepted)
     val cards by model.cards.collectAsStateWithLifecycle()
     BackHandler(model.screen != Screen.Home) { model.back() }
@@ -100,6 +113,8 @@ internal fun LaptopsTab(
         top = top,
         foot = foot,
         confirm = confirm,
+        reachable = home.reachable,
+        offerNetwork = ways.home,
         onAllow = home.allow,
     )
 }
@@ -110,38 +125,38 @@ internal fun Accepted(model: AppModel, onPasswordAccepted: (laptopKey: String) -
     LaunchedEffect(model) { model.accepted.collect { accepted(it) } }
 }
 
-internal class HomeNetwork(val network: Network, val allow: () -> Unit)
+internal class HomeNetwork(val network: Network, val reachable: Boolean, val allow: () -> Unit)
 
 /** Reads the laptops while this is on the screen and `asking`, if the app may. */
 @Composable
-internal fun homeNetwork(model: AppModel, asking: Boolean = true): HomeNetwork {
+internal fun homeNetwork(model: AppModel, asking: Boolean = true, ways: LaptopWays): HomeNetwork {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(model, ways) { model.useWays(ways) }
     LaunchedEffect(model, lifecycle, asking) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            model.networkAllowed.value = context.mayUseNetwork() // it may have changed in the settings
-            model.networkAllowed.collectLatest { if (it == true && asking) model.poll() }
+            model.allowHome(context.mayUseNetwork()) // it may have changed in the settings
+            if (asking) model.poll()
         }
     }
     val allowed by model.networkAllowed.collectAsStateWithLifecycle()
     val explains = { activity?.shouldShowRequestPermissionRationale(PERMISSION) == true }
     val asked = remember { Asked() }
     val ask = rememberLauncherForActivityResult(RequestPermission()) {
-        model.networkAllowed.value = it
+        model.allowHome(it)
         // Android stops asking after the second no, and from then on only the settings help. It does
         // not say so, and a question that was only closed looks the same. But `explains` is true
         // between the first no and the second, and a no without a question comes at once.
         val atOnce = SystemClock.elapsedRealtime() - asked.at < AT_ONCE
         model.networkRefused = !it && !explains() && (asked.explained || atOnce)
     }
-    return HomeNetwork(
-        when {
-            allowed ?: context.mayUseNetwork() -> Network.ALLOWED
-            model.networkRefused -> Network.DENIED
-            else -> Network.ASK
-        },
-    ) {
+    val network = when {
+        allowed ?: context.mayUseNetwork() -> Network.ALLOWED
+        model.networkRefused -> Network.DENIED
+        else -> Network.ASK
+    }
+    return HomeNetwork(network, ways.away != null || ways.home && network == Network.ALLOWED) {
         if (model.networkRefused) {
             context.openSettings()
         } else {

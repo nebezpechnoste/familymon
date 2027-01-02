@@ -66,6 +66,7 @@ class ConfirmTest {
     private fun laptop(state: State) {
         kid.state = Reply.Ok(state)
         model.refresh()
+        screen.waitForIdle()
         screen.waitUntil { !model.refreshing && model.cards.value!!.single().run { this.state == state && !pressing } }
         screen.waitForIdle()
     }

@@ -77,6 +77,8 @@ data class LaptopLine(
     val faults: List<String>,
     /** For a press of the host's own; only with [LaptopReach.ANSWERS]. */
     val facts: LaptopFacts? = null,
+    /** Its last answer came over the away line. */
+    val away: Boolean = false,
 )
 
 /** Everything here is for the main thread. */
@@ -101,8 +103,8 @@ class Laptops internal constructor(
         model.cards.value?.find { it.laptop.pin == key }?.plan(press, model.now())
 
     /**
-     * Sends it, after the parent's yes, and waits for what became of it: a second as a rule, two
-     * minutes at the very most. The laptop is read once more before. If the press could then give
+     * Sends it, after the parent's yes, and waits for what became of it: a second as a rule.
+     * The laptop is read once more before. If the press could then give
      * more than the yes was for, it is not sent ([PressResult.Changed]).
      *
      * The laptop's card shows it like a press of its own, and its buttons are off meanwhile. It goes
@@ -114,17 +116,19 @@ class Laptops internal constructor(
 
 /**
  * The paired laptops: what they say, and presses of the host's own. While this is on the screen and
- * `asking`, each is asked every ten seconds. `asking` false, for example on mobile data, asks nobody.
+ * `asking`, each is asked every ten seconds. `asking` false asks nobody.
  *
  * @param file the same as for [LaptopsTab], and so is the `LocalViewModelStoreOwner`: then they
  *   share one model, and no laptop is asked twice.
+ * @param ways how to reach them, as for [LaptopsTab].
  */
 @Composable
-fun rememberLaptops(file: File, asking: Boolean): Laptops = rememberLaptops(laptopsModel(file), asking)
+fun rememberLaptops(file: File, asking: Boolean, ways: LaptopWays = HOME_WAYS): Laptops =
+    rememberLaptops(laptopsModel(file), asking, ways)
 
 @Composable
-internal fun rememberLaptops(model: AppModel, asking: Boolean): Laptops {
-    val home = homeNetwork(model, asking)
+internal fun rememberLaptops(model: AppModel, asking: Boolean, ways: LaptopWays = HOME_WAYS): Laptops {
+    val home = homeNetwork(model, asking, ways)
     val cards by model.cards.collectAsStateWithLifecycle()
     // An answer grows old also when no other one comes.
     var looks by remember { mutableIntStateOf(0) }
@@ -166,6 +170,7 @@ private fun Card.line(at: LocalDateTime): LaptopLine {
             else -> emptyList()
         },
         facts = state?.takeIf { answers(at) }?.facts(),
+        away = away,
     )
 }
 
@@ -195,7 +200,7 @@ private fun named(name: Int, value: String) = "${stringResource(name)}: $value"
  * The card of one laptop, the same as in [LaptopsTab], with everything that its buttons lead to:
  * timeline, study tasks, changing it. It fills the place it is given and has its own title bar.
  *
- * `file`, `asking` and the `LocalViewModelStoreOwner` are as for [rememberLaptops]; without
+ * `file`, `asking`, `ways` and the `LocalViewModelStoreOwner` are as for [rememberLaptops]; without
  * `asking` the card is grey and its buttons are off. `title`, `top`, `confirm`,
  * `onPasswordAccepted` and what the activity needs are as for [LaptopsTab]. What was open in the
  * tab about another laptop is closed, also one that is being added.
@@ -213,8 +218,22 @@ fun LaptopPage(
     top: (@Composable () -> Unit)?,
     confirm: suspend (PressRequest) -> Boolean,
     onPasswordAccepted: (laptopKey: String) -> Unit = {},
+    ways: LaptopWays = HOME_WAYS,
     onBack: () -> Unit,
-) = LaptopPage(laptopsModel(file), laptopKey, asking, title, top, confirm, onPasswordAccepted, onBack)
+) = LaptopPage(laptopsModel(file), laptopKey, asking, title, top, confirm, onPasswordAccepted, ways, onBack)
+
+/** Keeps calls with a positional back callback. */
+@Composable
+fun LaptopPage(
+    file: File,
+    laptopKey: String,
+    asking: Boolean,
+    title: String,
+    top: (@Composable () -> Unit)?,
+    confirm: suspend (PressRequest) -> Boolean,
+    onPasswordAccepted: (laptopKey: String) -> Unit = {},
+    onBack: () -> Unit,
+) = LaptopPage(file, laptopKey, asking, title, top, confirm, onPasswordAccepted, ways = HOME_WAYS, onBack = onBack)
 
 @Composable
 internal fun LaptopPage(
@@ -225,9 +244,10 @@ internal fun LaptopPage(
     top: (@Composable () -> Unit)?,
     confirm: suspend (PressRequest) -> Boolean,
     onPasswordAccepted: (laptopKey: String) -> Unit = {},
+    ways: LaptopWays = HOME_WAYS,
     onBack: () -> Unit,
 ) {
-    val home = homeNetwork(model, asking)
+    val home = homeNetwork(model, asking, ways)
     Accepted(model, onPasswordAccepted)
     val all by model.cards.collectAsStateWithLifecycle()
     val cards = all ?: return
@@ -248,6 +268,8 @@ internal fun LaptopPage(
         confirm = confirm,
         at = at,
         reading = asking,
+        reachable = home.reachable,
+        offerNetwork = ways.home,
         onBack = onBack,
         onAllow = home.allow,
     )

@@ -95,6 +95,8 @@ internal fun App(
     at: Screen = model.screen,
     reading: Boolean = true,
     onBack: (() -> Unit)? = null,
+    reachable: Boolean = network == Network.ALLOWED,
+    offerNetwork: Boolean = true,
     onAllow: () -> Unit,
 ) {
     val gate = rememberGate(model.now, confirm)
@@ -124,6 +126,8 @@ internal fun App(
             foot = foot,
             place = place,
             reading = reading,
+            reachable = reachable,
+            offerNetwork = offerNetwork,
             onBack = onBack,
         )
         is Screen.Timeline -> Timeline(
@@ -196,6 +200,8 @@ internal fun Home(
     place: LazyListState = rememberLazyListState(),
     reading: Boolean = true,
     onBack: (() -> Unit)? = null,
+    reachable: Boolean = network == Network.ALLOWED,
+    offerNetwork: Boolean = true,
 ) {
     // "<laptop id> <question>", as text so that a turned phone keeps the question open.
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
@@ -213,7 +219,7 @@ internal fun Home(
             )
         },
     ) { inside ->
-        PullToRefreshBox(refreshing, onRefresh, Modifier.padding(inside).fillMaxSize(), enabled = reading) {
+        PullToRefreshBox(refreshing, onRefresh, Modifier.padding(inside).fillMaxSize(), enabled = reading && reachable) {
             LazyColumn(
                 Modifier.fillMaxSize(),
                 place,
@@ -227,7 +233,7 @@ internal fun Home(
                     }
                 }
                 if (top != null) item { Box(Modifier.wide()) { top() } }
-                if (network != Network.ALLOWED && !cards.isNullOrEmpty()) item {
+                if (offerNetwork && network != Network.ALLOWED && !cards.isNullOrEmpty()) item {
                     NetworkRequest(network, onAllow, Modifier.wide())
                 }
                 if (cards != null && cards.isEmpty()) item {
@@ -247,7 +253,7 @@ internal fun Home(
                 items(cards.orEmpty(), key = { it.laptop.id }) { card ->
                     LaptopCard(
                         card,
-                        reading && network == Network.ALLOWED,
+                        reading && reachable,
                         Modifier.wide(),
                         onAsk = { asking = "${card.laptop.id} $it" },
                         onPress = { onPress(card.laptop.id, it) },
@@ -354,8 +360,13 @@ private fun LaptopCard(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
             )
-            if (card.readAt != null) {
-                Quiet(stringResource(R.string.laptops_as_of, card.readAt.toLocalTime().hhmm()))
+            if (card.readAt != null || card.away) {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (card.readAt != null) {
+                        Quiet(stringResource(R.string.laptops_as_of, card.readAt.toLocalTime().hhmm()))
+                    }
+                    if (card.away) Quiet(stringResource(R.string.laptops_answered_away))
+                }
             }
         }
         if (card.trouble != null) TroubleBox(card, card.trouble, onChange, onPairAgain)

@@ -19,8 +19,8 @@
 
     <!-- the permission for the home network -->
     <string name="laptops_network_title">Access to your home network</string>
-    <string name="laptops_network_text">The laptops are in your home network. Android asks whether this app may talk to devices there. Without it the app cannot reach them. It looks for nothing else.</string>
-    <string name="laptops_network_denied">This app may not use your home network, so it cannot ask the laptops. What you see below may be old.</string>
+    <string name="laptops_network_text">Android asks whether this app may talk to laptops on your home network. Pairing needs this access.</string>
+    <string name="laptops_network_denied">This app may not use your home network. Allow access in settings to connect directly or pair a laptop.</string>
     <string name="laptops_network_allow">Allow access</string>
     <string name="laptops_network_settings">Open the settings</string>
     <string name="laptops_network_settings_hint">In the settings choose Permissions, then Nearby devices, then Allow.</string>
@@ -38,6 +38,7 @@
     <string name="laptops_block_down">No school block right now</string>
     <string name="laptops_school_break">School break: %1$s</string>
     <string name="laptops_as_of">as of %1$s</string>
+    <string name="laptops_answered_away">Answered over the line</string>
     <string name="laptops_reading">Asking the laptop…</string>
 
     <!-- is it recording -->

@@ -82,10 +82,11 @@ class LaptopsTabTest {
 
     @Test
     fun `the host hears of an accepted password, but not after the tab has gone`() {
+        allow()
         var shown by mutableStateOf(true)
         val keys = mutableListOf<String>()
         screen.setContent { if (shown) LaptopsTab(model, "", null, null, { true }, { keys += it }) }
-        screen.waitUntil { model.cards.value?.size == 1 }
+        screen.waitUntil { kid.reads == 1 }
         fun type() {
             model.edit(KID.id)
             model.change { it.copy(password = "typed") }
@@ -99,7 +100,7 @@ class LaptopsTabTest {
         type()
         shown = true
         screen.waitForIdle()
-        assertEquals(2, kid.reads)
+        assertEquals(4, kid.reads)
         assertEquals(listOf(KID.pin), keys)
     }
 

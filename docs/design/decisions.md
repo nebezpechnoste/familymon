@@ -457,3 +457,13 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **Rejected.** A local TCP port or a header saying “from outside” would let the child make the same claim. Only the relay account can reach the dashboard through its private UNIX socket. It has no access to the records or the dashboard key file.
 
 **Consequences.** One extra system service when paired. All lines share one count of wrong passwords, separate from the laptop and the home network. Losing the relay leaves recording and enforcement alone.
+
+## 2027-01-02 · An Android host can give the laptops module a line
+
+**Decided:** a host gives `LaptopWays` to its tab, page and lines. The module asks for a stream of bytes by the paired key and uses its usual TLS key check on that stream. Android's TLS gets a socket on the phone's loopback address.
+
+**Why:** the host knows how to open a line. Only the laptop can show the paired key and take the dashboard password. The same check holds at home and away.
+
+**Which way:** a look starts at home when it can. It uses the line if home gives no answer before the request leaves, or shows a different key. After a reply over the line, it tries home about once a minute and when the host gives new ways. A press goes once by the way that last answered.
+
+**Consequences:** the app in this repository uses the home network. Pairing still needs it. A host can reach paired laptops over its line without Android's home network permission. The card says when the answer came over the line.

@@ -2,6 +2,7 @@ package io.github.nebezpechnoste.familymon
 
 import android.annotation.SuppressLint
 import java.io.IOException
+import java.net.Proxy
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
@@ -11,11 +12,18 @@ import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Connection
 import okhttp3.ConnectionPool
 import okhttp3.ConnectionSpec
 import okhttp3.Credentials
@@ -85,7 +93,7 @@ private class KeyTrust(private val pin: String?) : X509TrustManager {
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
 }
 
-private fun client(trust: KeyTrust, pin: String?): OkHttpClient {
+private fun client(trust: KeyTrust, pin: String?, away: Boolean = false): OkHttpClient {
     val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
     return OkHttpClient.Builder()
         .sslSocketFactory(tls.socketFactory, trust)
@@ -101,12 +109,23 @@ private fun client(trust: KeyTrust, pin: String?): OkHttpClient {
         // A repeated POST could give game time twice. Without idle connections there is no
         // stale one to fail on either, which is what the repeating is for.
         .retryOnConnectionFailure(false)
+        .addNetworkInterceptor { chain ->
+            val reply = chain.proceed(chain.request())
+            // OkHttp can repeat a 503 with Retry-After: 0 even with connection retries off.
+            if (reply.code == 503) reply.newBuilder().removeHeader("Retry-After").build() else reply
+        }
         .connectionPool(ConnectionPool(0, 1, java.util.concurrent.TimeUnit.SECONDS))
-        .connectTimeout(Duration.ofSeconds(4))
+        .connectTimeout(Duration.ofSeconds(if (away) AWAY_CONNECT_SECONDS else 4))
         .writeTimeout(Duration.ofSeconds(5))
         // The laptop waits up to 12 seconds for its own answer to a press.
         .readTimeout(Duration.ofSeconds(20))
         .callTimeout(Duration.ofSeconds(30))
+        .apply {
+            if (away) {
+                proxy(Proxy.NO_PROXY)
+                dns { listOf(LOOPBACK) }
+            }
+        }
         .build()
 }
 
@@ -118,8 +137,12 @@ internal suspend fun readKey(address: HttpUrl): String? {
     return trust.seen
 }
 
-internal class LaptopClient(private val base: HttpUrl, private val laptop: Laptop) : Dashboard {
-    private val http = client(KeyTrust(laptop.pin), laptop.pin)
+internal class LaptopClient(
+    private val base: HttpUrl,
+    private val laptop: Laptop,
+    private val line: AwayLine? = null,
+) : Dashboard {
+    private val http = client(KeyTrust(laptop.pin), laptop.pin, away = line != null)
 
     override suspend fun state() = ask(get("api/state"), State.serializer())
 
@@ -151,12 +174,36 @@ internal class LaptopClient(private val base: HttpUrl, private val laptop: Lapto
 
     private suspend fun <T> ask(request: Request, type: KSerializer<T>): Reply<T> {
         var sent = false
-        val listening = http.newBuilder().eventListener(object : EventListener() {
+        val socket = line?.let { AwaySocket(it, laptop.pin) }
+        val connected = CompletableDeferred<Unit>()
+        val listening = http.newBuilder().apply {
+            if (socket != null) socketFactory(socket.factory)
+        }.eventListener(object : EventListener() {
+            override fun connectionAcquired(call: Call, connection: Connection) {
+                connected.complete(Unit)
+            }
+
             override fun requestHeadersStart(call: Call) {
                 sent = true
             }
         }).build()
-        val got = listening.newCall(request).await { r -> r.code to r.text() }
+        val call = listening.newCall(request)
+        val got = if (socket == null) call.await { r -> r.code to r.text() }
+        else coroutineScope {
+            // OkHttp's socket timeout alone does not include opening the line or the TLS handshake.
+            val deadline = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                if (withTimeoutOrNull(AWAY_CONNECT_SECONDS * 1000) { connected.await() } == null) {
+                    call.cancel()
+                    socket.close()
+                }
+            }
+            try {
+                call.await { r -> r.code to r.text() }
+            } finally {
+                deadline.cancel()
+                socket.close()
+            }
+        }
         val (code, body) = got.getOrElse { e ->
             val mismatch = generateSequence<Throwable>(e) { it.cause }.take(9).any { it is KeyMismatch }
             return if (mismatch) Reply.WrongKey else Reply.NoAnswer(sent)

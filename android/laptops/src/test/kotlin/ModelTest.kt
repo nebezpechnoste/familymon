@@ -1,11 +1,13 @@
 package io.github.nebezpechnoste.familymon
 
 import java.io.File
+import java.io.IOException
 import java.time.LocalDateTime
 import java.time.LocalTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -36,7 +38,10 @@ class ModelTest {
     private val main = StandardTestDispatcher()
     private val kid = FakeDashboard()
     private val sister = FakeDashboard()
+    private val away = FakeDashboard()
+    private val line = AwayLine { throw IOException() } // the fake dashboard stands in for TLS
     private var key: String? = "ef".repeat(32)
+    private var keysRead = 0
     private var clock = LocalDateTime.of(2027, 1, 11, 16, 20)
     private val file by lazy { File(folder.root, "laptops") }
     private val store by lazy { testStore(file) }
@@ -52,9 +57,10 @@ class ModelTest {
         val model = AppModel(
             store,
             connect = { _, laptop -> if (laptop.id == SISTER.id) sister else kid },
-            keyAt = { key },
+            keyAt = { keysRead++; key },
             io = main,
             now = { clock },
+            connectAway = { _, _, _ -> away },
         )
         runCurrent()
         return model
@@ -65,6 +71,198 @@ class ModelTest {
     private val AppModel.draft get() = (screen as Screen.Edit).draft
 
     private fun test(body: suspend TestScope.() -> Unit) = runTest(main, testBody = body)
+
+    @Test
+    fun `home first, then away for a minute, then home again`() = test {
+        val model = model(KID)
+        val ways = LaptopWays(away = line)
+        val looks = mutableListOf<String>()
+        kid.onState = { looks += "home" }
+        away.onState = { looks += "away" }
+        model.useWays(ways)
+        kid.state = Reply.NoAnswer(false)
+        backgroundScope.launch { model.poll() }
+        runCurrent()
+        assertEquals(listOf("home", "away"), looks)
+        assertTrue(model.card().away)
+        repeat(5) {
+            clock = clock.plusSeconds(10)
+            advanceTimeBy(10_000)
+            runCurrent()
+        }
+        assertEquals(listOf("home") + List(6) { "away" }, looks)
+        clock = clock.plusSeconds(10)
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(listOf("home", "away"), looks.takeLast(2))
+        kid.state = Reply.Ok(STATE)
+        model.useWays(LaptopWays(away = line))
+        runCurrent()
+        assertEquals("home", looks.last())
+        assertEquals(7, looks.count { it == "away" })
+        assertFalse(model.card().away)
+    }
+
+    @Test
+    fun `a stranger at home gives way to the line and never sets its fault`() = test {
+        val model = model(KID)
+        kid.state = Reply.WrongKey
+        model.refresh()
+        runCurrent()
+        assertEquals(Trouble.WRONG_KEY, model.card().trouble)
+        model.useWays(LaptopWays(away = line))
+        for (failure in listOf(Reply.NoAnswer(false), Reply.NoAnswer(true), Reply.WrongKey)) {
+            away.state = failure
+            model.refresh()
+            runCurrent()
+            assertEquals(Trouble.NO_ANSWER, model.card().trouble)
+        }
+        assertEquals(3, away.reads)
+        away.state = Reply.Ok(STATE)
+        model.refresh()
+        runCurrent()
+        assertNull(model.card().trouble)
+        assertTrue(model.card().away)
+    }
+
+    @Test
+    fun `an answer from home or a request that left home ends the search`() = test {
+        val model = model(KID)
+        model.useWays(LaptopWays(away = line))
+        val answers = listOf(
+            Reply.Ok(STATE), Reply.TooOld, Reply.Refused(null), Reply.TooManyTries,
+            Reply.NoAnswer(true), Reply.WrongPassword,
+        )
+        for (reply in answers) {
+            clock = clock.plusSeconds(61)
+            kid.state = reply
+            model.refresh()
+            runCurrent()
+        }
+        assertEquals(answers.size, kid.reads)
+        assertEquals(0, away.reads)
+        assertEquals(Trouble.WRONG_PASSWORD, model.card().trouble)
+        model.useWays(LaptopWays(home = false, away = line))
+        model.refresh()
+        runCurrent()
+        assertEquals(0, away.reads) // a new way does not try the refused password again
+    }
+
+    @Test
+    fun `away answers including a refused password end the search`() = test {
+        val model = model(KID)
+        model.useWays(LaptopWays(away = line))
+        kid.state = Reply.NoAnswer(false)
+        away.state = Reply.WrongPassword
+        model.refresh()
+        runCurrent()
+        assertTrue(model.card().away)
+        assertEquals(Trouble.WRONG_PASSWORD, model.card().trouble)
+        model.refresh()
+        runCurrent()
+        assertEquals(1 to 1, kid.reads to away.reads)
+    }
+
+    @Test
+    fun `a press never leaves on a second way even when a look does`() = test {
+        val model = model(KID)
+        model.useWays(LaptopWays(away = line))
+        val press = Press.Games(15)
+        kid.onPress = { Reply.NoAnswer(true) }
+        kid.state = Reply.NoAnswer(false)
+        model.press(KID.id, press)
+        model.press(KID.id, press)
+        runCurrent()
+        assertEquals(listOf(press), kid.presses) // before any answer, home as usual
+        assertTrue(away.presses.isEmpty())
+        assertEquals(Notice.NotKnown, model.card().notice)
+        assertTrue(model.card().away)
+
+        away.onPress = { Reply.NoAnswer(false) }
+        clock = clock.plusSeconds(61)
+        kid.state = Reply.Ok(STATE)
+        model.press(KID.id, press)
+        runCurrent()
+        assertEquals(listOf(press), kid.presses)
+        assertEquals(listOf(press), away.presses)
+        assertEquals(Notice.NothingHappened, model.card().notice)
+        assertFalse(model.card().away) // the look after the press has moved back home
+    }
+
+    @Test
+    fun `away only does not pair and cannot take a press until it answers`() = test {
+        val model = model(KID)
+        model.useWays(LaptopWays(home = false, away = line))
+        model.add()
+        model.change { it.copy(label = "Laptop", address = "guard.example.org") }
+        model.next()
+        runCurrent()
+        assertEquals(DraftError.NO_ANSWER, model.draft.error)
+        assertEquals(0, keysRead)
+        assertEquals(0, away.reads)
+        model.press(KID.id, Press.Games(15))
+        runCurrent()
+        assertEquals(0, kid.reads)
+        assertEquals(1, away.reads)
+        assertTrue(kid.presses.isEmpty())
+        assertTrue(away.presses.isEmpty())
+        assertTrue(model.card().away)
+    }
+
+    @Test
+    fun `a missing pairing key at home does not open the away line`() = test {
+        val model = model(KID)
+        model.useWays(LaptopWays(away = line))
+        key = null
+        model.add()
+        model.change { it.copy(label = "Laptop", address = "guard.example.org") }
+        model.next()
+        runCurrent()
+        assertEquals(DraftError.NO_ANSWER, model.draft.error)
+        assertEquals(1, keysRead)
+        assertEquals(0, away.reads)
+    }
+
+    @Test
+    fun `changed ways cancel an old look even while refreshing`() = test {
+        val model = model(KID)
+        var ended = 0
+        kid.onState = {
+            try {
+                awaitCancellation()
+            } finally {
+                ended++
+            }
+        }
+        val polling = backgroundScope.launch { model.poll() }
+        model.refresh()
+        runCurrent()
+        assertEquals(1, kid.reads)
+        model.useWays(LaptopWays(home = false, away = line))
+        runCurrent()
+        assertEquals(1, ended)
+        assertTrue(model.card().away)
+        assertFalse(model.refreshing)
+        assertEquals(0, kid.presses.size)
+        assertEquals(1, kid.reads)
+        polling.cancel()
+        runCurrent()
+        val reads = away.reads
+        advanceTimeBy(65_000)
+        assertEquals(reads, away.reads)
+    }
+
+    @Test
+    fun `a reply from an old way cannot stop reads on the new one`() = test {
+        val model = model(KID)
+        kid.state = Reply.WrongPassword
+        kid.onState = { model.useWays(LaptopWays(home = false, away = line)) }
+        backgroundScope.launch { model.poll() }
+        runCurrent()
+        assertEquals(1 to 1, kid.reads to away.reads)
+        assertTrue(model.card().away)
+        assertNull(model.card().trouble)
+    }
 
     @Test
     fun `one laptop that is off leaves the other alone`() = test {

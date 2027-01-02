@@ -1,10 +1,25 @@
 package io.github.nebezpechnoste.familymon
 
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
 import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketAddress
+import java.net.URI
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.SocketEffect
@@ -25,8 +40,7 @@ import org.robolectric.RobolectricTestRunner
 /** The connection itself, against a real TLS server whose certificate names another host. */
 @RunWith(RobolectricTestRunner::class)
 class ClientTest {
-    private val held = HeldCertificate.Builder().ecdsa256().commonName("familymon dashboard")
-        .addSubjectAlternativeName("somewhere.else").build()
+    private val held = HeldCertificate.Builder().ecdsa256().commonName("familymon dashboard").build()
     private val pin = keyHash(held.certificate)
     private val server = MockWebServer()
 
@@ -47,6 +61,183 @@ class ClientTest {
 
     private fun answer(code: Int = 200, body: String = "{}") =
         server.enqueue(MockResponse.Builder().code(code).body(body).build())
+
+    private fun away(line: AwayLine, key: String = pin) =
+        LaptopClient(parseAddress("guard.example.org:8443")!!, KID.copy(pin = key), line)
+
+    private fun toServer(closed: () -> Unit = {}): AwayStream {
+        val socket = Socket(Proxy.NO_PROXY).apply { connect(InetSocketAddress(LOOPBACK, server.port), 2000) }
+        return object : AwayStream {
+            override val input = socket.getInputStream()
+            override val output = socket.getOutputStream().buffered()
+            override fun close() {
+                socket.close()
+                closed()
+            }
+        }
+    }
+
+    private suspend fun noLineThreads() = withTimeout(5000) {
+        while (Thread.getAllStackTraces().keys.any { it.name.startsWith("familymon away ") }) delay(10)
+    }
+
+    @Test
+    fun `the line carries pinned TLS and uses no proxy or home address`() = runBlocking {
+        val original = ProxySelector.getDefault()
+        val proxies = AtomicInteger()
+        ProxySelector.setDefault(object : ProxySelector() {
+            override fun select(uri: URI): List<Proxy> {
+                proxies.incrementAndGet()
+                return listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress(LOOPBACK, 1)))
+            }
+            override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) = Unit
+        })
+        try {
+            val opens = mutableListOf<String>()
+            val line = AwayLine { key -> opens += key; toServer() }
+            answer(body = """{"outcome": "ok"}""")
+            assertEquals(Reply.Ok(Outcome("ok")), away(line).press(Press.Games(15)))
+            val request = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertEquals("games=15", request.body?.utf8())
+            assertEquals("https://guard.example.org:8443", request.headers["Origin"])
+            assertEquals(Credentials.basic("parent", "secret"), request.headers["Authorization"])
+            val wrong = "00".repeat(32)
+            assertEquals(Reply.WrongKey, away(line, wrong).state())
+            assertEquals(listOf(pin, wrong), opens)
+            assertEquals(1, server.requestCount)
+            assertEquals(0, proxies.get())
+            noLineThreads()
+        } finally {
+            ProxySelector.setDefault(original)
+        }
+    }
+
+    @Test
+    fun `connections close after a hundred calls, including failures and lost answers`() = runBlocking {
+        val closed = AtomicInteger()
+        val client = away(AwayLine { toServer { closed.incrementAndGet() } })
+        repeat(96) {
+            answer(body = CONTRACT)
+            assertTrue(client.state() is Reply.Ok)
+        }
+        assertEquals(Reply.NoAnswer(false), away(AwayLine { throw IOException() }).state())
+        server.enqueue(MockResponse.Builder().code(303).addHeader("Location", "/api/day").build())
+        answer(503)
+        assertEquals(Reply.Refused(null), client.press(Press.Games(15)))
+        assertEquals(97, server.requestCount)
+        assertTrue(client.state() is Reply.Refused)
+        server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build())
+        assertEquals(Reply.NoAnswer(true), client.press(Press.Games(15)))
+        assertEquals(99, server.requestCount)
+        noLineThreads()
+        assertEquals(99, closed.get())
+    }
+
+    @Test
+    fun `cancelling opening interrupts it and closes a late stream`() = runBlocking {
+        val started = CountDownLatch(1)
+        val interrupted = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val closed = AtomicInteger()
+        val client = away(AwayLine {
+            started.countDown()
+            try {
+                CountDownLatch(1).await()
+            } catch (_: InterruptedException) {
+                interrupted.countDown()
+            }
+            check(finish.await(5, TimeUnit.SECONDS))
+            toServer { closed.incrementAndGet() }
+        })
+        val request = async { client.state() }
+        try {
+            withTimeout(5000) { while (started.count != 0L) delay(10) }
+            request.cancelAndJoin()
+            assertTrue(interrupted.await(2, TimeUnit.SECONDS))
+        } finally {
+            finish.countDown()
+        }
+        noLineThreads()
+        assertEquals(1, closed.get())
+        assertEquals(0, server.requestCount)
+    }
+
+    /** A line that reads and writes nothing until it is closed. */
+    private class Stalled : AwayStream {
+        val blocked = CountDownLatch(2)
+        val closed = CountDownLatch(1)
+        override val input = object : InputStream() {
+            override fun read(): Int {
+                blocked.countDown()
+                closed.await()
+                return -1
+            }
+        }
+        override val output = object : OutputStream() {
+            override fun write(b: Int) {
+                blocked.countDown()
+                closed.await()
+                throw IOException()
+            }
+        }
+        override fun close() = closed.countDown()
+    }
+
+    @Test
+    fun `cancelling a line wakes both blocked copies and leaves a concurrent call alone`() = runBlocking {
+        val stalled = Stalled()
+        val opens = AtomicInteger()
+        val client = away(AwayLine { if (opens.getAndIncrement() == 0) stalled else toServer() })
+        val request = async { client.state() }
+        withTimeout(5000) { while (stalled.blocked.count != 0L) delay(10) }
+        answer(body = CONTRACT)
+        assertTrue(client.state() is Reply.Ok)
+        request.cancelAndJoin()
+        assertTrue(stalled.closed.await(2, TimeUnit.SECONDS))
+        noLineThreads()
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `cancelling after a press leaves closes its line without retrying`() = runBlocking {
+        val closed = AtomicInteger()
+        val client = away(AwayLine { toServer { closed.incrementAndGet() } })
+        server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
+        val request = async { client.press(Press.Games(15)) }
+        withTimeout(5000) { while (server.requestCount == 0) delay(10) }
+        request.cancelAndJoin()
+        noLineThreads()
+        assertEquals(1, closed.get())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `opening and TLS share one twelve second deadline`() = runBlocking {
+        val stalled = Stalled()
+        val interrupted = CountDownLatch(1)
+        val started = System.nanoTime()
+        val hanging = async {
+            away(AwayLine {
+                try {
+                    CountDownLatch(1).await()
+                    throw IOException()
+                } catch (_: InterruptedException) {
+                    interrupted.countDown()
+                    throw IOException()
+                }
+            }).state()
+        }
+        val handshaking = async { away(AwayLine { Thread.sleep(7000); stalled }).state() }
+        withTimeout(16_000) {
+            assertEquals(Reply.NoAnswer(false), hanging.await())
+            assertEquals(Reply.NoAnswer(false), handshaking.await())
+        }
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) >= 11_500)
+        assertEquals(0L, stalled.blocked.count)
+        assertEquals(0L, stalled.closed.count)
+        assertEquals(0L, interrupted.count)
+        noLineThreads()
+    }
 
     @Test
     fun `the right key is enough, whatever name the certificate has`() = runBlocking {
@@ -121,6 +312,17 @@ class ClientTest {
         answer()
         assertEquals(Reply.Refused(null), client().press(Press.Switch(FREE)))
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `a server asking for an immediate retry gets one press on either way`() = runBlocking {
+        for (client in listOf(client(), away(AwayLine { toServer() }))) {
+            val before = server.requestCount
+            server.enqueue(MockResponse.Builder().code(503).addHeader("Retry-After", "0").build())
+            assertEquals(Reply.Refused(null), client.press(Press.Games(15)))
+            assertEquals(before + 1, server.requestCount)
+        }
+        noLineThreads()
     }
 
     @Test

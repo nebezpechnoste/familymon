@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.Lifecycle
 import java.io.File
+import java.io.IOException
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CompletableDeferred
@@ -49,6 +50,7 @@ class LaptopsTest {
     private val file = File.createTempFile("laptops", null).apply { delete(); deleteOnExit() }
     private val kid = FakeDashboard()
     private val sister = FakeDashboard()
+    private val away = FakeDashboard()
     private var clock = LocalDateTime.of(2027, 1, 11, 16, 20)
     private var newKey: String? = null
     private val model by lazy {
@@ -58,6 +60,7 @@ class LaptopsTest {
             keyAt = { newKey },
             io = Dispatchers.Main,
             now = { clock },
+            connectAway = { _, _, _ -> away },
         )
     }
     private lateinit var laptops: Laptops
@@ -261,6 +264,46 @@ class LaptopsTest {
         screen.runOnUiThread { laptops.allow() }
         val asked = shadowOf(screen.activity).lastRequestedPermission
         assertEquals(listOf("android.permission.ACCESS_LOCAL_NETWORK"), asked.requestedPermissions.toList())
+    }
+
+    @Test
+    fun `the shared card and line work away with home permission denied`() {
+        shadowOf(RuntimeEnvironment.getApplication() as Application).denyPermissions("android.permission.ACCESS_LOCAL_NETWORK")
+        val line = AwayLine { throw IOException() }
+        var ways by mutableStateOf(LaptopWays())
+        var asking by mutableStateOf(false)
+        screen.setContent {
+            laptops = rememberLaptops(model, asking, ways)
+            LaptopPage(model, KID.pin, asking, "", null, { true }, ways = ways) {}
+        }
+        screen.waitUntil { laptops.lines != null }
+        ways = LaptopWays(away = line)
+        pause(10)
+        assertEquals(0, away.reads)
+        asking = true
+        screen.waitForIdle()
+        assertEquals(Network.ASK, laptops.network)
+        assertEquals(LaptopReach.ANSWERS, this.line.reach)
+        assertTrue(this.line.away)
+        assertEquals(0, kid.reads)
+        assertEquals(2, away.reads) // one read of each laptop, from two screens
+        screen.onNodeWithText("Answered over the line").assertIsDisplayed()
+        screen.onNodeWithText("Bedtime").assertIsEnabled()
+
+        ways = LaptopWays()
+        pause(10)
+        assertEquals(2, away.reads)
+        screen.onNodeWithText("Bedtime").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a new home way asks at once even when home was the only way before`() {
+        var ways by mutableStateOf(LaptopWays())
+        screen.setContent { laptops = rememberLaptops(model, true, ways) }
+        screen.waitUntil { kid.reads == 1 }
+        ways = LaptopWays()
+        screen.waitForIdle()
+        assertEquals(2, kid.reads)
     }
 
     /** The parent answers Android's question in one of two places; what both say then. */
