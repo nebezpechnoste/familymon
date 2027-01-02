@@ -37,6 +37,7 @@ import json
 import os
 import re
 import signal
+import tempfile
 import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
@@ -675,16 +676,22 @@ def reconcile(path: Path, document: dict | None) -> bool:
     current = read_document(path)
     if document is None:
         if path.exists():
-            path.unlink()
+            path.unlink(missing_ok=True)
             return True
         return False
     if current == document:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.parent.parent / f".{path.name}.tmp"
-    tmp.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
-    tmp.chmod(0o644)
-    tmp.replace(path)
+    # A name of its own: a button on the dashboard can meet the timer's run.
+    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent.parent)
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(document, indent=2, sort_keys=True) + "\n")
+        tmp.chmod(0o644)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
     return True
 
 

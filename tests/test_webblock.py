@@ -838,3 +838,21 @@ def test_plan_lead_and_short_break_compose():
     assert plan_web_block(cfg, SCHED3, _mon(10, 50), TABLE).block is None
     bridged = plan_web_block(cfg, SCHED3, _mon(10, 0), TABLE)
     assert bridged.block.subject == "Science" and bridged.short_break
+
+
+def test_two_runs_at_once_do_not_disturb_each_other(tmp_path, monkeypatch):
+    """A button on the dashboard is pressed while the timer's run is writing."""
+    path = tmp_path / "policies" / "managed" / "familymon.json"
+    first, second = (chrome_policy_document((d,), ()) for d in ("a.com", "b.com"))
+    chmod = Path.chmod
+
+    def meanwhile(self: Path, mode: int) -> None:
+        monkeypatch.setattr(Path, "chmod", chmod)
+        assert reconcile(path, second)
+        self.chmod(mode)
+
+    monkeypatch.setattr(Path, "chmod", meanwhile)
+    assert reconcile(path, first)
+    assert json.loads(path.read_text()) == first
+    assert [p.name for p in path.parent.parent.iterdir()] == ["managed"]
+    assert path.stat().st_mode & 0o777 == 0o644
