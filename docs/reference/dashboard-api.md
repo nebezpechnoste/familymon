@@ -120,7 +120,7 @@ The buttons. The body is a form (`application/x-www-form-urlencoded`).
 | Route | Field | Value |
 |---|---|---|
 | `/routine` | `routine` | `school`, `free`, `bedtime`, `break`, `end-break` or `schedule` (back to the schedule) |
-| | `until` | optional, `HH:MM` later today. Without it: the rest of the day, for a break 30 minutes. `00:00` is refused |
+| | `until` | optional, `HH:MM` later today. Without it: the rest of the day, for a break 30 minutes. `00:00` is midnight; for a break it is refused |
 | `/extra` | `games` | minutes of games to add, 1 to 120. **Cannot be taken back** |
 | | `until` | the new closing time for today, `HH:MM`, `00:00` for midnight (not `24:00`, which is how the answers write it) |
 | `/games` | `games` | `off`: no games for the rest of today. `on`: allow them again, with the game time that was left |
