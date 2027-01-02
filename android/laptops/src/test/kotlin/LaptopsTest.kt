@@ -1,0 +1,340 @@
+package io.github.nebezpechnoste.familymon
+
+import android.app.Application
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import java.io.File
+import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** The laptops on a host's own screens: as lines, and one of them as a page. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h2000dp")
+class LaptopsTest {
+    @get:Rule
+    val screen = createAndroidComposeRule<ComponentActivity>()
+
+    private val file = File.createTempFile("laptops", null).apply { delete(); deleteOnExit() }
+    private val kid = FakeDashboard()
+    private val sister = FakeDashboard()
+    private var clock = LocalDateTime.of(2027, 1, 11, 16, 20)
+    private var newKey: String? = null
+    private val model by lazy {
+        AppModel(
+            testStore(file).apply { save(listOf(KID, SISTER)) },
+            connect = { _, laptop -> if (laptop.id == SISTER.id) sister else kid },
+            keyAt = { newKey },
+            io = Dispatchers.Main,
+            now = { clock },
+        )
+    }
+    private lateinit var laptops: Laptops
+    private var backs = 0
+
+    @Before
+    fun allow() = shadowOf(RuntimeEnvironment.getApplication() as Application)
+        .grantPermissions("android.permission.ACCESS_LOCAL_NETWORK")
+
+    private fun pause(seconds: Long) {
+        clock = clock.plusSeconds(seconds)
+        screen.mainClock.advanceTimeBy(seconds * 1000)
+        screen.waitForIdle()
+    }
+
+    private val line get() = laptops.lines!!.first()
+
+    private fun showLines(asking: Boolean = true) {
+        screen.setContent { laptops = rememberLaptops(model, asking) }
+        screen.waitUntil { laptops.lines != null }
+        screen.waitForIdle()
+    }
+
+    private fun answer(state: State) {
+        kid.state = Reply.Ok(state)
+        pause(10)
+    }
+
+    private fun showPage(key: String = KID.pin, confirm: suspend (PressRequest) -> Boolean = { true }) {
+        screen.setContent { LaptopPage(model, key, true, "Laptop", { Text("above") }, confirm) { backs++ } }
+        screen.waitForIdle()
+    }
+
+    private fun back() {
+        screen.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }
+        screen.waitForIdle()
+    }
+
+    @Test
+    fun `a line says what the card says`() {
+        showLines()
+        assertEquals(
+            LaptopLine(
+                KID.pin, "Kid", listOf("On schedule", "No school block right now"),
+                listOf("Games left 25 min of 1 h 30 min", "Open until 21:00"), 0, 0, clock,
+                LaptopReach.ANSWERS, null, emptyList(),
+            ),
+            line,
+        )
+        val tasks = listOf(
+            Task("a", "", CLAIMED), Task("b"), Task("c", counts = false), Task("d", "", APPROVED, counts = false),
+        )
+        answer(
+            STATE.copy(
+                block = Block(true, "To-do list"), todo = Todo(holds = true, tasks = tasks),
+                games = Games(true, "2027-01-11T16:07:00", failing = true), youtube = YouTube(ALLOW),
+                limits = null, schoolBreak = "Winter",
+            )
+        )
+        assertEquals(
+            listOf(
+                "On schedule", "School time until the to-do list is approved", "No games today, from 16:07",
+                "⚠ Not in force: the game time could not be taken away. The laptop tries again every minute.",
+                "YouTube allowed today, also in school time", "School break: Winter",
+            ),
+            line.now,
+        )
+        assertEquals(listOf("Game time and closing time are not known right now."), line.figures)
+        assertEquals(1 to 1, line.openTasks to line.claimedTasks)
+        answer(
+            STATE.copy(
+                routine = Routine(BEDTIME, "Bedtime", restOfDay = true),
+                limits = Limits(openNow = false, openUntil = "21:00"),
+            )
+        )
+        assertEquals(
+            listOf("Laptop: closed now", "Bedtime for the rest of the day", "No school block right now"), line.now,
+        )
+        assertTrue(line.figures.isEmpty())
+    }
+
+    @Test
+    fun `no answer is no fault, and the old words keep their time`() {
+        showLines()
+        val seen = clock
+        kid.state = Reply.NoAnswer(false)
+        pause(10)
+        assertEquals(LaptopReach.NO_ANSWER, line.reach)
+        assertEquals(seen to seen, line.since to line.asOf)
+        assertEquals("On schedule", line.now.first())
+        assertTrue(line.faults.isEmpty())
+        assertEquals(LaptopReach.ANSWERS, laptops.lines!![1].reach)
+        answer(STATE)
+        assertEquals(LaptopReach.ANSWERS, line.reach)
+        assertNull(line.since)
+    }
+
+    @Test
+    fun `what a parent has to look at is a fault`() {
+        kid.state = Reply.WrongPassword
+        showLines()
+        assertEquals(LaptopReach.FAULT, line.reach)
+        assertEquals(listOf("The password is refused"), line.faults)
+        assertEquals(clock, line.since)
+        assertTrue(line.now.isEmpty())
+        assertNull(line.asOf)
+        sister.state = Reply.Ok(
+            STATE.copy(
+                heartbeat = Heartbeat("dead", null, 900.0), captureProblems = mapOf("capture_tamper" to 2),
+                todo = Todo(error = "line 3"),
+            )
+        )
+        pause(10)
+        val other = laptops.lines!![1]
+        assertEquals(LaptopReach.ANSWERS, other.reach)
+        assertEquals(
+            listOf("✕ Not recording. Last record 15 min ago.", "⚠ Forged window lists rejected today: 2", "To-do list: line 3"),
+            other.faults,
+        )
+    }
+
+    @Test
+    fun `nobody is asked without asking, and an old answer is not the present`() {
+        var asking by mutableStateOf(false)
+        screen.setContent { laptops = rememberLaptops(model, asking) }
+        screen.waitUntil { laptops.lines != null }
+        pause(60)
+        assertEquals(0, kid.reads)
+        assertEquals(LaptopReach.NOT_KNOWN, line.reach)
+        assertNull(line.asOf)
+        asking = true
+        screen.waitForIdle()
+        assertEquals(1, kid.reads)
+        assertEquals(LaptopReach.ANSWERS, line.reach)
+        kid.state = Reply.Ok(STATE.copy(heartbeat = Heartbeat("dead")))
+        pause(10)
+        assertEquals(1, line.faults.size)
+        asking = false
+        pause(60)
+        assertEquals(2, kid.reads)
+        assertEquals(LaptopReach.NOT_KNOWN, line.reach)
+        assertTrue(line.faults.isEmpty())
+        assertEquals("On schedule", line.now.first())
+    }
+
+    @Test
+    fun `not in the background, and back again nothing old looks new`() {
+        showLines()
+        screen.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        clock = clock.plusHours(1)
+        screen.mainClock.advanceTimeBy(3_600_000)
+        assertEquals(1, kid.reads)
+        kid.onState = { awaitCancellation() }
+        screen.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        screen.waitForIdle()
+        assertEquals(2, kid.reads)
+        assertEquals(LaptopReach.NOT_KNOWN, line.reach)
+    }
+
+    @Test
+    fun `one file has one model`() {
+        val models = mutableListOf<AppModel>()
+        screen.setContent { repeat(2) { models += laptopsModel(file) } }
+        screen.waitForIdle()
+        assertSame(models[0], models[1])
+    }
+
+    @Test
+    fun `lines, page and tab at once ask only once`() {
+        var page by mutableStateOf(true)
+        screen.setContent {
+            laptops = rememberLaptops(model, true)
+            if (page) LaptopPage(model, KID.pin, true, "", null, { true }) {}
+            LaptopsTab(model, "", null, null, { true })
+        }
+        screen.waitUntil { laptops.lines != null }
+        pause(30)
+        assertEquals(4, kid.reads)
+        page = false
+        pause(10)
+        assertEquals(5, kid.reads)
+    }
+
+    @Test
+    fun `without the permission no laptop is asked, and the host can ask for it`() {
+        shadowOf(RuntimeEnvironment.getApplication() as Application).denyPermissions("android.permission.ACCESS_LOCAL_NETWORK")
+        showLines()
+        pause(30)
+        assertEquals(Network.ASK, laptops.network)
+        assertEquals(0, kid.reads)
+        screen.runOnUiThread { laptops.allow() }
+        val asked = shadowOf(screen.activity).lastRequestedPermission
+        assertEquals(listOf("android.permission.ACCESS_LOCAL_NETWORK"), asked.requestedPermissions.toList())
+    }
+
+    @Test
+    fun `the page has one laptop and everything that its card leads to`() {
+        val asked = mutableListOf<PressRequest>()
+        showPage { asked += it; true }
+        for (text in listOf("Laptop", "above", "Kid", "On schedule")) screen.onNodeWithText(text).assertIsDisplayed()
+        screen.onNodeWithText("Sister").assertDoesNotExist()
+        screen.onNodeWithContentDescription("Add a laptop").assertDoesNotExist()
+        screen.onNodeWithText("Bedtime").performClick()
+        screen.onNodeWithText("Start").performClick()
+        screen.waitForIdle()
+        assertEquals(listOf(PressRequest("Kid", PressKind.BEDTIME, mayGiveMore = false)), asked)
+        assertEquals(listOf<Press>(Press.Switch(BEDTIME)), kid.presses)
+        screen.onNodeWithText("Timeline").performClick()
+        screen.onNodeWithText("Previous day").assertIsDisplayed()
+        back()
+        screen.onNodeWithText("On schedule").assertIsDisplayed()
+        assertEquals(0, backs)
+        back()
+        screen.onNodeWithContentDescription("Back").performClick()
+        assertEquals(2, backs)
+    }
+
+    @Test
+    fun `the page does not show what was open in the tab about another laptop`() {
+        var page by mutableStateOf(false)
+        screen.setContent {
+            if (page) LaptopPage(model, KID.pin, true, "", null, { true }) {} else LaptopsTab(model, "", null, null, { true })
+        }
+        screen.waitUntil { model.cards.value != null }
+        for (open in listOf({ model.edit(SISTER.id) }, model::add)) {
+            page = false
+            open()
+            screen.waitForIdle()
+            page = true
+            screen.waitForIdle()
+            screen.onNodeWithText("On schedule").assertIsDisplayed()
+            assertEquals(Screen.Home, model.screen)
+        }
+    }
+
+    @Test
+    fun `without asking the page is grey, and does not say that it asks`() {
+        var asking by mutableStateOf(false)
+        screen.setContent { LaptopPage(model, KID.pin, asking, "", null, { true }) {} }
+        screen.waitUntil { model.cards.value != null }
+        pause(30)
+        screen.onNodeWithText("Kid").assertIsDisplayed()
+        screen.onNodeWithText("Asking the laptop…").assertDoesNotExist()
+        asking = true
+        screen.waitForIdle()
+        screen.onNodeWithText("Bedtime").assertIsEnabled()
+        asking = false
+        screen.waitForIdle()
+        screen.onNodeWithText("Bedtime").assertIsNotEnabled()
+        assertEquals(1, kid.reads)
+    }
+
+    @Test
+    fun `a laptop that is not paired has no page`() {
+        showPage("ef".repeat(32))
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun `removed on the page, it goes back`() {
+        showPage()
+        screen.onNodeWithText("Change").performClick()
+        model.forget(KID.id)
+        screen.waitForIdle()
+        assertEquals(1, backs)
+        screen.onNodeWithText("Kid").assertDoesNotExist()
+    }
+
+    @Test
+    fun `with a new key it stays on the page, and the host hears of it`() {
+        val keys = mutableListOf<String>()
+        kid.state = Reply.WrongKey
+        screen.setContent { LaptopPage(model, KID.pin, true, "", null, { true }, { keys += it }) { backs++ } }
+        screen.waitForIdle()
+        newKey = "ef".repeat(32)
+        kid.state = Reply.Ok(STATE)
+        screen.onNodeWithText("Pair again").performClick()
+        model.next()
+        screen.waitForIdle()
+        model.next()
+        model.change { it.copy(password = "secret") }
+        model.next()
+        screen.waitForIdle()
+        screen.onNodeWithText("On schedule").assertIsDisplayed()
+        assertEquals(listOf(newKey), keys)
+        assertEquals(0, backs)
+    }
+}

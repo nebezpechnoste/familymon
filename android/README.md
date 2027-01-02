@@ -201,6 +201,7 @@ The app has three modules. Each has its code in `src/main/kotlin` and its tests 
 | `Store.kt` | The encrypted file |
 | `AppModel.kt` | When to read, what a press came to, pairing |
 | `LaptopsTab.kt` | All of it as one composable: permission, back key, reading only while visible |
+| `Laptops.kt` | For a host's own screens: the laptops as lines, and the card of one as a page |
 | `Confirm.kt` | The kinds of presses, and the question to the host before each |
 | `Home.kt`, `Question.kt`, `Study.kt`, `Timeline.kt`, `Edit.kt`, `Category.kt` | The screens |
 | **`update/`** | Looking for a new version of the app that it is in, and installing it |
@@ -238,6 +239,34 @@ Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receive
 - `onPasswordAccepted` (optional) tells you that a laptop has just taken a password typed in the tab, for example to renew a key of your lock. It gets the SHA-256 of that laptop's key. **Compare it with the keys you knew before:** anybody can pair a computer of their own and knows its password. It is not called for the stored password, nor when the laptop does not answer at once or the tab has gone meanwhile.
 - Its model belongs to the `ViewModelStoreOwner` around it. That has to outlive a change of tabs: the activity, or a navigation destination with saved state. Otherwise a press on its way is cut off, and nobody learns whether it worked.
 - Your activity needs `android:windowSoftInputMode="adjustResize"`, or the keyboard covers the password field.
+
+**`rememberLaptops(file, asking)`** gives you the same laptops to read, for a screen of your own that says each in a line or two. It draws nothing. Call it where the screen is composed: it asks every 10 seconds, only while it is composed, the app is in front and `asking` is true. You decide that: give false on mobile data, where no laptop can answer.
+
+| `Laptops` | |
+|---|---|
+| `lines` | a `LaptopLine` for each, null until they are read from the file |
+| `network`, `allow()` | `ASK` or `DENIED`: the app may not use the home network, and nobody is asked. Call `allow()` only when the parent presses a button: it shows Android's question, or the settings |
+
+| `LaptopLine` | |
+|---|---|
+| `key`, `name` | `key` is what `onPasswordAccepted` gives. Keep by it what you know about a laptop, for example whose it is. **The name proves nothing:** anybody can pair a computer and call it so |
+| `reach` | `ANSWERS`: within the last 25 seconds. `NO_ANSWER`: off, asleep or not at home, which is normal. `FAULT`: a parent has to look, for example at a refused password. `NOT_KNOWN`: nobody has asked for a while, or the first answer is not there yet |
+| `now`, `figures` | the sentences of the card: first what holds, then game time and closing time |
+| `openTasks`, `claimedTasks` | on the to-do list: not done yet and counting today; said to be done and waiting for you |
+| `asOf` | the time of all these. **They hold only with `ANSWERS`.** Else show them in grey with their time, or not at all. Nothing is kept when the app ends |
+| `since` | since when it is `NO_ANSWER` or `FAULT` |
+| `faults` | for red: what `FAULT` is, or that a laptop which answers does not record. Distractions in lessons are only on the card |
+
+A laptop that you know and that is missing in `lines` was removed, or the file could not be read any more. The tab says which.
+
+**`LaptopPage(file, laptopKey, asking, title, top, confirm, onPasswordAccepted, onBack)`** is the card of one laptop, the one that the tab shows, with its buttons and everything that they lead to. It fills the place it gets, like the tab, and has an arrow back.
+
+- `onBack` is called from the arrow, from the back key on the card, and when the laptop is not paired (any more). Inside, the back key goes back to the card.
+- Without `asking` the card is grey and its buttons are off. Say why in `top`.
+- A laptop that is paired again there gets another `key`. The page stays, and `onPasswordAccepted` tells you the new one.
+- It closes what was open in the tab about another laptop, also a pairing that is not finished.
+
+Give all three the same `file` and the same `ViewModelStoreOwner`. Then they share one model: a laptop is asked once, however many of them are on the screen, and a wrong password is not tried twice.
 
 **`UpdateModel(Updates(url, login), PhoneInstaller(context), versionCode, versionName)`** looks at `url` for a file like `familymon.json`:
 

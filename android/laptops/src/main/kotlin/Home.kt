@@ -79,6 +79,10 @@ private val GAMES_BLUE = Color(0xFF0073D1)
 /** YouTube's darker red: white text on the bright one is hard to read. */
 private val YOUTUBE_RED = Color(0xFFCC0000)
 
+/**
+ * `onBack`: set when this is a page of the host, with a way back to it and no way to add a laptop.
+ * `reading` false: nobody reads the laptops, so the cards are grey and without a press.
+ */
 @Composable
 internal fun App(
     model: AppModel,
@@ -88,6 +92,9 @@ internal fun App(
     top: (@Composable () -> Unit)?,
     foot: (@Composable () -> Unit)?,
     confirm: suspend (PressRequest) -> Boolean,
+    at: Screen = model.screen,
+    reading: Boolean = true,
+    onBack: (() -> Unit)? = null,
     onAllow: () -> Unit,
 ) {
     val gate = rememberGate(model.now, confirm)
@@ -96,7 +103,7 @@ internal fun App(
     fun card(id: String) = latest?.find { it.laptop.id == id }
     // Kept while another screen is open: what a press there came to is said on the laptop's card.
     val place = rememberLazyListState()
-    when (val at = model.screen) {
+    when (at) {
         is Screen.Home -> Home(
             cards = cards,
             network = network,
@@ -116,6 +123,8 @@ internal fun App(
             top = top,
             foot = foot,
             place = place,
+            reading = reading,
+            onBack = onBack,
         )
         is Screen.Timeline -> Timeline(
             at = at,
@@ -175,6 +184,8 @@ internal fun Home(
     top: (@Composable () -> Unit)? = null,
     foot: (@Composable () -> Unit)? = null,
     place: LazyListState = rememberLazyListState(),
+    reading: Boolean = true,
+    onBack: (() -> Unit)? = null,
 ) {
     // "<laptop id> <question>", as text so that a turned phone keeps the question open.
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
@@ -183,8 +194,9 @@ internal fun Home(
         topBar = {
             TopAppBar(
                 title = { Text(title) },
+                navigationIcon = { if (onBack != null) BackIcon(onBack) },
                 actions = {
-                    IconButton(onAdd) {
+                    if (onBack == null) IconButton(onAdd) {
                         Icon(painterResource(R.drawable.laptops_ic_add), stringResource(R.string.laptops_add_laptop))
                     }
                 },
@@ -225,7 +237,7 @@ internal fun Home(
                 items(cards.orEmpty(), key = { it.laptop.id }) { card ->
                     LaptopCard(
                         card,
-                        network == Network.ALLOWED,
+                        reading && network == Network.ALLOWED,
                         Modifier.wide(),
                         onAsk = { asking = "${card.laptop.id} $it" },
                         onPress = { onPress(card.laptop.id, it) },
@@ -249,6 +261,11 @@ internal fun Home(
             onPress(card.laptop.id, it)
         }
     }
+}
+
+@Composable
+internal fun BackIcon(onBack: () -> Unit) = IconButton(onBack) {
+    Icon(painterResource(R.drawable.laptops_ic_back), stringResource(R.string.laptops_back))
 }
 
 internal fun Modifier.wide() = widthIn(max = 640.dp).fillMaxWidth()
@@ -331,7 +348,7 @@ private fun LaptopCard(
                 Quiet(stringResource(R.string.laptops_as_of, card.readAt.toLocalTime().hhmm()))
             }
         }
-        if (card.trouble != null) TroubleBox(card, onChange, onPairAgain)
+        if (card.trouble != null) TroubleBox(card, card.trouble, onChange, onPairAgain)
         if (card.state == null) {
             if (card.trouble == null && network) Quiet(stringResource(R.string.laptops_reading))
         } else {
@@ -365,25 +382,33 @@ internal fun Quiet(text: String, modifier: Modifier = Modifier) = Text(
     style = MaterialTheme.typography.bodyMedium,
 )
 
+/** What stands in the way, in one sentence. */
 @Composable
-private fun TroubleBox(card: Card, onChange: () -> Unit, onPairAgain: () -> Unit) {
-    val since = card.troubleSince?.toLocalTime()?.hhmm().orEmpty()
-    val (title, text) = when (card.trouble) {
-        Trouble.NO_ANSWER -> stringResource(R.string.laptops_no_answer_since, since) to
-            stringResource(
-                if (card.state != null) R.string.laptops_no_answer_text else R.string.laptops_no_answer_never
-            )
-        Trouble.WRONG_KEY ->
-            stringResource(R.string.laptops_wrong_key) to stringResource(R.string.laptops_wrong_key_text)
-        Trouble.WRONG_PASSWORD ->
-            stringResource(R.string.laptops_wrong_password) to stringResource(R.string.laptops_wrong_password_text)
-        Trouble.TOO_MANY_TRIES ->
-            stringResource(R.string.laptops_too_many_tries) to stringResource(R.string.laptops_too_many_tries_text)
-        Trouble.TOO_OLD -> stringResource(R.string.laptops_too_old) to stringResource(R.string.laptops_too_old_text)
-        Trouble.TOO_NEW -> stringResource(R.string.laptops_too_new) to stringResource(R.string.laptops_too_new_text)
-        Trouble.ODD_ANSWER, null -> stringResource(R.string.laptops_odd_answer) to ""
+internal fun Card.troubleTitle(trouble: Trouble): String = when (trouble) {
+    Trouble.NO_ANSWER ->
+        stringResource(R.string.laptops_no_answer_since, troubleSince?.toLocalTime()?.hhmm().orEmpty())
+    Trouble.WRONG_KEY -> stringResource(R.string.laptops_wrong_key)
+    Trouble.WRONG_PASSWORD -> stringResource(R.string.laptops_wrong_password)
+    Trouble.TOO_MANY_TRIES -> stringResource(R.string.laptops_too_many_tries)
+    Trouble.TOO_OLD -> stringResource(R.string.laptops_too_old)
+    Trouble.TOO_NEW -> stringResource(R.string.laptops_too_new)
+    Trouble.ODD_ANSWER -> stringResource(R.string.laptops_odd_answer)
+}
+
+@Composable
+private fun TroubleBox(card: Card, trouble: Trouble, onChange: () -> Unit, onPairAgain: () -> Unit) {
+    val text = when (trouble) {
+        Trouble.NO_ANSWER -> stringResource(
+            if (card.state != null) R.string.laptops_no_answer_text else R.string.laptops_no_answer_never
+        )
+        Trouble.WRONG_KEY -> stringResource(R.string.laptops_wrong_key_text)
+        Trouble.WRONG_PASSWORD -> stringResource(R.string.laptops_wrong_password_text)
+        Trouble.TOO_MANY_TRIES -> stringResource(R.string.laptops_too_many_tries_text)
+        Trouble.TOO_OLD -> stringResource(R.string.laptops_too_old_text)
+        Trouble.TOO_NEW -> stringResource(R.string.laptops_too_new_text)
+        Trouble.ODD_ANSWER -> ""
     }
-    Warning(text, title = title, buttons = when (card.trouble) {
+    Warning(text, title = card.troubleTitle(trouble), buttons = when (trouble) {
         Trouble.WRONG_KEY -> {
             { TextButton(onPairAgain) { Text(stringResource(R.string.laptops_pair_again)) } }
         }
@@ -410,80 +435,97 @@ private fun span(r: Routine): String =
     if (r.restOfDay) stringResource(R.string.laptops_rest_of_day)
     else stringResource(R.string.laptops_until, clock(r.end))
 
+// The sentences of the card. A host's line of the laptop says the same ones (Laptops.kt).
+
 @Composable
-private fun Now(state: State) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    val routine = state.routine
+internal fun State.routineText(): String {
     val title = routine?.let { routineTitle(it.active, it.label) }.orEmpty()
-    Text(
-        when {
-            routine == null -> stringResource(R.string.laptops_on_schedule)
-            routine.pending ->
-                stringResource(R.string.laptops_routine_pending, title, clock(routine.start), span(routine))
-            else -> stringResource(R.string.laptops_routine_now, title, span(routine))
-        },
-        style = MaterialTheme.typography.titleMedium,
-    )
-    routine?.then?.let {
-        Text(stringResource(R.string.laptops_routine_then, routineTitle(it.active, it.label), span(it)))
+    return when {
+        routine == null -> stringResource(R.string.laptops_on_schedule)
+        routine.pending ->
+            stringResource(R.string.laptops_routine_pending, title, clock(routine.start), span(routine))
+        else -> stringResource(R.string.laptops_routine_now, title, span(routine))
     }
-    val subject = state.block.subject?.takeIf { it.isNotBlank() }?.let(::childText)
-    val until = state.block.until?.takeIf { it.isNotBlank() }
-    Text(
-        when {
-            state.todo?.holds == true -> stringResource(R.string.laptops_block_todo)
-            !state.block.up -> stringResource(R.string.laptops_block_down)
-            subject != null && until != null ->
-                stringResource(R.string.laptops_block_up_subject_until, subject, until)
-            subject != null -> stringResource(R.string.laptops_block_up_subject, subject)
-            until != null -> stringResource(R.string.laptops_block_up_until, until)
-            else -> stringResource(R.string.laptops_block_up)
-        }
-    )
-    if (state.games?.off == true) {
-        val from = clock(state.games.from.orEmpty())
-        Text(
-            if (from.isEmpty()) stringResource(R.string.laptops_no_games)
-            else stringResource(R.string.laptops_no_games_from, from),
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (state.games.failing) Text(stringResource(R.string.laptops_no_games_failing))
-    }
-    when (state.youtube?.byHand) {
-        BLOCK -> R.string.laptops_youtube_blocked
-        ALLOW -> R.string.laptops_youtube_allowed
-        else -> null
-    }?.let { Text(stringResource(it), fontWeight = FontWeight.SemiBold) }
-    if (state.youtube?.failing == true) Text(stringResource(R.string.laptops_youtube_failing))
-    state.schoolBreak?.let { Text(stringResource(R.string.laptops_school_break, it)) }
-    Recording(state)
 }
 
 @Composable
-private fun Recording(state: State) {
-    val beat = state.heartbeat
-    val text = stringResource(
-        when (beat?.status) {
-            "ok" -> R.string.laptops_capture_ok
-            "idle" -> R.string.laptops_capture_idle
-            "never" -> R.string.laptops_capture_never
-            "stale" -> R.string.laptops_capture_stale
-            "dead" -> R.string.laptops_capture_dead
-            "watcher_down" -> R.string.laptops_capture_watcher
-            else -> R.string.laptops_capture_unknown
-        }
-    )
-    if (beat?.status in setOf("ok", "idle", "never")) {
-        Text(text)
-    } else {
-        val age = beat?.ageSeconds
-        Warning(
-            if (age == null) text else stringResource(R.string.laptops_capture_last, text, duration(age))
-        )
+internal fun State.blockText(): String {
+    val subject = block.subject?.takeIf { it.isNotBlank() }?.let(::childText)
+    val until = block.until?.takeIf { it.isNotBlank() }
+    return when {
+        todo?.holds == true -> stringResource(R.string.laptops_block_todo)
+        !block.up -> stringResource(R.string.laptops_block_down)
+        subject != null && until != null ->
+            stringResource(R.string.laptops_block_up_subject_until, subject, until)
+        subject != null -> stringResource(R.string.laptops_block_up_subject, subject)
+        until != null -> stringResource(R.string.laptops_block_up_until, until)
+        else -> stringResource(R.string.laptops_block_up)
     }
-    val failed = state.captureProblems["capture_failed"] ?: 0
-    val forged = state.captureProblems["capture_tamper"] ?: 0
-    if (failed > 0) Warning(stringResource(R.string.laptops_capture_failed, failed))
-    if (forged > 0) Warning(stringResource(R.string.laptops_capture_tamper, forged))
+}
+
+/** `strong` stands out on the card. */
+internal data class Sentence(val text: String, val strong: Boolean)
+
+/** What is switched by hand for today, and why it is not in force. */
+@Composable
+internal fun State.byHand(): List<Sentence> = buildList {
+    if (games?.off == true) {
+        val from = clock(games.from.orEmpty())
+        val text = if (from.isEmpty()) stringResource(R.string.laptops_no_games)
+        else stringResource(R.string.laptops_no_games_from, from)
+        add(Sentence(text, strong = true))
+        if (games.failing) add(Sentence(stringResource(R.string.laptops_no_games_failing), strong = false))
+    }
+    when (youtube?.byHand) {
+        BLOCK -> R.string.laptops_youtube_blocked
+        ALLOW -> R.string.laptops_youtube_allowed
+        else -> null
+    }?.let { add(Sentence(stringResource(it), strong = true)) }
+    if (youtube?.failing == true) add(Sentence(stringResource(R.string.laptops_youtube_failing), strong = false))
+}
+
+@Composable
+private fun Now(state: State) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text(state.routineText(), style = MaterialTheme.typography.titleMedium)
+    state.routine?.then?.let {
+        Text(stringResource(R.string.laptops_routine_then, routineTitle(it.active, it.label), span(it)))
+    }
+    Text(state.blockText())
+    state.byHand().forEach { (text, strong) -> Text(text, fontWeight = if (strong) FontWeight.SemiBold else null) }
+    state.schoolBreak?.let { Text(stringResource(R.string.laptops_school_break, it)) }
+    if (state.records) Text(state.recordingText())
+    state.recordingFaults().forEach { Warning(it) }
+}
+
+private val State.records get() = heartbeat?.status in setOf("ok", "idle", "never")
+
+@Composable
+private fun State.recordingText(): String = stringResource(
+    when (heartbeat?.status) {
+        "ok" -> R.string.laptops_capture_ok
+        "idle" -> R.string.laptops_capture_idle
+        "never" -> R.string.laptops_capture_never
+        "stale" -> R.string.laptops_capture_stale
+        "dead" -> R.string.laptops_capture_dead
+        "watcher_down" -> R.string.laptops_capture_watcher
+        else -> R.string.laptops_capture_unknown
+    }
+)
+
+@Composable
+internal fun State.recordingFaults(): List<String> {
+    val age = heartbeat?.ageSeconds
+    val failed = captureProblems["capture_failed"] ?: 0
+    val forged = captureProblems["capture_tamper"] ?: 0
+    return listOfNotNull(
+        when {
+            records -> null
+            age == null -> recordingText()
+            else -> stringResource(R.string.laptops_capture_last, recordingText(), duration(age))
+        },
+        if (failed > 0) stringResource(R.string.laptops_capture_failed, failed) else null,
+        if (forged > 0) stringResource(R.string.laptops_capture_tamper, forged) else null,
+    )
 }
 
 @Composable
@@ -504,29 +546,31 @@ private fun timeName(hhmm: String) =
 private fun Figures(state: State) {
     val limits = state.limits ?: return Quiet(stringResource(R.string.laptops_limits_unknown))
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val left = limits.gamesLeftSeconds
-        val limit = limits.gamesLimitSeconds
-        if (left != null && limit != null) {
-            Figure(
-                stringResource(R.string.laptops_games_left),
-                if (left < 1) stringResource(R.string.laptops_games_none_left, duration(limit))
-                else stringResource(R.string.laptops_games_left_value, duration(left), duration(limit)),
-            )
+        state.figures(limits).forEach { (name, value) -> Figure(name, value) }
+        if (!limits.openNow) {
+            Figure(stringResource(R.string.laptops_laptop), stringResource(R.string.laptops_closed_now))
         }
-        limits.timeLeftSeconds?.let { Figure(stringResource(R.string.laptops_time_left), duration(it)) }
-        val until = limits.openUntil
-        when {
-            !limits.openNow ->
-                Figure(stringResource(R.string.laptops_laptop), stringResource(R.string.laptops_closed_now))
-            until != null -> Figure(
-                stringResource(R.string.laptops_open_until),
-                timeName(until).let {
-                    // During the notice of a break it closes earlier than the extra time says.
-                    if (state.extra.openUntil == until) stringResource(R.string.laptops_open_until_extra, it)
-                    else it
-                },
-            )
-        }
+    }
+}
+
+/** Names with their values. Not that it is closed: that is no figure. */
+@Composable
+internal fun State.figures(limits: Limits): List<Pair<String, String>> = buildList {
+    val left = limits.gamesLeftSeconds
+    val limit = limits.gamesLimitSeconds
+    if (left != null && limit != null) add(
+        stringResource(R.string.laptops_games_left) to
+            if (left < 1) stringResource(R.string.laptops_games_none_left, duration(limit))
+            else stringResource(R.string.laptops_games_left_value, duration(left), duration(limit))
+    )
+    limits.timeLeftSeconds?.let { add(stringResource(R.string.laptops_time_left) to duration(it)) }
+    if (limits.openNow) limits.openUntil?.let { until ->
+        val at = timeName(until)
+        add(
+            stringResource(R.string.laptops_open_until) to
+                // During the notice of a break it closes earlier than the extra time says.
+                if (extra.openUntil == until) stringResource(R.string.laptops_open_until_extra, at) else at
+        )
     }
 }
 

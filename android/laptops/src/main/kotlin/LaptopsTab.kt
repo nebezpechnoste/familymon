@@ -29,7 +29,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 
 /** Whether the app may talk to the home network, and if not, how to get there. */
-internal enum class Network { ALLOWED, ASK, DENIED }
+enum class Network {
+    /** Always so before Android 17. */
+    ALLOWED,
+
+    /** Android has a question for it. */
+    ASK,
+
+    /** Android asks no more. Only its settings help. */
+    DENIED,
+}
 
 private const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
 
@@ -65,9 +74,12 @@ fun LaptopsTab(
     foot: (@Composable () -> Unit)?,
     confirm: suspend (PressRequest) -> Boolean,
     onPasswordAccepted: (laptopKey: String) -> Unit = {},
-) = LaptopsTab(
-    viewModel(key = "laptops ${file.path}") { AppModel(Store(file)) }, title, top, foot, confirm, onPasswordAccepted,
-)
+) = LaptopsTab(laptopsModel(file), title, top, foot, confirm, onPasswordAccepted)
+
+/** One for each file in the `LocalViewModelStoreOwner`, whatever of this module asks for it. */
+@Composable
+internal fun laptopsModel(file: File): AppModel =
+    viewModel(key = "laptops ${file.path}") { AppModel(Store(file)) }
 
 @Composable
 internal fun LaptopsTab(
@@ -78,19 +90,43 @@ internal fun LaptopsTab(
     confirm: suspend (PressRequest) -> Boolean,
     onPasswordAccepted: (laptopKey: String) -> Unit = {},
 ) {
+    val home = homeNetwork(model)
+    Accepted(model, onPasswordAccepted)
+    val cards by model.cards.collectAsStateWithLifecycle()
+    BackHandler(model.screen != Screen.Home) { model.back() }
+    App(
+        model = model,
+        cards = cards,
+        network = home.network,
+        title = title,
+        top = top,
+        foot = foot,
+        confirm = confirm,
+        onAllow = home.allow,
+    )
+}
+
+@Composable
+internal fun Accepted(model: AppModel, onPasswordAccepted: (laptopKey: String) -> Unit) {
+    val accepted by rememberUpdatedState(onPasswordAccepted)
+    LaunchedEffect(model) { model.accepted.collect { accepted(it) } }
+}
+
+internal class HomeNetwork(val network: Network, val allow: () -> Unit)
+
+/** Reads the laptops while this is on the screen and `asking`, if the app may. */
+@Composable
+internal fun homeNetwork(model: AppModel, asking: Boolean = true): HomeNetwork {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val allowed = remember { MutableStateFlow(context.mayUseNetwork()) }
-    LaunchedEffect(model, lifecycle) {
+    LaunchedEffect(model, lifecycle, asking) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             allowed.value = context.mayUseNetwork() // it may have changed in the settings
-            allowed.collectLatest { if (it) model.poll() }
+            allowed.collectLatest { if (it && asking) model.poll() }
         }
     }
-    val accepted by rememberUpdatedState(onPasswordAccepted)
-    LaunchedEffect(model) { model.accepted.collect { accepted(it) } }
-    val cards by model.cards.collectAsStateWithLifecycle()
     val mayUse by allowed.collectAsStateWithLifecycle()
     var refused by rememberSaveable { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(RequestPermission()) {
@@ -98,21 +134,13 @@ internal fun LaptopsTab(
         // Android stops asking after the second no; from then on only the settings help.
         refused = !it && activity?.shouldShowRequestPermissionRationale(PERMISSION) != true
     }
-    BackHandler(model.screen != Screen.Home) { model.back() }
-    App(
-        model = model,
-        cards = cards,
-        network = when {
+    return HomeNetwork(
+        when {
             mayUse -> Network.ALLOWED
             refused -> Network.DENIED
             else -> Network.ASK
         },
-        title = title,
-        top = top,
-        foot = foot,
-        confirm = confirm,
-        onAllow = { if (refused) context.openSettings() else ask.launch(PERMISSION) },
-    )
+    ) { if (refused) context.openSettings() else ask.launch(PERMISSION) }
 }
 
 /** Before Android 17 every app may, and the permission does not exist. */

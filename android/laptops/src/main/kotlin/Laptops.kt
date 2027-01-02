@@ -1,0 +1,221 @@
+package io.github.nebezpechnoste.familymon
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import java.io.File
+import java.time.LocalDateTime
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+
+// For a host that shows the laptops on its own screens too, beside the tab.
+
+/** How a laptop answers right now. */
+enum class LaptopReach {
+    /** Nobody has asked it for a while, or its answer is not there yet. */
+    NOT_KNOWN,
+
+    /** It has answered within the last 25 seconds. */
+    ANSWERS,
+
+    /** Off, asleep, in another network, or the phone is. The app cannot tell which. */
+    NO_ANSWER,
+
+    /** Something is wrong between the app and the laptop, for example the password. `faults` says what. */
+    FAULT,
+}
+
+/**
+ * One laptop, in the words of its card. Only with [LaptopReach.ANSWERS] do they hold now; else
+ * they are from [asOf], and empty if the laptop has not answered since the app was started.
+ */
+@Immutable
+data class LaptopLine(
+    /**
+     * The SHA-256 of its public key, in hex, as `onPasswordAccepted` gives it. A laptop with a new
+     * key is another one.
+     */
+    val key: String,
+    /** The name that the parent typed. It proves nothing: go by [key]. */
+    val name: String,
+    /**
+     * A sentence each: that it is closed, the routine, the school block, what is switched by hand
+     * for today, a school break.
+     */
+    val now: List<String>,
+    /** A sentence each: game time, time left, closing time. */
+    val figures: List<String>,
+    /** Tasks that today waits for and that nobody says are done. */
+    val openTasks: Int,
+    /** Tasks that are said to be done and wait for the parent. */
+    val claimedTasks: Int,
+    /** When it last answered. */
+    val asOf: LocalDateTime?,
+    val reach: LaptopReach,
+    /** Since when there is no answer or a fault, by the phone's clock; else null. */
+    val since: LocalDateTime?,
+    /**
+     * What a parent has to look at, a sentence each: the fault of [LaptopReach.FAULT], and what
+     * is wrong with recording and the to-do list while the laptop answers.
+     */
+    val faults: List<String>,
+)
+
+@Immutable
+class Laptops internal constructor(
+    /** In the order in which they were added; null until they are read from the file. */
+    val lines: List<LaptopLine>?,
+    val network: Network,
+    /** Asks for the home network, or opens Android's settings when it is [Network.DENIED]. */
+    val allow: () -> Unit,
+)
+
+/**
+ * The paired laptops, to read only. While this is on the screen and `asking`, each is asked every
+ * ten seconds. `asking` false, for example on mobile data, asks nobody.
+ *
+ * @param file the same as for [LaptopsTab], and so is the `LocalViewModelStoreOwner`: then they
+ *   share one model, and no laptop is asked twice.
+ */
+@Composable
+fun rememberLaptops(file: File, asking: Boolean): Laptops = rememberLaptops(laptopsModel(file), asking)
+
+@Composable
+internal fun rememberLaptops(model: AppModel, asking: Boolean): Laptops {
+    val home = homeNetwork(model, asking)
+    val cards by model.cards.collectAsStateWithLifecycle()
+    // An answer grows old also when no other one comes.
+    var looks by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                looks++
+                delay(5.seconds)
+            }
+        }
+    }
+    val now = remember(cards, looks) { model.now() }
+    return Laptops(cards?.map { it.line(now) }, home.network, home.allow)
+}
+
+@Composable
+private fun Card.line(at: LocalDateTime): LaptopLine {
+    val tasks = state?.todo?.tasks.orEmpty()
+    return LaptopLine(
+        key = laptop.pin,
+        name = laptop.label,
+        now = state?.sentences().orEmpty(),
+        figures = state?.figureSentences().orEmpty(),
+        openTasks = tasks.count { it.counts && it.state != CLAIMED && it.state != APPROVED },
+        claimedTasks = tasks.count { it.state == CLAIMED },
+        asOf = readAt,
+        reach = when {
+            trouble == Trouble.NO_ANSWER -> LaptopReach.NO_ANSWER
+            trouble != null -> LaptopReach.FAULT
+            answers(at) -> LaptopReach.ANSWERS
+            else -> LaptopReach.NOT_KNOWN
+        },
+        since = troubleSince,
+        faults = when {
+            trouble == Trouble.NO_ANSWER -> emptyList()
+            trouble != null -> listOf(troubleTitle(trouble))
+            answers(at) -> state?.faults().orEmpty()
+            else -> emptyList()
+        },
+    )
+}
+
+@Composable
+private fun State.sentences(): List<String> = buildList {
+    if (limits?.openNow == false) add(named(R.string.laptops_laptop, stringResource(R.string.laptops_closed_now)))
+    add(routineText())
+    add(blockText())
+    byHand().forEach { add(it.text) }
+    schoolBreak?.let { add(stringResource(R.string.laptops_school_break, it)) }
+}
+
+@Composable
+private fun State.figureSentences(): List<String> =
+    limits?.let { figures(it) }?.map { (name, value) -> "$name $value" }
+        ?: listOf(stringResource(R.string.laptops_limits_unknown))
+
+@Composable
+private fun State.faults(): List<String> = recordingFaults() +
+    listOfNotNull(todo?.error?.let { named(R.string.laptops_todo, it) })
+
+@Composable
+private fun named(name: Int, value: String) = "${stringResource(name)}: $value"
+
+/**
+ * The card of one laptop, the same as in [LaptopsTab], with everything that its buttons lead to:
+ * timeline, study tasks, changing it. It fills the place it is given and has its own title bar.
+ *
+ * `file`, `asking` and the `LocalViewModelStoreOwner` are as for [rememberLaptops]; without
+ * `asking` the card is grey and its buttons are off. `title`, `top`, `confirm`,
+ * `onPasswordAccepted` and what the activity needs are as for [LaptopsTab]. What was open in the
+ * tab about another laptop is closed, also one that is being added.
+ *
+ * @param laptopKey as in [LaptopLine.key]. A laptop that gets a new key here stays on the page.
+ * @param onBack the way out: from the arrow and the back key on the card, and when the laptop is
+ *   not or no longer paired.
+ */
+@Composable
+fun LaptopPage(
+    file: File,
+    laptopKey: String,
+    asking: Boolean,
+    title: String,
+    top: (@Composable () -> Unit)?,
+    confirm: suspend (PressRequest) -> Boolean,
+    onPasswordAccepted: (laptopKey: String) -> Unit = {},
+    onBack: () -> Unit,
+) = LaptopPage(laptopsModel(file), laptopKey, asking, title, top, confirm, onPasswordAccepted, onBack)
+
+@Composable
+internal fun LaptopPage(
+    model: AppModel,
+    laptopKey: String,
+    asking: Boolean,
+    title: String,
+    top: (@Composable () -> Unit)?,
+    confirm: suspend (PressRequest) -> Boolean,
+    onPasswordAccepted: (laptopKey: String) -> Unit = {},
+    onBack: () -> Unit,
+) {
+    val home = homeNetwork(model, asking)
+    Accepted(model, onPasswordAccepted)
+    val all by model.cards.collectAsStateWithLifecycle()
+    val cards = all ?: return
+    val id = rememberSaveable(laptopKey) { cards.find { it.laptop.pin == laptopKey }?.laptop?.id.orEmpty() }
+    val card = cards.find { it.laptop.id == id }
+    LaunchedEffect(card == null) { if (card == null) onBack() }
+    if (card == null) return
+    LaunchedEffect(model, id) { if (model.screen.id != id) model.home() }
+    val at = model.screen.takeIf { it.id == id } ?: Screen.Home
+    BackHandler { if (at == Screen.Home) onBack() else model.back() }
+    App(
+        model = model,
+        cards = listOf(card),
+        network = home.network,
+        title = title,
+        top = top,
+        foot = null,
+        confirm = confirm,
+        at = at,
+        reading = asking,
+        onBack = onBack,
+        onAllow = home.allow,
+    )
+}

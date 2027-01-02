@@ -37,6 +37,7 @@ internal val PREVIEW = Preview(
 /** A laptop that answers what the test tells it to. */
 internal class FakeDashboard(var state: Reply<State> = Reply.Ok(STATE)) : Dashboard {
     var reads = 0
+    var onState: suspend () -> Unit = {}
     val presses = mutableListOf<Press>()
     var onPress: suspend () -> Reply<Outcome> = { Reply.Ok(Outcome("ok")) }
     var studies = 0
@@ -45,6 +46,7 @@ internal class FakeDashboard(var state: Reply<State> = Reply.Ok(STATE)) : Dashbo
 
     override suspend fun state(): Reply<State> {
         reads++
+        onState()
         return state
     }
 

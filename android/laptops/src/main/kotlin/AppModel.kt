@@ -69,12 +69,14 @@ internal data class Card(
     val fresh get() = state != null && trouble == null
 
     /**
-     * The state, unless it may have changed since or is about to: after trouble, while a press is
-     * undecided, or when nobody has read for a while, as when the parent comes back to the app. A
-     * time to come means that the phone's clock was set back.
+     * Has it just answered? Not when nobody has read for a while, as when the parent comes back to
+     * the app. A time to come means that the phone's clock was set back.
      */
-    fun known(at: LocalDateTime): State? =
-        state.takeIf { fresh && !undecided && readAt != null && at >= readAt && at <= readAt.plusSeconds(TWO_READS) }
+    fun answers(at: LocalDateTime): Boolean =
+        fresh && readAt != null && at >= readAt && at <= readAt.plusSeconds(TWO_READS)
+
+    /** The state, unless it may have changed since or is about to: also while a press is undecided. */
+    fun known(at: LocalDateTime): State? = state.takeIf { answers(at) && !undecided }
 
     private companion object {
         const val TWO_READS = 25L // one every ten seconds, and the time for the answer
@@ -82,10 +84,13 @@ internal data class Card(
 }
 
 internal sealed interface Screen {
+    /** The laptop that it is about; null for all of them, and for one that is not paired yet. */
+    val id: String? get() = null
+
     data object Home : Screen
 
     data class Timeline(
-        val id: String,
+        override val id: String,
         val date: LocalDate?,
         val day: Day? = null,
         val trouble: Trouble? = null,
@@ -94,7 +99,7 @@ internal sealed interface Screen {
 
     /** Adding tasks from the study app. `day` is the laptop's, as the parent saw it. */
     data class Study(
-        val id: String,
+        override val id: String,
         val day: String,
         val list: StudyList? = null,
         val ticked: Set<String> = emptySet(),
@@ -111,7 +116,9 @@ internal sealed interface Screen {
         val busy get() = looking || trying
     }
 
-    data class Edit(val draft: Draft) : Screen
+    data class Edit(val draft: Draft) : Screen {
+        override val id get() = draft.id
+    }
 }
 
 internal enum class Step { ADDRESS, CODE, LOGIN, CHANGE }
@@ -205,8 +212,13 @@ internal class AppModel(
 
     // --- reading -------------------------------------------------------------
 
-    /** Reads every laptop again and again, each at its own pace, until cancelled. */
-    suspend fun poll() {
+    private val polling = Mutex()
+
+    /**
+     * Reads every laptop again and again, each at its own pace, until cancelled. Whoever calls it
+     * while another one does waits for its turn: two would ask with a wrong password twice as often.
+     */
+    suspend fun poll() = polling.withLock {
         _cards.map { all -> all?.map { it.laptop.id } }.distinctUntilChanged().collectLatest { ids ->
             coroutineScope {
                 ids?.forEach { id ->
