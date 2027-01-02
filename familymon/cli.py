@@ -166,6 +166,7 @@ def dashboard_cmd(bind: str | None, port: int | None) -> None:
 
     from familymon.dashboard import tls
     from familymon.dashboard.app import create_app
+    from familymon.relay.report import socket_path
 
     try:
         cert = tls.read(tls.config_dir()) if (secure := _dash_tls()) else None
@@ -174,7 +175,14 @@ def dashboard_cmd(bind: str | None, port: int | None) -> None:
     if secure and cert is None:
         # Never falls back to clear text: the parent asked for TLS.
         raise click.ClickException("no certificate: run 'familymonctl dashboard-cert' as root")
-    app = create_app(phone_code=cert.phone_code if cert else None)
+    path = tls.LINE_SOCKET
+    # Only the installed service: one started by hand would take the sockets from it.
+    service = os.environ.get("FAMILYMON_DASH_LINE") == "on"
+    private = cert is not None and service and path.parent.is_dir()
+    app = create_app(
+        phone_code=cert.phone_code if cert else None,
+        report_socket=socket_path() if private else None,
+    )
     host = bind or os.environ.get("FAMILYMON_DASH_BIND", "127.0.0.1")
     actual_port = port or int(os.environ.get("FAMILYMON_DASH_PORT", "8765"))
     scheme = "https" if cert else "http"
@@ -190,10 +198,7 @@ def dashboard_cmd(bind: str | None, port: int | None) -> None:
         "ssl_certfile": str(cert.cert) if cert else None,
         "ssl_keyfile": str(cert.key) if cert else None,
     }
-    path = tls.LINE_SOCKET
-    # Only the installed service: one started by hand would take the socket from it.
-    service = os.environ.get("FAMILYMON_DASH_LINE") == "on"
-    if not cert or not service or not path.parent.is_dir():
+    if not private:
         uvicorn.run(app, **options)
         return
 
@@ -281,6 +286,7 @@ def relay_connect(url: str) -> None:
     from familymon import relay
 
     _relay(relay.server, url)
+    click.echo(relay.REPORT_NOTICE)
     code = click.prompt("Code").strip()
 
     _relay(relay.connect, url, code)
@@ -311,6 +317,8 @@ def relay_status(as_json: bool) -> None:
         click.echo(f"Connected since {report['since']}.")
     else:
         click.echo(report["message"])
+    if not as_json and report["state"] != "off":
+        click.echo(relay.REPORT_NOTICE)
 
 
 @main.command("heartbeat-once")

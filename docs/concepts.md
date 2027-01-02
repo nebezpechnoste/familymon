@@ -6,7 +6,7 @@ How familymon works and why, for anyone who needs the mental model before touchi
 
 Familymon is local-first monitoring plus enforcement for a Linux/KDE (Wayland) laptop. It has two halves.
 
-- **Monitor (reactive, logged).** A root supervisor follows the kid's graphical session, records which windows are open, takes a screenshot with messaging windows blacked out, and classifies each sample into one category. Nothing leaves the machine. The parent reads the result in a local dashboard, the [Android app](../android/README.md) or the CLI.
+- **Monitor (reactive, logged).** A root supervisor follows the kid's graphical session, records which windows are open, takes a screenshot with messaging windows blacked out, and classifies each sample into one category. The parent reads the result in a local dashboard, the [Android app](../android/README.md) or the CLI. A [relay that the parent connects](reference/relay.md) can also read a small day report.
 - **Enforce (preventive).** Time and per-app limits are delegated to timekpr-next. Web blocking during lessons is delegated to Chrome managed policy, a force-installed extension and a process sweep. Familymon only computes the desired state and pushes it; it does not build its own session or time enforcement.
 
 The two halves connect through the schedule: the schedule says when a lesson is in progress, and the lesson is what turns "the kid has a game open" from a log line into a conflict, a warning or a block.
@@ -232,7 +232,7 @@ Live warnings (`schedule notify-tick`) apply the same rules to the lesson in pro
 - A screenshot per tick when visually novel, stored as a PNG under `/var/lib/familymon/screenshots` (root-only: directories 0700, files 0600; the dashboard never serves an image, and only its `/api/captures` JSON says whether a file exists). The DB stores only the file path. The DB is root-owned and group-readable by `familymon`; the state directory itself is root:`familymon` 0750, so the kid cannot open any of it.
 - Classifications and events ([event kinds](reference/files-and-units.md#5-event-kinds)).
 - During the parent's personal-time window (`personal_time` in `policy.yaml`, typically from an evening hour until the bedtime lock) no screenshot is taken. Window class and title are still recorded, because they drive classification and game-time billing, but the dashboard and API show only the category and duration for that period.
-- Everything stays on the laptop. The dashboard binds to `127.0.0.1` by default, requires HTTP Basic credentials from `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS`, and refuses to start without them. It reads the data read-only; the two things it can ask for are a manual routine (section 5.1) and extra time for today (section 5.2), which root validates. Opening it to the parent's devices is a separate step: [Set up the dashboard](dashboard/setup.md).
+- The dashboard binds to `127.0.0.1` by default, requires HTTP Basic credentials from `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS`, and refuses to start without them. It opens the records read-only and root validates requests from its buttons. A laptop connected to a relay sends the server a day report with totals and task titles. The report excludes screenshots, window titles, page addresses, app names and the timeline. See [dashboard setup](dashboard/setup.md) and [what the relay can read](reference/relay.md#day-report-version-1).
 
 ### 8.2 Messaging redaction
 

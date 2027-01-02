@@ -233,7 +233,9 @@ The [relay](../reference/relay.md) needs to pass on a press from another device.
 
 uvicorn takes the local address from the accepted socket. Only that exact path with no port over TLS counts as outside. A missing client address proves nothing. All lines share their own password throttle. The password, same-origin check and validation by root still apply.
 
-The relay has no capabilities, no access to the records and no dashboard password or private key. It can reach only this dashboard entrance for a line. Root reads its status as a bounded regular file, accepts only known states and a time, and acts on none of them. A child can turn the network off. A compromised relay could drop connections or try passwords. Someone with both the parent's login and the dashboard password could press buttons through the relay even from the laptop.
+The relay has no capabilities, no access to the records and no dashboard password or private key. Beside the TLS socket, `/run/familymon-line/report.sock` has the same owner, group and mode. On connect the dashboard writes a single allow-listed day report and closes the socket. It reads no request. The relay can read this report and forward it to its server while paired. Its unit still hides `/var/lib/familymon` and `/etc/familymon`. The app's TLS traffic uses the other socket.
+
+Root reads the relay's status as a bounded regular file, accepts only known states and a time, and acts on none of them. A child can turn the network off. A compromised relay could drop connections or try passwords. Someone with both the parent's login and the dashboard password could press buttons through the relay even from the laptop.
 
 ### What is left
 

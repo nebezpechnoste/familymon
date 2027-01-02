@@ -59,7 +59,7 @@ Once a minute, while the child is logged in:
 
 It also keeps a record of what familymon did: sites blocked, apps closed, extra time given, routines switched on by hand, and recordings that failed. Tasks on the to-do list that were marked as done, approved or sent back are recorded too. For a task from the study app that includes how many questions were answered and how many were right, not the questions or the answers.
 
-A parent can also see the day and switch routines on this laptop from elsewhere. The connection goes through a server the parent chooses. It cannot read what the app and laptop say to each other. This is off unless the parent [sets it up](reference/relay.md).
+A parent can also see the day and switch routines on this laptop from elsewhere by [setting up a relay](reference/relay.md). The app's connection to the laptop protects what they say to each other. While connected, the laptop also sends the relay server a report it can read and keep. It shows today's activity minutes by kind, what rules are in force, game and closing times, whether recording is working, task titles and states, and how many distractions there were in lessons and for how long in all. It sends no pictures, window titles, page addresses, program names or timeline.
 
 **Who can see it.** The dashboard, and the [app](../android/README.md) on a parent's phone, show times, app names and titles, never the pictures. The pictures can be opened only by somebody with administrator rights on the laptop. They never leave it. If you use an AI agent, it can read titles and app names, and may pass them on to the company that runs its model.
 

@@ -2,7 +2,7 @@
 
 A relay of the parent's choice lets the parent's app reach the dashboard from elsewhere. It is off until the parent connects the laptop. Both the laptop and the app call out to a server that speaks the line protocol. There is no port to open on the home router.
 
-The app still checks the dashboard's public key and sends the password inside its own TLS connection to the laptop. The server sees when the laptop is online, the key identifier and traffic times and sizes. It cannot read the password, the day's records or a press. It can drop a connection or try a password itself. Choose a server you trust and use a strong dashboard password.
+The app still checks the dashboard's public key and sends the password inside its own TLS connection to the laptop. That protects the password, the timeline and button presses from the server. The server sees when the laptop is online, the key identifier and traffic times and sizes. It can also read the separate day report described below. It can drop a connection or try a password itself. Choose a server you trust and use a strong dashboard password.
 
 ## Set up and check
 
@@ -43,6 +43,34 @@ The server sends a text message `{"type":"open","line":"ID"}`. If it cannot open
 
 The laptop pings every 20 seconds and gives up after 10 seconds without a reply. After any end it calls again. The wait starts at one second, doubles up to 60 seconds and varies randomly by up to a fifth below each step. A minute connected resets it. For 403 or 4401 it waits an hour instead. Time asleep counts towards the wait. On waking or when the dashboard socket changes, the laptop makes a fresh call.
 
+### Day report, version 1
+
+The laptop sends one JSON text message of at most 16 KiB on the standing call after it connects. It checks every 30 seconds and sends again when something changes other than the report time, the activity minutes or the number of game minutes left. Otherwise it refreshes every five minutes. If the dashboard's report socket does not answer with a valid report, the laptop tries again at the next check. The server sends no reply. A server that does not know this message type ignores it.
+
+```json
+{"type":"report","v":1,"at":"2027-01-11T16:20:05+01:00","date":"2027-01-11","version":"0.0.1",
+ "now":{"kind":"school","by":"hand","until":"2027-01-11T18:00:00+01:00"},
+ "minutes":{"school":58,"games":20},
+ "games":{"left":130,"limit":150,"off_today":false},
+ "open_until":"22:00","recording":{"ok":true,"since":null},
+ "tasks":[{"title":"Put away the dishes","state":"waiting","counts":true}],
+ "distractions":{"count":1,"minutes":7},"questions":0}
+```
+
+| Field | What the laptop sends |
+|---|---|
+| `at`, `date`, `version` | Local time with offset, local date, and familymon's version. |
+| `now` | The active manual routine (`school`, `free`, `bedtime` or `break`, with `by: "hand"`), or `school` when the dashboard shows a school block from the schedule or to-do list (`by: "schedule"` or `"tasks"`). A routine still in its notice period is not active. With no known active state, all three values are null. `until` is a local timestamp with offset if the end time is known, and null for a task block or an unknown end. |
+| `minutes` | Today's dashboard totals in whole minutes, rounded down, keyed only by familymon's activity categories. Categories without a total are omitted. An empty object means there are no totals to show. |
+| `games`, `open_until` | Game minutes left and the limit, rounded down, or null when there's no current figure. `off_today` records the parent's switch for today, including its notice period. `open_until` uses the dashboard's current timekpr hours. It is null if closed or unknown, and `"24:00"` means midnight. |
+| `recording` | `ok` is true if the heartbeat says capture is healthy or no one is logged in, false if it says capture is stale, dead or has never run, and null if the watcher is down or the verdict is unknown. On a capture fault, `since` is the last known capture time if there is one. Otherwise it is null. |
+| `tasks` | Today's task titles, states (`open`, `waiting` for approval, `done`) and whether each task holds the day. An empty list means no tasks are due. An unreadable list is null. The laptop sends the first 50 at most, cuts titles to 120 characters, and drops tasks from the end if needed to fit the byte limit. |
+| `distractions`, `questions` | The number of today's lesson-time distraction episodes and their combined duration in whole minutes, rounded down. `questions` is currently zero because the laptop has no separate queue of questions for a parent. |
+
+Task titles are the only free text. The report carries no pictures, timeline, window titles, page addresses, program names, file names or lesson subjects. Distractions are totals only. The full day is still read through the app's own connection to the laptop.
+
+A server that supports reports checks every field, ignores unknown fields and keeps the last good report when it drops an invalid one. Display text only as text. The server keeps the latest report and a summary per day alongside the phone summaries. The parent assigns a laptop to a child on the server's page. Until then it has its own card. When the call is down, the page shows when the laptop was last seen and greys out the old report.
+
 ### A line for one connection
 
 1. The app first tries home. On mobile data alone or without an answer at home it opens `/api/app/laptops/{KEY}/line` with its usual login headers. Without a login refuse with HTTP 403 before upgrading.
@@ -62,6 +90,6 @@ The server allows six lines per laptop, eight per login and 32 in total, with at
 | 4401 | Login ended |
 | 4410 | Line reached a limit |
 
-Keep addresses, keys, tokens and who opened a line when out of logs, including proxy logs. Keep no per-child counts. A laptop connecting or leaving is an event for the parents.
+Keep addresses, keys, tokens, report contents and who opened a line when out of logs, including proxy logs. Keep no per-child counts of lines. A laptop connecting or leaving is an event for the parents.
 
 See also [relay commands](cli.md#relay), [files and units](files-and-units.md#25-other-paths) and [what protects the socket](../develop/tamper-resistance.md#the-relay-socket).

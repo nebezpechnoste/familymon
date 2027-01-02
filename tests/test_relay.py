@@ -107,7 +107,8 @@ def test_pair_again_and_disconnect(home, monkeypatch):
     monkeypatch.setattr(subprocess, "run", run)
     old = None
     for code in ["first", "second"]:
-        assert cli("connect", URL + "/", input=code + "\n").exit_code == 0
+        paired = cli("connect", URL + "/", input=code + "\n")
+        assert paired.exit_code == 0 and relay.REPORT_NOTICE in paired.output
         assert path.stat().st_ino != old
         old = path.stat().st_ino
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
@@ -149,6 +150,7 @@ def test_health_and_status(home, caplog, monkeypatch):
     report.change("connected")
     assert relay.warning() is None
     assert "Connected since " in cli("status").output
+    assert relay.REPORT_NOTICE in cli("status").output
     down = relay._boot()
     monkeypatch.setattr(relay, "_boot", lambda: down)
     report.change("lost")
@@ -158,6 +160,7 @@ def test_health_and_status(home, caplog, monkeypatch):
     report.change("refused")
     assert json.loads(cli("status", "--json").output)["state"] == "refused"
     assert "hour" in cli("status").output
+    assert relay.REPORT_NOTICE in cli("status").output
     assert json.loads(relay.STATUS.read_text())["since"] == down
     # The clock of the computer may be set: the outage is as long as before.
     for moved in (-3600, 3600):

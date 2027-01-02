@@ -18,6 +18,7 @@ from familymon.storage.untrusted import read_untrusted
 
 UNIT = "familymon-relay.service"
 STATUS = Path("/run/familymon-relay/status.json")
+REPORT_NOTICE = "The relay server can read this laptop's day report when it connects."
 MESSAGES = {
     "off": "The relay is off.",
     "unknown": "No report from the relay service.",

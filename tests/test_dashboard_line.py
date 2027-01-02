@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import json
 import ssl
 import stat
 
@@ -12,16 +13,19 @@ from click.testing import CliRunner
 from familymon.cli import main
 from familymon.dashboard import app, tls
 from familymon.dashboard.control import MAX_FAILURES
+from familymon.relay.report import decode, socket_path
 from tests.test_dashboard import sessions  # noqa: F401
 
 
 def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
+    tmp_path.chmod(0o2750)
     path = tmp_path / "dashboard.sock"
     monkeypatch.setattr(tls, "LINE_SOCKET", path)
     monkeypatch.setattr(tls, "subject_names", lambda: ["DNS:guard.example.org"])
     cert = tls.ensure(tmp_path)
     context = ssl.create_default_context(cafile=str(cert.cert))
     path.touch()  # left over from a crash
+    socket_path().touch()
     create = app.create_app
     monkeypatch.setattr(
         app, "create_app", lambda **kw: create(session_factory=sessions, user="u", pwd="p", **kw)
@@ -46,6 +50,10 @@ def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
         assert isinstance(asyncio.get_running_loop(), uvloop.Loop)
         assert not server.config.proxy_headers
         assert stat.S_IMODE(path.stat().st_mode) == 0o660
+        report_path = socket_path()
+        assert stat.S_IMODE(report_path.parent.stat().st_mode) == 0o2750
+        assert report_path.stat().st_gid == report_path.parent.stat().st_gid
+        assert stat.S_IMODE(report_path.stat().st_mode) == 0o660
         assert await asyncio.to_thread(tls.line_key) == cert.key_sha256
         port = server.servers[0].sockets[0].getsockname()[1]
 
@@ -77,8 +85,30 @@ def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
             return int(reply.split()[1])
 
         async with asyncio.timeout(8):
+            # The report comes on connect, even when the reader sends nothing.
+            reader, writer = await asyncio.open_unix_connection(report_path)
+            try:
+                report = decode((await reader.read()).decode())
+                assert report["minutes"] == {} and report["tasks"] == []
+            finally:
+                writer.close()
+                await writer.wait_closed()
+            reader, writer = await asyncio.open_connection(
+                "127.0.0.1", port, ssl=context, server_hostname="guard.example.org"
+            )
+            try:
+                writer.write(
+                    b"GET /api/state HTTP/1.1\r\nHost: guard.example.org\r\n"
+                    b"Authorization: Basic dTpw\r\nConnection: close\r\n\r\n"
+                )
+                reply = await reader.read()
+                state = json.loads(reply.split(b"\r\n\r\n", 1)[1])
+                assert state["date"] == report["date"] and "type" not in state
+            finally:
+                writer.close()
+                await writer.wait_closed()
             assert await post() == 303
-            assert scopes[0] == ((str(path), None), None)
+            assert scopes[-1] == ((str(path), None), None)
             assert await post(tcp=True) == 403
             assert await post(origin="http://guard.example.org") == 403
             assert await post(origin="https://guard.example.org:8443") == 403
@@ -117,3 +147,4 @@ def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
     result = CliRunner().invoke(main, ["dashboard"], env=env, catch_exceptions=False)
     assert result.exit_code == 0, result.output
     assert not path.exists()
+    assert not socket_path().exists()

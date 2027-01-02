@@ -2,7 +2,7 @@
 
 For changing familymon's code: the modules, who runs as which user, where data flows and what must not be broken. All pages: [docs/README.md](../README.md).
 
-Familymon is local-first. All data stays on the monitored laptop (`kid-laptop`). Monitoring is disclosed. The parent decides policy.
+Familymon is local-first. The records are stored on the monitored laptop (`kid-laptop`). A relay connected by the parent can read a small day report. Monitoring is disclosed. The parent decides policy.
 
 ## Package map
 
@@ -63,7 +63,7 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `policy/crx.py` | Chrome extension CRX3 build, signing, update manifest. |
 | `dashboard/app.py`, `templates/timeline.html`, `templates/study.html`, `templates/tasks.html` | FastAPI timeline behind HTTP Basic auth, plus `GET /api/state`, `/api/day` and `/api/study` for the app ([contract](../reference/dashboard-api.md)); read-only except for the button routes (`POST /routine`, `/extra`, `/games`, `/youtube`, `/todo`, `/study` and `/tasks`), which leave a request for root. |
 | `dashboard/tls.py` | The self-signed certificate for `FAMILYMON_DASH_TLS=on`: makes it with `openssl`, renews it when it is about to expire, keeping the key, and derives the phone code (behind `dashboard-cert`, which the dashboard unit also runs before start). |
-| `relay/` | [Pairing, status and the line protocol](../reference/relay.md). Only the dashboard's private TLS socket receives line traffic. |
+| `relay/` | [Pairing, status and the line protocol](../reference/relay.md). App traffic uses the dashboard's private TLS socket. The client gets the day report from a separate private socket. |
 | `dashboard/control.py` | Who may press the buttons (throttle, own-address and same-origin checks) and how a press reaches root. |
 | `chrome_extension/` | MV3 extension (`background.js`, `rules.js`, `blocked.html/js`, `schema.json`, `manifest.json`). |
 | `defaults/*.yaml` | Bundled defaults (messaging apps, games, brands, domains, extras, example policy). |

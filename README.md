@@ -16,10 +16,10 @@
 [![Chrome extension](https://img.shields.io/badge/Chrome_extension-MV3%2C_force--installed-4285F4?logo=googlechrome&logoColor=white)](familymon/chrome_extension)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 
-[![privacy](https://img.shields.io/badge/privacy-nothing_leaves_the_laptop-2ea44f)](docs/design/goals.md)
+[![privacy](https://img.shields.io/badge/privacy-local_first-2ea44f)](docs/design/goals.md)
 [![AI agent](https://img.shields.io/badge/operated_by-your_AI_agent_(AGENTS.md)-D97757?logo=anthropic&logoColor=white)](AGENTS.md)
 
-Parental-control software for a child's Linux laptop (KDE Plasma 6 on Wayland). It records what is on screen, classifies the activity on the device, compares it with the school timetable, and enforces time, game and lesson-time limits. There is no cloud account and nothing is uploaded; who gets to see what is under [Privacy](#privacy).
+Parental-control software for a child's Linux laptop (KDE Plasma 6 on Wayland). It records what is on screen, classifies the activity on the device, compares it with the school timetable, and enforces time, game and lesson-time limits. It works without a cloud account. The optional relay and who can see what are covered under [Privacy](#privacy).
 
 Familymon has no settings UI. An AI agent acting for the parent (for example Claude Code) is the interface: the parent says what they want, in words or by pasting a timetable, and the agent turns that into configuration, previews it, applies it, verifies it and explains it back. For the day itself the parent needs no agent: the dashboard shows what happened and has buttons for school time, free time, bedtime, a break and extra time ([how to use it](docs/dashboard/README.md)). An [Android app](android/README.md) does the same from a phone. If you are that agent, start at [`AGENTS.md`](AGENTS.md).
 
@@ -59,7 +59,8 @@ Parents supervising their own minor children, **openly**. The child knows the la
 
 What the code does:
 
-- Screenshots never leave the laptop. Titles, app names and classifications stay on it until the parent reads them: on the dashboard or in the Android app over the LAN, with the CLI over SSH, or through the MCP tools into the parent's AI agent, which may pass them on to the model provider it uses. There is no upload, no cloud account, no telemetry.
+- Screenshots never leave the laptop. The parent can read titles, app names and classifications on the dashboard, in the Android app, with the CLI over SSH or through MCP into their AI agent, which may pass them on to its model provider.
+- A [relay of the parent's choice](docs/reference/relay.md) can connect the app to the dashboard away from home. If the parent connects a laptop to a relay, that server can read a small day report with activity totals, limits, faults and tasks. The app's timeline and button presses stay inside its own encrypted connection to the laptop.
 - Chats are blacked out at capture time, but only for the apps and sites listed in `messaging_apps.yaml`. As shipped that is the common chat apps, two mail programs and, in a browser, WhatsApp Web, Discord, Messenger (not verified) and Telegram Web, as far as the tab's title gives them away. A Telegram Web tab that shows only the chat's name, a chat inside Facebook, webmail, any other web chat, a chat program that is not on the list and a message in a desktop notification are captured like everything else ([details](docs/concepts.md#82-messaging-redaction)). The parent can add to the list. `familymonctl health` fails if a screenshot with a listed chat on screen reaches disk unredacted; it cannot notice a chat that the list misses.
 - Screenshots are deleted after 90 days by a daily job (`retention.screenshots_days` in `policy.yaml`; `0` keeps them). Capture rows and classifications stay, so the timeline keeps its history without the images.
 - Personal time: from an evening hour the parent picks (`personal_time` in `policy.yaml`) until the bedtime lock, no screenshots are taken and the dashboard shows only categories and durations, no app names or titles. Game time still counts.

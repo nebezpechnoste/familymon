@@ -15,6 +15,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketExce
 
 from familymon.dashboard import tls
 from familymon.relay import Reporter, server
+from familymon.relay import report as day_report
 
 PROTOCOL = "family-line.1"
 MESSAGE = 64 * 1024
@@ -23,6 +24,9 @@ OPEN_SECONDS = 8
 IDLE = 60
 LIFETIME = 600
 TOTAL = 32 * 1024 * 1024
+REPORT_POLL = 30
+REPORT_REFRESH = 300
+REPORT_TIMEOUT = 2
 # Even a failed handshake or a close reason can contain secrets.
 _quiet = logging.Logger("line")
 _quiet.disabled = True
@@ -186,6 +190,37 @@ def _requested(message: str | bytes) -> str | None:
     return None
 
 
+async def _read_report() -> str:
+    reader, writer = await asyncio.open_unix_connection(day_report.socket_path())
+    try:
+        try:
+            await reader.readexactly(day_report.MAX_BYTES + 1)
+        except asyncio.IncompleteReadError as eof:
+            return eof.partial.decode("utf-8")
+        raise ValueError("Day report too large")
+    finally:
+        writer.close()
+
+
+async def _send_reports(call: ClientConnection) -> None:
+    last = None
+    sent = 0.0
+    while True:
+        polled = time.monotonic()
+        try:
+            async with asyncio.timeout(REPORT_TIMEOUT):
+                message = await _read_report()
+                state = day_report.decode(message)
+                del state["at"], state["minutes"], state["games"]["left"]
+                if last != state or polled - sent >= REPORT_REFRESH:
+                    await call.send(message)
+                    last, sent = state, polled
+        except OSError, WebSocketException, ValueError, RecursionError:
+            # A missing, slow or bad report must leave the standing call alone.
+            pass
+        await asyncio.sleep(max(0, polled + REPORT_POLL - time.monotonic()))
+
+
 def _boot() -> float:
     return time.clock_gettime(time.CLOCK_BOOTTIME)
 
@@ -223,7 +258,7 @@ async def run(url: str, token: str) -> None:
                 async with _socket(url, token, key) as call:
                     started = time.monotonic()
                     report.change("connected")
-                    await _first(_orders(call, url, token), _watch(inode))
+                    await _first(_orders(call, url, token), _watch(inode), _send_reports(call))
                     if call.close_code == 4401:
                         reason = "refused"
                     elif call.close_code == 4409:

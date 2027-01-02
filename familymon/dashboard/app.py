@@ -36,6 +36,7 @@ import os
 import secrets
 from base64 import b64encode
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,7 @@ from familymon.config import (
     study_path,
     todo_path,
 )
+from familymon.dashboard import report as day_report
 from familymon.dashboard import tls
 from familymon.dashboard.control import (
     Throttle,
@@ -196,6 +198,7 @@ def create_app(
     own_address: Callable[[str], bool] = is_own_address,
     wait_seconds: float = 12.0,
     phone_code: str | None = None,
+    report_socket: Path | None = None,
 ) -> FastAPI:
     user = user or os.environ.get("FAMILYMON_DASH_USER")
     pwd = pwd or os.environ.get("FAMILYMON_DASH_PASS")
@@ -211,8 +214,26 @@ def create_app(
         # with group read access only (storage/perms.py).
         session_factory = make_session_factory(make_readonly_engine(db_path()))
 
+    def today(now: datetime) -> dict[str, Any]:
+        return day_summary(session_factory, now.date(), capture_interval_seconds())
+
+    def build_report() -> bytes:
+        now = datetime.now()
+        return day_report.build(now, _controls(now, None, include_pending=False), today(now))
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        async with day_report.listen(report_socket, build_report):
+            yield
+
     # No openapi.json either: it would answer without the password.
-    app = FastAPI(title="familymon", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="familymon",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan if report_socket is not None else None,
+    )
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
     # Inside the page, so that it needs no route and no second login.
     templates.env.globals["logo"] = "data:image/svg+xml;base64," + b64encode(
@@ -497,7 +518,7 @@ def create_app(
     @app.get("/api/state")
     def api_state(request: Request, _authed: str = Depends(auth)) -> dict[str, Any]:
         now = datetime.now()
-        day = day_summary(session_factory, now.date(), capture_interval_seconds())
+        day = today(now)
         shown = ("start", "end", "duration_seconds", "category")
         return {
             "api": API_VERSION,
@@ -730,7 +751,9 @@ def _period_text(p: Period) -> str:
     return f"{p.label} from {p.start:%H:%M} {until}"
 
 
-def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
+def _controls(
+    now: datetime, why_not: str | None, *, include_pending: bool = True
+) -> dict[str, Any]:
     """What holds now and what the buttons can do, as /api/state gives it; the
     box on today's page says the same in words. Whether the school block is up
     is read from the policy file Chrome itself reads (world-readable), and the
@@ -740,6 +763,8 @@ def _controls(now: datetime, why_not: str | None) -> dict[str, Any]:
     manual = store.current(now)
     on_break = manual is not None and manual.routine == BREAK
     under = store.under_break(now) if on_break else None
+    if not include_pending and manual is not None and manual.start > now:
+        manual, under = (under if under and under.start <= now else None), None
     doc = read_document(CHROME_POLICY_DIR / POLICY_FILE_NAME) or {}
     block = next(iter((doc.get("3rdparty") or {}).get("extensions", {}).values()), {})
     limits = today_limits.read(limits_path(), now)

@@ -59,7 +59,7 @@ Root reads and writes `/var/lib/familymon`. A run without `sudo` uses a separate
 | `FAMILYMON_DASH_BIND` | `127.0.0.1` | Dashboard bind address. `--bind` overrides. |
 | `FAMILYMON_DASH_PORT` | `8765` | Dashboard port. `--port` overrides. The buttons need a port below 1024 (443 recommended). From 1024 up the page is view-only. |
 | `FAMILYMON_DASH_TLS` | off | `on` (or `1`, `true`, `yes`) serves HTTPS with a self-signed certificate made on the laptop (`dashboard-tls.crt` and `.key` in the config dir). `off` (or `0`, `false`, `no`, empty) serves plain HTTP. Any letter case. Anything else is an error; it never falls back to HTTP. |
-| `FAMILYMON_DASH_LINE` | off | `on` opens the [relay's](relay.md) private socket, if TLS is on. The installed unit sets it. Leave it out when you start a second dashboard by hand, or that one takes the socket from the service. |
+| `FAMILYMON_DASH_LINE` | off | `on` opens the [relay's](relay.md) private TLS and day-report sockets, if TLS is on. The installed unit sets it. Leave it out when you start a second dashboard by hand, or that one takes the sockets from the service. |
 | `FAMILYMON_APT_HOST` | none | Developer-side only (`scripts/publish-deb.sh`). Irrelevant to operators. |
 
 The lines to type for the dashboard variables are in [Set up the dashboard](../dashboard/setup.md#recommended-setup-home-network-port-443-https).

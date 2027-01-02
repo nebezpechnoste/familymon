@@ -5,6 +5,7 @@ import json
 import logging
 import ssl
 from contextlib import asynccontextmanager, suppress
+from types import SimpleNamespace
 
 import pytest
 from websockets.asyncio.server import serve
@@ -12,6 +13,7 @@ from websockets.asyncio.server import serve
 from familymon import relay
 from familymon.dashboard import tls
 from familymon.relay import client
+from familymon.relay.report import MAX_BYTES, socket_path
 
 KEY = "a" * 64
 TOKEN = "only-for-the-test"
@@ -412,3 +414,125 @@ async def test_no_tls_no_call(local, monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await client.run("https://guard.example.org", TOKEN)
     assert relay.status()["state"] == "dashboard"
+
+
+def report_message(**changes):
+    return json.dumps(
+        {
+            "type": "report",
+            "v": 1,
+            "at": "2027-01-02T16:20:00+01:00",
+            "date": "2027-01-02",
+            "version": "0.0.1",
+            "now": {"kind": None, "by": None, "until": None},
+            "minutes": {"games": 20},
+            "games": {"left": 130, "limit": 150, "off_today": False},
+            "open_until": "22:00",
+            "recording": {"ok": True, "since": None},
+            "tasks": [],
+            "distractions": {"count": 0, "minutes": 0},
+            "questions": 0,
+            **changes,
+        }
+    )
+
+
+async def test_report_timing(monkeypatch):
+    time = [0]
+    polled, sent = [], []
+
+    async def read():
+        polled.append(time[0])
+        if time[0] == 330:
+            return '{"type":"report","v":1}'
+        if time[0] == 360:
+            raise FileNotFoundError
+        return report_message(
+            at=f"2027-01-02T16:{20 + time[0] // 60:02d}:{time[0] % 60:02d}+01:00",
+            minutes={"games": 20 + time[0] // 60},
+            games={"left": 130 - time[0] // 60, "limit": 150, "off_today": False},
+            open_until="22:00" if time[0] < 330 else "23:00",
+        )
+
+    async def send(message):
+        sent.append((time[0], json.loads(message)["open_until"]))
+
+    async def sleep(seconds):
+        time[0] += seconds
+        if time[0] > 420:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(client, "time", SimpleNamespace(monotonic=lambda: time[0]))
+    monkeypatch.setattr(client, "_read_report", read)
+    monkeypatch.setattr(client.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await client._send_reports(SimpleNamespace(send=send))
+    assert polled == list(range(0, 421, 30))
+    assert sent == [(0, "22:00"), (300, "22:00"), (390, "23:00")]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        b"",
+        b"invalid json",
+        b"\xff",
+        b"slow",
+        report_message(minutes={"unexpected": 3}).encode(),
+        b"x" * (MAX_BYTES + 1),
+    ],
+)
+async def test_bad_dashboard_report_leaves_old_server_and_buttons_working(
+    local, monkeypatch, answer
+):
+    message = report_message()
+    valid = message.encode().ljust(MAX_BYTES)
+    release = asyncio.Event()
+    polled = asyncio.Event()
+    writes = 0
+
+    async def dashboard(_reader, writer):
+        nonlocal writes
+        writes += 1
+        try:
+            if writes == 1 and answer == b"slow":
+                await release.wait()
+            elif raw := (answer if writes == 1 else valid):
+                writer.write(raw)
+                await writer.drain()
+        finally:
+            writer.close()
+
+    real_read = client._read_report
+
+    async def read():
+        polled.set()
+        return await real_read()
+
+    monkeypatch.setattr(client, "_read_report", read)
+    monkeypatch.setattr(client, "REPORT_TIMEOUT", 0.1)
+    monkeypatch.setattr(client, "REPORT_POLL", 0.2)
+    unix = await asyncio.start_unix_server(dashboard, socket_path())
+    async with unix, laptop(local) as (calls, sockets):
+        try:
+            if answer is None:
+                socket_path().unlink()
+            call = await calls.get()
+            await polled.wait()
+            # An old server opens lines as usual and never replies to a report.
+            await call.send(request())
+            line = await calls.get()
+            reader, writer = await sockets.get()
+            await line.send(b"\x16")
+            assert await reader.readexactly(1) == b"\x16"
+            writer.write(b"reply")
+            assert await line.recv() == b"reply"
+            if answer is not None:
+                assert await call.recv() == valid.decode()
+                assert writes >= 2
+                await call.send(request("b" * 43))
+                assert (await calls.get()).request.path == f"{PATH}/{'b' * 43}"
+            assert relay.status()["state"] == "connected"
+        finally:
+            release.set()

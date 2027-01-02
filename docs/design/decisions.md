@@ -6,7 +6,7 @@ Dated decisions with the reasoning, newest last. Each entry says what was decide
 
 **Decided:** capture screenshots and the window list every minute, classify on the device, compare with the school timetable, and only then act. Not a block-list-first tool.
 
-**Why:** a block list can't see inside a browser, and the parent wanted to know what actually happened, not only to forbid. Local analysis means private content never leaves the laptop, which also removes any running cost.
+**Why:** a block list can't see inside a browser, and the parent wanted to know what actually happened, not only to forbid. Local analysis keeps screenshots on the laptop and removes any running cost.
 
 **Consequences:** the capture pipeline, the classifier and the schedule model came first; enforcement was designed in but built later. See [../PLAN.md](../PLAN.md).
 
@@ -452,11 +452,19 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 
 **Decided.** A parent can connect the laptop to a server that speaks the [line protocol](../reference/relay.md). It is off by default. The app checks the dashboard key it learned at home. The dashboard still asks for its password.
 
-**Why.** The parent wants to see the day and press the same buttons away from home. A call out from the laptop works behind a home router. TLS between app and dashboard keeps the password and the day's records from the server.
+**Why.** The parent wants to see the day and press the same buttons away from home. A call out from the laptop works behind a home router. TLS between app and dashboard protects the password, timeline and presses from the server.
 
 **Rejected.** A local TCP port or a header saying “from outside” would let the child make the same claim. Only the relay account can reach the dashboard through its private UNIX socket. It has no access to the records or the dashboard key file.
 
 **Consequences.** One extra system service when paired. All lines share one count of wrong passwords, separate from the laptop and the home network. Losing the relay leaves recording and enforcement alone.
+
+## 2027-01-02 · Laptops on the family's one page
+
+**Decided.** A paired laptop sends a small [day report](../reference/relay.md#day-report-version-1) on its standing call. The dashboard prepares it and passes it through a private socket. The parent can assign the laptop to a child and see it alongside that child's phone. When the laptop is offline, the last report appears greyed out with the time it was last seen.
+
+**Why.** The parent wants one page for the family, including a laptop that is asleep. The family chose to let the server read and keep this summary. The app still has its own TLS connection for reading the timeline and pressing buttons.
+
+**Rejected.** A separate `look` message duplicates the report and gives the page nothing to show. Asking the laptop on each page visit leaves the page empty while the laptop sleeps.
 
 ## 2027-01-02 · An Android host can give the laptops module a line
 

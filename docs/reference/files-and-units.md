@@ -136,6 +136,7 @@ The dpkg conffiles are `/etc/familymon/messaging_apps.yaml`, `/etc/familymon/gam
 | group `familymon-admin` | system group created empty by the postinst and left in place on purge (Debian convention for system groups); its members (the parent only) may start the MCP server through the rule above. Check with `getent group familymon-admin` |
 | `/etc/familymon/relay.json` | `url`, `token`, `name`, root 0600. Written by [relay connect](relay.md). systemd passes it through `LoadCredential` |
 | `/run/familymon-line/dashboard.sock` | dashboard TLS socket 0660 in a directory owned by `familymon:familymon-relay` with mode 2750 |
+| `/run/familymon-line/report.sock` | dashboard's day-report socket, `familymon:familymon-relay` 0660 in the same directory. Sends one JSON report on connect and closes |
 | `/run/familymon-relay/status.json` | last state and time, private to the relay account. Root treats it as untrusted |
 | `/etc/familymon/dashboard.env` | env file with `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS` (and optionally bind, port and TLS); root:root 0600, read by systemd as root. The dashboard unit is skipped if it is missing |
 | `/etc/familymon/dashboard-tls.crt`, `dashboard-tls.key` | the dashboard's self-signed certificate (0644) and key (root:`familymon` 0640), made by `dashboard-cert` when `FAMILYMON_DASH_TLS=on`. Not in the package; survive upgrades. A renewal keeps the key |
