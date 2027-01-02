@@ -39,7 +39,9 @@ _LABELS = {
 WARN_CATEGORIES = frozenset(_LABELS)
 
 
-def active_window_category(classifier, wm_class: str | None, title: str | None) -> str | None:
+def active_window_category(
+    classifier, wm_class: str | None, title: str | None, *, no_game: bool = False
+) -> str | None:
     """What the active window is *on its own*.
 
     A capture's stored category is the priority verdict over every visible
@@ -48,7 +50,8 @@ def active_window_category(classifier, wm_class: str | None, title: str | None) 
     kid is actually doing. Re-run the heuristics on the active window alone."""
     if not (wm_class or title):
         return None
-    result = classifier.classify(0, [WindowView(wm_class=wm_class, title=title, active=True)])
+    window = WindowView(wm_class=wm_class, title=title, active=True, no_game=no_game)
+    result = classifier.classify(0, [window])
     cat = result.category
     return cat.value if hasattr(cat, "value") else (str(cat) if cat else None)
 
@@ -167,13 +170,16 @@ def recent_rows(
                 Classification.category,
                 Capture.active_title,
                 Capture.active_wm_class,
+                Capture.active_frame,
             )
             .join(Classification, Classification.capture_id == Capture.id)
             .where(Capture.captured_at >= since)
         ).all()
     out = []
-    for ts, cat, title, wm_class in rows:
+    for ts, cat, title, wm_class, frame in rows:
         if classifier is not None:
-            cat = warning_category(cat, active_window_category(classifier, wm_class, title))
+            fine = isinstance(frame, dict) and frame.get("no_game") is True
+            active = active_window_category(classifier, wm_class, title, no_game=fine)
+            cat = warning_category(cat, active)
         out.append((ts, cat, title))
     return out

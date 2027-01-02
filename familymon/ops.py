@@ -3660,9 +3660,11 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
         found = answers.judge(file, run_in)[1] if file else None
         return found is not None and found.verdict == GAME
 
-    def cleared(window: dict, file: str | None, run_in: str | None) -> dict:
+    def flagged(window: dict, file: str | None, run_in: str | None) -> dict:
+        """With or without the mark that a game's name makes it no game."""
         found = answers.judge(file, run_in)[1] if file else None
-        return window | {"no_game": True} if found else window
+        fine = found is not None and found.verdict == FINE
+        return window if fine == window.get("no_game", False) else window | {"no_game": fine}
 
     start, end = day_bounds(day)
     more = fewer = 0
@@ -3675,19 +3677,20 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
             )
         )
         for row in rows:
-            game = is_game(row.active_exe, (row.active_frame or {}).get("run_in")) or any(
-                is_game(w.get("exe"), w.get("run_in")) for w in row.windows or []
+            old, frame = row.windows or [], row.active_frame or {}
+            windows = [flagged(w, w.get("exe"), w.get("run_in")) for w in old]
+            active = flagged(frame, row.active_exe, frame.get("run_in"))
+            game = is_game(row.active_exe, frame.get("run_in")) or any(
+                is_game(w.get("exe"), w.get("run_in")) for w in old
             )
-            if game == row.game_running:
+            if (game, windows, active) == (row.game_running, old, frame):
                 continue
-            row.game_running = game
-            row.game_by = BY_LATER_ANSWER if game else None
-            row.classification = None
-            if not game:  # Its name must not make it one again.
-                row.windows = [cleared(w, w.get("exe"), w.get("run_in")) for w in row.windows or []]
-                frame = row.active_frame or {}
-                row.active_frame = cleared(frame, row.active_exe, frame.get("run_in"))
-            more, fewer = more + game, fewer + (not game)
+            if game != row.game_running:
+                row.game_running = game
+                row.game_by = BY_LATER_ANSWER if game else None
+                more, fewer = more + game, fewer + (not game)
+            row.windows, row.classification = windows, None
+            row.active_frame = active or row.active_frame
         s.commit()
     out = [f"{more} capture(s) of today count as games on the timeline soon"] if more else []
     if fewer:

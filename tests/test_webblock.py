@@ -318,8 +318,9 @@ def test_scan_and_close_a_fake_browser(tmp_path):
     process of ours survives.
 
     SAFETY: the built-in browser list is OFF here and the mask names only
-    the fake path — the sweep runs against the developer's own uid, and the
-    default list would close a real Firefox/Brave on the dev machine.
+    the fake path, and the sweep is given only the two processes started here.
+    It would close the developer's own programs: with the whole list, a Chrome
+    started with --disable-extensions by another project's tests was closed.
     (perl, not sleep: coreutils is a multicall binary that dispatches on
     argv[0] and would exit at once.)
     """
@@ -341,7 +342,8 @@ def test_scan_and_close_a_fake_browser(tmp_path):
         mine = {p.pid: p for p in procs}
         assert victim.pid in mine and mine[victim.pid].exe == str(fake)
         assert bystander.pid in mine
-        closed = close_forbidden(procs, cfg, compile_masks(cfg), grace_seconds=3.0)
+        ours = [mine[victim.pid], mine[bystander.pid]]
+        closed = close_forbidden(ours, cfg, compile_masks(cfg), grace_seconds=3.0)
         assert [c.pid for c in closed] == [victim.pid]
         assert victim.wait(timeout=5) != 0
         assert bystander.poll() is None

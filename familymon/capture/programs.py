@@ -441,8 +441,6 @@ class ProgramWatch:
             return GAME  # and charged as one
         if lib is not None and any(p.exe.startswith(d) for d in lib.game_dirs):
             return GAME
-        if lib is not None and p.installed and _named_as_game(p, lib):
-            return GAME
         return FINE if p.installed or self._steam_client(p.exe) else ""
 
     def look(
@@ -484,6 +482,9 @@ class ProgramWatch:
             if answer is not None:
                 if answer.verdict == GAME:
                     answered.append(answer)
+                elif named and self._charged(known):
+                    # Perhaps through another process of it, such as its sandbox.
+                    other_game = True
                 elif verdict != GAME:
                     windows[i] = windows[i].model_copy(update={"no_game": True})
                 continue
@@ -498,7 +499,7 @@ class ProgramWatch:
             windows[i] = w.model_copy(update={"exe": None, "run_in": None, "no_game": False})
 
         game_by = None
-        if answered and not self._charged(answered, known):
+        if answered and not self._charged(known):
             game_by = BY_RECORDER
         elif answered and not other_game:
             game_by = BY_ANSWER
@@ -508,7 +509,7 @@ class ProgramWatch:
         game = other_game or bool(answered)
         return Look(result.model_copy(update=filled), game, game_by, asked)
 
-    def _charged(self, answered: list[Answer], known: Known) -> bool:
+    def _charged(self, known: Known) -> bool:
         """Whether timekpr counts game time right now. There are programs that it
         cannot see, some because the child saw to it: one that may be run but not
         read, a command line that is no text or too long. So it is asked; what it

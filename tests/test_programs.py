@@ -11,7 +11,7 @@ import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import pytest
@@ -35,6 +35,7 @@ from familymon.cli import main
 from familymon.policy import timekpr_admin
 from familymon.policy.chargeback import find_chargeable_captures
 from familymon.policy.enforcement import build_settings
+from familymon.policy.livewarn import recent_rows
 from familymon.policy.programs import (
     FINE,
     GAME,
@@ -529,6 +530,33 @@ def test_a_fine_program_with_a_games_name_is_no_game_on_the_timeline(tmp_path):
     assert [cid for cid, _ in charged] == [2, 3]
 
 
+def test_no_lesson_warning_about_a_fine_program(tmp_path):
+    apps = AppCategoryLookup()
+    apps.add("minecraft", Category.GAMES)
+    classifier = HeuristicClassifier(apps, DomainCategoryLookup(), BrandTitleLookup())
+    sessions = make_session_factory(make_engine(tmp_path / "captures.db"))
+    store = CapturePersistence(sessions, tmp_path, save_screenshots=False)
+    for no_game in (True, False):
+        tool = WindowSnapshot(wm_class="minecraft", title="x", active=True, no_game=no_game)
+        store.write(_shot(tool), same_as_prev=False, phash=None)
+    classify_unclassified(classifier, sessions)
+    rows = recent_rows(sessions, AT - timedelta(days=1), classifier)
+    assert [cat == "games" for _, cat, _ in rows] == [False, True]
+
+
+def test_fine_ends_an_installed_games_name_too(watch, proc):
+    """Its name is on the list, but no mask of timekpr's finds it."""
+    lib = GameLibrary(frozenset(), frozenset(), frozenset({Path(SYSTEM).name}))
+    shot = _shot(_win(proc.add(SYSTEM)))
+    fine = Known(Programs((Answer(SYSTEM, FINE),)))
+    assert _ticks(watch(), shot, 6, gamelib=lib) == []
+    assert watch().look(shot, AT, gamelib=lib).game_running
+    assert not watch(fine).look(shot, AT, gamelib=lib).game_running
+    # timekpr counts it through another process, as its sandbox.
+    look = watch(fine, counted=lambda: 1).look(shot, AT, gamelib=lib)
+    assert look.game_running and not look.result.active_window.no_game
+
+
 def test_what_timekpr_cannot_read_is_not_charged_by_it(watch, proc, mine):
     """Worked out here, when it does not say."""
     file = mine("sonic")
@@ -808,7 +836,7 @@ def test_school_time_closes_it_by_file_script_and_appimage():
 
 
 def test_closing_a_real_script(tmp_path):
-    """Only what the test started: the answer names a file in tmp_path."""
+    """Only what the test started is ever given to the sweep."""
     perl = shutil.which("perl")
     if not perl:
         pytest.skip("perl not available")
@@ -821,7 +849,10 @@ def test_closing_a_real_script(tmp_path):
     try:
         game.stdout.read(1)
         other.stdout.read(1)
-        closed = close_forbidden(scan_processes(os.getuid(), programs=True), cfg, [])
+        # Never the whole list: a real browser of the developer's can break a rule too.
+        mine = {game.pid, other.pid}
+        running = [p for p in scan_processes(os.getuid(), programs=True) if p.pid in mine]
+        closed = close_forbidden(running, cfg, [])
         assert [(c.pid, c.name) for c in closed] == [(game.pid, "My game")]
         assert other.poll() is None
     finally:
@@ -987,6 +1018,24 @@ def test_a_bad_mask_in_the_policy_hides_no_answer(state):
     assert not ops.validate_policy(bad)["ok"]
     (state / "policy.yaml").write_text("- no policy")
     assert ops.known_programs().answers.find("/home/kid/g")
+
+
+def test_forget_gives_todays_captures_their_name_back(state):
+    sessions = make_session_factory(make_engine(state / "captures.db"))
+    noon = datetime.combine(date.today(), time(12))
+    with sessions() as s:
+        _capture(s, "/home/kid/tool", noon)
+        s.commit()
+
+    def row() -> tuple:
+        with sessions() as s:
+            got = s.scalar(select(Capture))
+            return (got.active_frame or {}).get("no_game"), got.classification is None
+
+    ops.program_mark("/home/kid/tool", FINE)
+    assert row() == (True, True)
+    ops.program_forget("/home/kid/tool")
+    assert row() == (False, True)
 
 
 def test_mark_labels_today_anew_and_only_that_file(state):
