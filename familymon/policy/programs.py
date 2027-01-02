@@ -192,7 +192,10 @@ class Answer:
             short = rf"({short})?{folder}{_SEP}" if short else f"{folder}{_SEP}"
         full = _SEP.join([*folders, name])
         drive = "" if re.match(r"/.:", self.file) else rf".:{_SEP}"
-        started = rf"{_started(self.run_by)}(.*( |:))?(\./|/)?{short}{name}{_SEP}?"
+        # Perhaps with another runner in front (ld-linux python3 game.py).
+        started = (
+            rf"({_started(*RUNNERS)})?{_started(self.run_by)}(.*( |:))?(\./|/)?{short}{name}{_SEP}?"
+        )
         return rf"{_ALONE}({started}|{drive}{full})(( |:).*)?"
 
     def as_activity(self, leave_out: tuple[Answer, ...] = ()) -> PlayTimeActivity | None:

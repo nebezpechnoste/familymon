@@ -156,7 +156,9 @@ def _exists(path: str, process: Path) -> bool:
 # What a runner runs, and whether that is installed. None: it cannot be told.
 # "Installed" needs certainty, as the child writes the command line; "not
 # installed" does not, as the parent is only asked.
-type Script = tuple[str, bool] | None
+type Found = tuple[str, bool] | None
+# With the runner that runs it, the last one when there are several.
+type Script = tuple[str, bool, str] | None
 
 
 def _script(args: list[str], process: Path, run_by: str, depth: int = 0) -> Script:
@@ -166,7 +168,8 @@ def _script(args: list[str], process: Path, run_by: str, depth: int = 0) -> Scri
         cwd = "/"
     special = {"java": _java, "wine": _wine, "qemu": _qemu}
     if find := special.get(run_by):
-        return find(args[:1000], process, cwd)
+        found = find(args[:1000], process, cwd)
+        return (*found, run_by) if found else None
     return _first(args[:1000], process, cwd, run_by, depth)
 
 
@@ -209,13 +212,15 @@ def _first(args: list[str], process: Path, cwd: str, run_by: str, depth: int) ->
             return None
         elif not arg.startswith("-"):
             path, installed = _named(arg, cwd, process)
-            if installed and (then := runner(path)):
-                # One runner runs another: ld-linux python3 game.py.
+            then = runner(path) if installed else None
+            if then and _read(Path(f"{process}/root{path}"), 4) == b"\x7fELF":
+                # One runner runs another: ld-linux python3 game.py. (A script
+                # of the system's may be called python3-something.)
                 found = _script(args[at:], process, then, depth + 1) if depth < 4 else None
                 if found is None:
                     return None
-                path, installed = found
-            return None if installed and not sure else (path, installed)
+                path, installed, run_by = found
+            return None if installed and not sure else (path, installed, run_by)
         elif arg.startswith("--"):
             skip = arg in _VALUE_FLAGS
             # Electron's always have their value after a "=".
@@ -239,7 +244,7 @@ _JAVA_VALUES = (
 _JAVA_AGENTS = ("-javaagent:", "-agentpath:", "-Xbootclasspath/a:", "-Xbootclasspath/p:")
 
 
-def _java(args: list[str], process: Path, cwd: str) -> Script:
+def _java(args: list[str], process: Path, cwd: str) -> Found:
     """All that it loads has to be installed: the jar, or the whole class path."""
     files: list[str] = []
     jar, sure = None, True
@@ -277,7 +282,7 @@ def _java(args: list[str], process: Path, cwd: str) -> Script:
     return (good, True) if good and sure else None
 
 
-def _wine(args: list[str], process: Path, cwd: str) -> Script:
+def _wine(args: list[str], process: Path, cwd: str) -> Found:
     """Wine puts the Windows command line in place of its own."""
     words = args if args and _WINDOWS_PATH.match(args[0]) else args[1:]
     words = [w for w in words if w and not w.startswith("-")]
@@ -293,7 +298,7 @@ def _wine(args: list[str], process: Path, cwd: str) -> Script:
     return None
 
 
-def _qemu(args: list[str], process: Path, cwd: str) -> Script:
+def _qemu(args: list[str], process: Path, cwd: str) -> Found:
     """A machine is never installed: its disk, when that is found."""
     for arg in args[1:]:
         for part in arg.split(",")[:50]:
@@ -335,7 +340,7 @@ def identify(
         script = _script(args, process, run_by)
         if script is not None and (installed or not script[1]):
             carrier = None if installed else clean(link)
-            return Program(clean(script[0]), script[1], run_by, exe, cmdline, carrier)
+            return Program(clean(script[0]), script[1], script[2], exe, cmdline, carrier)
         # Any program of the child's can be called python and name a file of
         # the system: then it is itself the one to ask about.
         identity = unknown.identity if installed else clean(link)
@@ -370,7 +375,7 @@ class Known:
 @dataclass(frozen=True)
 class Look:
     result: CaptureResult  # with the program's file at every window
-    # A game by the masks or by an answer. `game_by` says who charges it, see
+    # A game by the library, the masks or an answer. `game_by` says who charges it, see
     # storage/models.py.
     game_running: bool
     game_by: str | None = None
@@ -463,11 +468,10 @@ class ProgramWatch:
         for i in order:
             w = windows[i]
             p = identify(w.wm_class, w.pid, self._uid, proc=self._proc)
-            windows[i] = w.model_copy(update={"exe": p.identity})
+            windows[i] = w.model_copy(update={"exe": p.identity, "run_in": p.carrier})
             identity, answer = known.answers.judge(p.identity, p.carrier)
             if identity != p.identity:
                 p = Program(identity, exe=p.exe, cmdline=p.cmdline)
-                windows[i] = w.model_copy(update={"exe": identity})
             if answer is not None:
                 if answer.verdict == GAME:
                     answered.append(answer)
@@ -485,7 +489,9 @@ class ProgramWatch:
             if not verdict and not w.hidden and i not in behind and (w.wm_class or p.exe):
                 unknown.setdefault(p.identity, (w, p))
         for i in set(range(len(windows))) - set(order):
-            windows[i] = windows[i].model_copy(update={"exe": None})
+            w = windows[i]
+            other_game = other_game or (gamelib is not None and gamelib.is_game(w.wm_class, w.pid))
+            windows[i] = w.model_copy(update={"exe": None, "run_in": None})
 
         game_by = None
         if answered and not self._charged(answered, known):

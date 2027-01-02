@@ -99,6 +99,9 @@ def games_counted(user: str) -> int | None:
     with ThreadPoolExecutor(1) as pool:
         try:
             info = pool.submit(lambda: asyncio.run(_fetch_user_info(user, "R"))).result()
+            # With no game time left it says 0 while it closes the games.
+            if int(info["ACTUAL_PLAYTIME_LEFT_DAY"]) <= 0:
+                return None
             return int(info["ACTUAL_ACTIVE_PLAYTIME_ACTIVITY_COUNT"])
         except Exception as e:  # recording goes on without it
             logger.debug("timekpr does not say how many games it counts: %s", e)

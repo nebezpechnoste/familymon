@@ -3581,7 +3581,8 @@ def _program_mark(
     # What the recorder asked about was not installed, wherever it seems to lie
     # (a sandbox of the child's has a /usr of its own).
     ours = _in_system(target)
-    known = target in asked or _is_system_game(target)
+    old = next((a for a in answers.answers if a.file == target), None)
+    known = target in asked or old is not None or _is_system_game(target)
     if verdict == GAME and not folder and ours and not known:
         raise OpsError(
             f"{file if hidden else target} belongs to the system and is not listed as a game "
@@ -3589,7 +3590,6 @@ def _program_mark(
         )
     # The recorder forgets a program once it has an answer; the answer does not.
     seen = asked.get(target)
-    old = next((a for a in answers.answers if a.file == target), None)
     run_by = seen.run_by if seen else old.run_by if old else runner_of(target)
     answer = Answer(
         target,
@@ -3601,7 +3601,7 @@ def _program_mark(
         hidden,
     )
     effects = _program_effects(answer)
-    if verdict == GAME and ours and target in asked:
+    if verdict == GAME and ours and not _is_system_game(target):
         effects.append("a program of the system at the same path counts as this game too")
     if not dry_run:
         _keep_previous(programs_path())
@@ -3652,8 +3652,8 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
     from familymon.storage.session import make_engine, make_session_factory
     from familymon.timeline import day_bounds
 
-    def is_game(file: str | None) -> bool:
-        found = answers.find(file) if file else None
+    def is_game(file: str | None, run_in: str | None) -> bool:
+        found = answers.judge(file, run_in)[1] if file else None
         return found is not None and found.verdict == GAME
 
     start, end = day_bounds(day)
@@ -3667,7 +3667,9 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
             )
         )
         for row in rows:
-            game = any(map(is_game, (row.active_exe, *(w.get("exe") for w in row.windows or []))))
+            game = is_game(row.active_exe, (row.active_frame or {}).get("run_in")) or any(
+                is_game(w.get("exe"), w.get("run_in")) for w in row.windows or []
+            )
             if game == row.game_running:
                 continue
             row.game_running = game

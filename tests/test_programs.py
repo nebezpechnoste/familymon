@@ -25,6 +25,7 @@ from familymon.capture.backend import CaptureResult, WindowSnapshot
 from familymon.capture.games import GameLibrary
 from familymon.capture.programs import Known, ProgramWatch, identify
 from familymon.cli import main
+from familymon.policy import timekpr_admin
 from familymon.policy.enforcement import build_settings
 from familymon.policy.programs import (
     FINE,
@@ -251,16 +252,36 @@ def test_an_unknown_flag_proves_nothing(proc, mine, python, monkeypatch):
         assert not look(python, path).installed, path
 
 
-def test_a_runner_that_runs_a_runner(proc, mine, python):
+def test_a_runner_that_runs_a_runner(proc, mine, python, monkeypatch):
     def look(*args: str):
         return identify("x", proc.add(python, "python3", *args), UID, proc=proc.root)
 
     game = mine("game.py")
     assert look(python, game).identity == game
+    monkeypatch.setattr("familymon.capture.programs._installed_script", lambda p, _: p == SYSTEM)
+    names = {SYSTEM: "python", python: "ld-linux"}
+    monkeypatch.setattr("familymon.capture.programs.runner", names.get)
+    assert look(SYSTEM, game).run_by == "python"
+    monkeypatch.undo()
     assert look(python, "-u", python, game).identity == game
     assert look(python, python, SYSTEM).installed
     for args in ([python], [python, "-c", "game"], [python] * 50 + [game]):
         assert look(*args).identity == "window:x", args
+
+
+def test_an_installed_script_may_be_called_like_a_runner(proc, mine, python, monkeypatch):
+    monkeypatch.setattr(
+        "familymon.capture.programs.runner", lambda p: "python" if p != SYSTEM else "qemu"
+    )
+    monkeypatch.setattr("familymon.capture.programs._read", _as_script)
+    args = [python, "python3", SYSTEM, mine("homework.lua")]
+    assert identify("x", proc.add(*args), UID, proc=proc.root).installed
+
+
+def _as_script(path: Path, limit: int) -> bytes:
+    if str(path).endswith(SYSTEM):
+        return b"#!/usr"
+    return path.read_bytes()[:limit] if path.exists() else b""
 
 
 def test_java_needs_everything_installed(proc, mine, monkeypatch, tmp_path):
@@ -471,6 +492,26 @@ def test_the_name_of_a_known_game_ends_no_question(watch, proc, mine):
         assert watch().look(shot, AT, gamelib=lib).game_running
 
 
+def test_an_answer_beats_the_list_of_known_games(watch, proc, mine):
+    lib = GameLibrary(frozenset(), frozenset({"minecraft"}), frozenset())
+    file = mine("a")
+    shot = _shot(_win(proc.add(file), "minecraft"))
+    known = Known(Programs((Answer(file, FINE),)))
+    assert not watch(known).look(shot, AT, gamelib=lib).game_running
+    # What an administrator installed is a game all the same.
+    shot = _shot(_win(proc.add(SYSTEM), "minecraft"))
+    assert watch(known).look(shot, AT, gamelib=lib).game_running
+
+
+@pytest.mark.parametrize(("left", "says"), [(600, 0), (0, None)])
+def test_timekpr_says_nothing_while_it_closes_the_games(monkeypatch, left, says):
+    async def info(_user, _level):
+        return {"ACTUAL_PLAYTIME_LEFT_DAY": left, "ACTUAL_ACTIVE_PLAYTIME_ACTIVITY_COUNT": 0}
+
+    monkeypatch.setattr(timekpr_admin, "_fetch_user_info", info)
+    assert timekpr_admin.games_counted("kid") == says
+
+
 def test_timekpr_itself_says_whether_it_charges(watch, proc, mine):
     file = mine("sonic")
     shot = _shot(_win(proc.add(file)))
@@ -488,7 +529,8 @@ def test_a_game_called_python_cannot_borrow_an_answer(watch, proc, mine):
     assert _ticks(w, shot, 6)[0]["file"] == fake
     both = Programs((fine, Answer(fake, GAME)))
     look = watch(Known(both)).look(shot, AT)
-    assert look.game_running and look.result.active_window.exe == fake
+    window = look.result.active_window
+    assert look.game_running and (window.exe, window.run_in) == (script, fake)
     cfg = WebBlockConfig(enabled=True, forbid_other_browsers=False, forbid_programs=both)
     assert forbidden_rule(ProcessInfo(1, UID, fake, "x", program=script), cfg, [])
     assert _ticks(watch(Known(Programs((fine, Answer(fake, FINE))))), shot, 6) == []
@@ -604,6 +646,8 @@ def test_the_mask_of_a_script():
         ["/usr/bin/python3", "./g/main.py"],
     ):
         assert _timekpr(mask, py, *args), args
+    loader = "/usr/lib/ld-linux-x86-64.so.2"
+    assert _timekpr(mask, loader, "ld-linux.so", "/usr/bin/python3", "/home/kid/g/main.py")
     # Any main.py can be started by its bare name; the recorder charges those.
     for args in (["python3", "/home/kid/school/main.py"], ["python3", "main.py"]):
         assert not _timekpr(mask, py, *args), args
@@ -841,6 +885,10 @@ def test_a_game_in_a_folder_for_everybody_can_be_marked(state):
     _ask(state, "/usr/bin/strange-game")
     effects = ops.program_mark("/usr/bin/strange-game", GAME)["effects"]
     assert any("same path" in e for e in effects)
+    # The recorder drops a question that has its answer; it can be changed still.
+    (state / "programs_seen.json").unlink()
+    ops.program_mark("/usr/bin/strange-game", FINE)
+    ops.program_mark("/usr/bin/strange-game", GAME)
 
 
 def test_answers_at_the_same_moment_are_all_kept(state):

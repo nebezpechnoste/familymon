@@ -21,6 +21,8 @@ class WindowSnapshot(BaseModel):
     # The program's own file, as root finds it (capture/programs.py). The probe
     # runs as the child and leaves it empty.
     exe: str | None = None
+    # What runs that file, when it is a program of the child's own.
+    run_in: str | None = None
     active: bool = False
     minimized: bool = False
     # On the virtual desktop and activity being shown right now (true for a

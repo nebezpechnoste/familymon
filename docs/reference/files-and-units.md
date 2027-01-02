@@ -243,7 +243,7 @@ Engine: SQLAlchemy over SQLite (`familymon/storage/models.py`), tables created w
 | `active_title` | str(512) | nullable |
 | `active_pid` | int | nullable |
 | `active_exe` | str(512) | nullable |
-| `active_frame` | JSON | nullable; the active window's frame and stacking position `{x, y, width, height, stack, unlisted}` (`unlisted` since December 2026: kept off the taskbar and the pager). NULL on rows from before it was recorded |
+| `active_frame` | JSON | nullable; the active window's frame and stacking position `{x, y, width, height, stack, unlisted}` (`unlisted` since December 2026: kept off the taskbar and the pager; `run_in` since January 2027: the child's own program that runs the file in `active_exe`). NULL on rows from before it was recorded |
 | `windows` | JSON | list of window dicts, default `[]`; at most 64 KB, the windows on screen first |
 | `screenshot_path` | str(512) | nullable; path only |
 | `screenshot_phash` | str(32) | nullable, indexed |
@@ -293,7 +293,7 @@ Parent decides: the priority rule is policy. Do not reorder it on the strength o
 
 ### 4.4 Migration
 
-At open, missing columns are added with `ALTER TABLE` (idempotent): `capture.messaging_present`, `capture.screenshot_redacted`, `capture.game_running`, `capture.personal_time`, `capture.active_frame`, `classification.present_categories`. No other migration mechanism exists.
+At open, missing columns are added with `ALTER TABLE` (idempotent): `capture.messaging_present`, `capture.screenshot_redacted`, `capture.game_running`, `capture.personal_time`, `capture.active_frame`, `capture.game_by`, `classification.present_categories`. No other migration mechanism exists.
 
 ### 4.5 Permissions, integrity and self-recovery
 

@@ -40,6 +40,7 @@ def _trimmed(w: WindowSnapshot) -> WindowSnapshot:
             "title": _cut(w.title, _TITLE_MAX),
             "wm_class": _cut(w.wm_class, _CLASS_MAX),
             "exe": _cut(w.exe, _EXE_MAX),
+            "run_in": _cut(w.run_in, _EXE_MAX),
             "uuid": _cut(w.uuid, 64),
         }
     )
@@ -104,6 +105,7 @@ class CapturePersistence:
                     "height": active.height,
                     "stack": active.stack,
                     "unlisted": active.unlisted,
+                    "run_in": active.run_in,
                 }
                 if active
                 else None
