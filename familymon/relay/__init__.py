@@ -86,17 +86,33 @@ def _pair(host: str, code: str, key: str) -> dict:
             raise ValueError
         return {"url": f"https://{host}", "token": token, "name": name}
     except OSError, HTTPException, ValueError, TypeError, KeyError, RecursionError:
-        raise RelayError("Could not pair with the relay.") from None
+        raise RelayError(
+            "Could not pair with the relay. Get a new code to try again. "
+            "An earlier connection may have ended."
+        ) from None
     finally:
         conn.close()
 
 
-def _write(path: Path, data: dict) -> None:
+@contextmanager
+def _replacing(path: Path):
+    """Takes its place on the disk at once, and the old file's place when it is written."""
     # Private from the first byte, even in a directory others can list.
     with tempfile.NamedTemporaryFile(dir=path.parent, delete_on_close=False) as f:
-        f.write(json.dumps(data).encode())
-        f.close()
-        Path(f.name).replace(path)
+        os.posix_fallocate(f.fileno(), 0, 16384)
+
+        def write(data: dict) -> None:
+            f.write(json.dumps(data).encode())
+            f.truncate()
+            f.close()
+            Path(f.name).replace(path)
+
+        yield write
+
+
+def _write(path: Path, data: dict) -> None:
+    with _replacing(path) as write:
+        write(data)
 
 
 @contextmanager
@@ -125,7 +141,9 @@ def connect(url: str, code: str) -> None:
             key = tls.line_key()
         except OSError, tls.TlsError:
             raise RelayError(MESSAGES["dashboard"]) from None
-        _write(config_path(), _pair(host, code, key))
+        # The relay ends the old token when it gives a new one: be sure of the disk before.
+        with _replacing(config_path()) as write:
+            write(_pair(host, code, key))
         _systemctl("enable")
         _systemctl("restart")  # also starts it, with a fresh LoadCredential
 
@@ -136,17 +154,22 @@ def disconnect() -> None:
         config_path().unlink(missing_ok=True)
 
 
+def _boot() -> int:
+    """Seconds since the computer started, asleep or not. Setting the clock does not move it."""
+    return int(time.clock_gettime(time.CLOCK_BOOTTIME))
+
+
 class Reporter:
     """Keep the start of an outage even when its cause changes."""
 
     state = ""
-    since = 0
+    since = 0  # by _boot()
 
     def change(self, state: str) -> None:
         if state == self.state:
             return
         if not self.state or "connected" in (self.state, state):
-            self.since = int(time.time())
+            self.since = _boot()
         self.state = state
         _write(STATUS, {"state": state, "since": self.since})
         logging.getLogger(__name__).info(MESSAGES[state])
@@ -166,11 +189,11 @@ def status() -> dict:
         if (
             st.st_size == len(raw)
             and type(when) is int
-            and 0 < when <= time.time()
+            and 0 <= when <= (now := _boot())
             and reason in MESSAGES
             and reason not in ("off", "unknown")
         ):
-            state, since = reason, when
+            state, since = reason, int(time.time()) - (now - when)
     except OSError, ValueError, TypeError, KeyError, RecursionError:
         pass
     return {
@@ -184,6 +207,7 @@ def warning() -> str | None:
     report = status()
     if report["state"] not in ("off", "connected"):
         since = datetime.fromisoformat(report["since"])
-        if time.time() - since.timestamp() >= 300:
+        # A file from the future: the clock was set back, and nobody knows for how long
+        if not 0 <= time.time() - since.timestamp() < 300:
             return f"Relay offline for at least five minutes. {report['message']}"
     return None

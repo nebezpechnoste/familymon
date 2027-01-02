@@ -8,13 +8,15 @@ The app still checks the dashboard's public key and sends the password inside it
 
 1. [Turn on HTTPS](../dashboard/setup.md#recommended-setup-home-network-port-443-https) and start the dashboard. Pair the app at home and [compare the phone code](../dashboard/certificate.md#phones-and-tablets).
 2. On the server's parent page, name the laptop and ask for a code. It works once, for 15 minutes.
-3. On the laptop, check the current setting with `sudo familymonctl relay status`. Then run the following command with the server's HTTPS address and the code.
+3. On the laptop, check the current setting with `sudo familymonctl relay status`. Then run the following command with the server's HTTPS address, and type the code when it asks.
 
 ```
-sudo familymonctl relay connect https://guard.example.org CODE
+sudo familymonctl relay connect https://guard.example.org
 ```
 
-Check again with `sudo familymonctl relay status`. It should say when the laptop connected. If the dashboard is down, check its unit and TLS. If the token was refused, the laptop tries once an hour. Pair again with a fresh code. A second pairing for the same key replaces the previous token.
+The code is not part of the command, because other accounts can read a running command, and the shell and `sudo` keep it.
+
+Check again with `sudo familymonctl relay status`. It should say when the laptop connected. If the dashboard is down, check its unit and TLS. If the token was refused, the laptop tries once an hour. Pair again with a fresh code. A second pairing for the same key replaces the previous token. If that pairing fails after the server has answered, the previous token is gone too, so pair once more with a new code.
 
 To stop, run `sudo familymonctl relay disconnect` and check for “The relay is off.” This removes the token here. Delete the laptop on the server to revoke it there. Monitoring and the dashboard at home work without the relay.
 

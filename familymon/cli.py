@@ -274,10 +274,14 @@ def _relay(fn, *args):
 
 @relay_group.command("connect")
 @click.argument("url")
-@click.argument("code")
-def relay_connect(url: str, code: str) -> None:
-    """Pair with a relay and start the service."""
+def relay_connect(url: str) -> None:
+    """Pair with a relay and start the service. It asks for the code.
+
+    Not as an argument: other accounts can read those, and sudo and the shell keep them."""
     from familymon import relay
+
+    _relay(relay.server, url)
+    code = click.prompt("Code").strip()
 
     _relay(relay.connect, url, code)
     click.echo("Paired. Check the connection with 'familymonctl relay status'.")

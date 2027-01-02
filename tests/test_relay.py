@@ -37,7 +37,7 @@ def cli(*args, input=None):
     return result
 
 
-@pytest.mark.parametrize("args", [("connect", URL, "code"), ("disconnect", "--yes"), ("status",)])
+@pytest.mark.parametrize("args", [("connect", URL), ("disconnect", "--yes"), ("status",)])
 def test_root_only(home, monkeypatch, args):
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
     result = cli(*args)
@@ -60,7 +60,7 @@ def test_root_only(home, monkeypatch, args):
     ],
 )
 def test_https_origin_only(home, bad):
-    assert cli("connect", bad, "code").exit_code == 1
+    assert cli("connect", bad, input="code\n").exit_code == 1
     with pytest.raises(relay.RelayError):
         relay.server(bad)
     assert not relay.config_path().exists()
@@ -70,7 +70,7 @@ def test_pair_again_and_disconnect(home, monkeypatch):
     path = home / "relay.json"
     assert not path.exists()
     assert json.loads(cli("status", "--json").output)["state"] == "off"
-    assert "TLS" in cli("connect", URL, "code").output
+    assert "TLS" in cli("connect", URL, input="code\n").output
     monkeypatch.setattr(tls, "line_key", lambda: KEY)
     actions = []
     codes = []
@@ -107,7 +107,7 @@ def test_pair_again_and_disconnect(home, monkeypatch):
     monkeypatch.setattr(subprocess, "run", run)
     old = None
     for code in ["first", "second"]:
-        assert cli("connect", URL + "/", code).exit_code == 0
+        assert cli("connect", URL + "/", input=code + "\n").exit_code == 0
         assert path.stat().st_ino != old
         old = path.stat().st_ino
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
@@ -117,10 +117,10 @@ def test_pair_again_and_disconnect(home, monkeypatch):
         ]
     assert codes == ["first", "second"]
     Pair.status = 302
-    assert cli("connect", URL, "wrong").exit_code == 1
+    assert cli("connect", URL, input="wrong\n").exit_code == 1
     Pair.status = 200
     monkeypatch.setattr(Pair, "read", lambda *a: TOKEN.encode())
-    assert cli("connect", URL, "wrong").exit_code == 1
+    assert cli("connect", URL, input="wrong\n").exit_code == 1
     assert json.loads(path.read_text())["token"] == TOKEN + "second" and len(actions) == 4
     assert cli("disconnect", input="n\n").exit_code != 0
     assert path.exists()
@@ -149,21 +149,53 @@ def test_health_and_status(home, caplog, monkeypatch):
     report.change("connected")
     assert relay.warning() is None
     assert "Connected since " in cli("status").output
-    with monkeypatch.context() as m:
-        m.setattr(time, "time", lambda: old)
-        report.change("lost")
-        report.change("lost")
+    down = relay._boot()
+    monkeypatch.setattr(relay, "_boot", lambda: down)
+    report.change("lost")
+    report.change("lost")
+    monkeypatch.setattr(relay, "_boot", lambda: down + 301)
     report.change("refused")
     report.change("refused")
     assert json.loads(cli("status", "--json").output)["state"] == "refused"
     assert "hour" in cli("status").output
-    assert json.loads(relay.STATUS.read_text())["since"] == old
+    assert json.loads(relay.STATUS.read_text())["since"] == down
+    # The clock of the computer may be set: the outage is as long as before.
+    for moved in (-3600, 3600):
+        with monkeypatch.context() as m:
+            there = time.time() + moved
+            m.setattr(time, "time", lambda there=there: there)
+            assert "offline" in relay.warning() and "hour" in cli("status").output
     for state in ("connected", "lost", "refused"):
         assert caplog.text.count(relay.MESSAGES[state]) == 1
     result = CliRunner().invoke(main, ["health", "--json"], catch_exceptions=False)
     assert result.exit_code == 0, result.output
     h = json.loads(result.output)
     assert h["ok"] and not h["failures"] and any("Relay offline" in w for w in h["warnings"])
+
+
+def test_a_connected_laptop_stays_so_when_the_clock_is_set_back(home, monkeypatch):
+    relay.config_path().touch()
+    relay.Reporter().change("connected")
+    there = time.time() - 3600
+    monkeypatch.setattr(time, "time", lambda: there)
+    assert relay.status()["state"] == "connected" and relay.warning() is None
+    relay.STATUS.unlink()  # no report, and a file from the future: nobody knows for how long
+    assert "offline" in relay.warning()
+
+
+def test_no_room_on_the_disk_keeps_the_old_connection(home, monkeypatch):
+    relay.config_path().write_text("old")
+    asked = []
+    monkeypatch.setattr(tls, "line_key", lambda: KEY)
+    monkeypatch.setattr(relay, "_pair", lambda *args: asked.append(args))
+
+    def full(*args):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "posix_fallocate", full)
+    assert cli("connect", URL, input="code\n").exit_code == 1
+    assert not asked and relay.config_path().read_text() == "old"
+    assert [p.name for p in home.iterdir()] == ["relay.json"]
 
 
 def test_status_is_hostile(home):

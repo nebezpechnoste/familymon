@@ -382,15 +382,15 @@ FAMILYMON_DASH_USER=parent FAMILYMON_DASH_PASS='change-me' familymonctl dashboar
 ## relay
 
 ```
-sudo familymonctl relay connect https://guard.example.org CODE
+sudo familymonctl relay connect https://guard.example.org
 sudo familymonctl relay status [--json]
 sudo familymonctl relay disconnect [--yes]
 ```
 
 All three require root. See [the relay](relay.md) for the code and checks.
 
-- `connect` needs the running dashboard with TLS. It pairs over HTTPS, replaces `/etc/familymon/relay.json` atomically, enables the service and restarts it with the new token. It never prints the token.
-- `status` shows when the laptop connected or why it is offline. JSON has `state` (off, unknown, connected, lost, replaced, refused, dashboard or protocol), `message` and `since` (local time with offset, null when off). For an outage this is its start, or the time of pairing if there is no report.
+- `connect` needs the running dashboard with TLS. It asks for the code, or reads it as a line from standard input. It pairs over HTTPS, replaces `/etc/familymon/relay.json` atomically, enables the service and restarts it with the new token. It never prints the token.
+- `status` shows when the laptop connected or why it is offline. JSON has `state` (off, unknown, connected, lost, replaced, refused, dashboard or protocol), `message` and `since` (local time with offset, null when off). For an outage this is its start, or the time of pairing if there is no report. Setting the clock does not change how long an outage has lasted.
 - `disconnect` asks first unless given `--yes`. It stops and disables the service and removes the file. To reconnect, get another code.
 
 ## dashboard-cert
