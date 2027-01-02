@@ -50,8 +50,9 @@ data class LaptopLine(
     /** The name that the parent typed. It proves nothing: go by [key]. */
     val name: String,
     /**
-     * A sentence each: that it is closed, the routine, the school block, what is switched by hand
-     * for today, a school break.
+     * A sentence each, what matters most first: that it is closed, the routine, the school block,
+     * what is switched by hand for today, a school break. "On schedule" is there only if there is
+     * neither a routine nor a block, and that there is no block is not said.
      */
     val now: List<String>,
     /** A sentence each: game time, time left, closing time. */
@@ -140,8 +141,9 @@ private fun Card.line(at: LocalDateTime): LaptopLine {
 @Composable
 private fun State.sentences(): List<String> = buildList {
     if (limits?.openNow == false) add(named(R.string.laptops_laptop, stringResource(R.string.laptops_closed_now)))
-    add(routineText())
-    add(blockText())
+    val blocks = block.up || todo?.holds == true
+    if (routine != null || !blocks) add(routineText())
+    if (blocks) add(blockText())
     byHand().forEach { add(it.text) }
     schoolBreak?.let { add(stringResource(R.string.laptops_school_break, it)) }
 }

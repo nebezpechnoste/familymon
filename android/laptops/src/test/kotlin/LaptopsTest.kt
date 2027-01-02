@@ -89,11 +89,11 @@ class LaptopsTest {
     }
 
     @Test
-    fun `a line says what the card says`() {
+    fun `a line says what the card says, and what matters first`() {
         showLines()
         assertEquals(
             LaptopLine(
-                KID.pin, "Kid", listOf("On schedule", "No school block right now"),
+                KID.pin, "Kid", listOf("On schedule"),
                 listOf("Games left 25 min of 1 h 30 min", "Open until 21:00"), 0, 0, clock,
                 LaptopReach.ANSWERS, null, emptyList(),
             ),
@@ -111,7 +111,7 @@ class LaptopsTest {
         )
         assertEquals(
             listOf(
-                "On schedule", "School time until the to-do list is approved", "No games today, from 16:07",
+                "School time until the to-do list is approved", "No games today, from 16:07",
                 "⚠ Not in force: the game time could not be taken away. The laptop tries again every minute.",
                 "YouTube allowed today, also in school time", "School break: Winter",
             ),
@@ -125,10 +125,10 @@ class LaptopsTest {
                 limits = Limits(openNow = false, openUntil = "21:00"),
             )
         )
-        assertEquals(
-            listOf("Laptop: closed now", "Bedtime for the rest of the day", "No school block right now"), line.now,
-        )
+        assertEquals(listOf("Laptop: closed now", "Bedtime for the rest of the day"), line.now)
         assertTrue(line.figures.isEmpty())
+        answer(STATE.copy(routine = Routine(SCHOOL, "School", end = "2027-01-11T17:00:00"), block = Block(true, "Maths")))
+        assertEquals(listOf("School time until 17:00", "School block is up: Maths"), line.now)
     }
 
     @Test
