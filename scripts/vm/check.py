@@ -393,6 +393,25 @@ def check_list() -> None:
     answer = ask("/todo", "todo=approve", f"task={task['id']}", f"day={MONDAY}")[1]
     expect("the parent approves it on the dashboard", answer.get("outcome") == "ok", answer)
     expect("the last approval opens the day", eventually(lambda: not blocked_sites(), 15))
+    clock(f"{MONDAY} 10:30:00")
+    ctl("todo", "add", "Water the plants")  # Holds the day, so that one more may count today.
+    draft = ("title=Empty the bins", "every=", f"start={MONDAY}", f"day={MONDAY}")
+    got = ask("/tasks", "do=try", *draft)[1].get("task_preview") or {}
+    expect("the preview says that it counts today", got.get("first_count") == MONDAY, got)
+    add = (f"task={got.get('id')}", f"counts_from={got.get('holds_from')}", "enforced=1")
+    for _ in range(2):  # As when the first answer was lost.
+        answer = ask("/tasks", "do=add", *draft, *add)[1]
+        expect("the parent adds a task in own words", answer.get("outcome") == "ok", answer)
+    tasks = [t for t in ask("/api/state")[1]["todo"]["tasks"] if t["state"] == "open"]
+    titles = sorted(t["title"] for t in tasks)
+    expect("it is there once", titles == ["Empty the bins", "Water the plants"], titles)
+    clock(f"{MONDAY} 11:30:00")
+    ctl("enforce", "web-block")
+    expect("it keeps the day in school time", blocked_sites())
+    for task in tasks:
+        answer = ask("/tasks", "do=remove", f"task={task['id']}", f"day={MONDAY}")[1]
+        expect("the parent takes a task off", answer.get("outcome") == "ok", answer)
+    expect("taking off the last one opens the day", eventually(lambda: not blocked_sites(), 15))
 
 
 STUDY_APP = """

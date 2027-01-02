@@ -183,7 +183,7 @@ private fun PickDate(today: LocalDate, at: LocalDate, onDismiss: () -> Unit, onP
             ) { Text(stringResource(R.string.laptops_task_date_do)) }
         },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.laptops_cancel)) } },
-    ) { DatePicker(state) }
+    ) { DatePicker(state, Modifier.verticalScroll(rememberScrollState())) } // the dialog itself does not scroll
 }
 
 private const val DAY_MILLIS = 86_400_000L
