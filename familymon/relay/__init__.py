@@ -4,6 +4,7 @@ import fcntl
 import json
 import logging
 import os
+import socket
 import subprocess
 import tempfile
 import time
@@ -147,11 +148,12 @@ def connect(url: str, code: str) -> None:
             key = tls.line_key()
         except OSError, tls.TlsError:
             raise RelayError(MESSAGES["dashboard"]) from None
-        tls.portal_mark().unlink(missing_ok=True)  # said for the old pairing
+        # The relay ends the old token when it gives a new one: be sure of the disk before.
+        with _replacing(config_path()) as write:
+            paired = _pair(host, code, key)  # refused: the old pairing and its portal stay
+            tls.portal_mark().unlink(missing_ok=True)  # said for the old one
+            write(paired)
         try:
-            # The relay ends the old token when it gives a new one: be sure of the disk before.
-            with _replacing(config_path()) as write:
-                write(_pair(host, code, key))
             _systemctl("enable")
             _systemctl("restart")  # also starts it, with a fresh LoadCredential
         finally:
@@ -160,9 +162,23 @@ def connect(url: str, code: str) -> None:
 
 def disconnect() -> None:
     with _changing():
-        _systemctl("disable", "--now")
-        config_path().unlink(missing_ok=True)
-        _portal(False)
+        tls.portal_mark().unlink(missing_ok=True)  # also when the service does not stop
+        try:
+            _systemctl("disable", "--now")
+            config_path().unlink(missing_ok=True)
+        finally:
+            _portal(False)
+
+
+def _portal_open() -> bool:
+    """Whether somebody listens: a dashboard that is gone can leave the socket's file."""
+    with socket.socket(socket.AF_UNIX) as probe:
+        probe.settimeout(2)
+        try:
+            probe.connect(str(tls.portal_socket()))
+        except OSError:
+            return False
+        return True
 
 
 def _portal(on: bool) -> None:
@@ -174,7 +190,7 @@ def _portal(on: bool) -> None:
     else:
         mark.unlink(missing_ok=True)
     # By the socket, not the mark: after a restart that failed, the next try has to do it.
-    if tls.portal_socket().exists() == on:
+    if _portal_open() == on:
         return
     try:
         # The relay notices the new dashboard and calls again.

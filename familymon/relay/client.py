@@ -7,7 +7,7 @@ import os
 import random
 import re
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from websockets.asyncio.client import ClientConnection, connect
@@ -22,6 +22,7 @@ MESSAGE = 64 * 1024
 MAX_LINES = 6
 OPEN_SECONDS = 8
 IDLE = 60
+LAST_BYTES = 10  # of an answer, on their way to a slow reader
 LIFETIME = 600
 TOTAL = 32 * 1024 * 1024
 REPORT_POLL = 30
@@ -119,16 +120,20 @@ async def _copy(
                 return
 
     async def to_app():
+        passed = False
         while data := await reader.read(MESSAGE):
             if not count(data):
                 return
             await ws.send(data)
+            passed = True
             if not left:
                 return
-        if portal:
+        if portal and passed:
             # The dashboard closes after its one answer. The end of it may still be on its
             # way to a slow reader, so the server closes the line when it has all.
-            await ws.wait_closed()
+            with suppress(TimeoutError):
+                async with asyncio.timeout(LAST_BYTES):
+                    await ws.wait_closed()
 
     async with asyncio.timeout_at(min(end, clock() + IDLE)) as idle:
         await _first(to_dashboard(), to_app())

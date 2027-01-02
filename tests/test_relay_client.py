@@ -177,6 +177,20 @@ async def test_portal_line_ends_the_tls_here(local):
         assert sockets.empty()
 
 
+async def test_portal_line_without_an_answer_ends_at_once(local):
+    async def dashboard(_reader, writer):
+        writer.close()
+
+    door = await asyncio.start_unix_server(dashboard, tls.portal_socket(), ssl=local)
+    async with door, laptop(local) as (calls, _):
+        call = await calls.get()
+        await call.recv()
+        await call.send(json.dumps({"type": "open", "line": LINE, "to": "portal"}))
+        line = await calls.get()
+        async with asyncio.timeout(2):
+            await line.wait_closed()
+
+
 async def test_portal_line_is_refused_until_it_is_switched_on(local):
     async with laptop(local) as (calls, sockets):
         call = await calls.get()

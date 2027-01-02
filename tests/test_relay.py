@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import socket
 import stat
 import subprocess
 import time
@@ -329,24 +330,38 @@ def test_service_reads_only_the_systemd_credential(home, monkeypatch):
         client.main()
 
 
+class Did(list):
+    stop = None
+
+
 @pytest.fixture
 def dashboard(home, monkeypatch):
     """What systemctl was told. A restarted dashboard follows the mark."""
     monkeypatch.setattr(tls, "LINE_SOCKET", home / "dashboard.sock")
     monkeypatch.setattr(tls, "line_key", lambda: "a" * 64)
-    did = []
+    did, listening = Did(), []
+
+    def stop():
+        while listening:
+            listening.pop().close()  # its file stays, as that of a dashboard that was stopped
+
+    did.stop = stop
 
     def systemctl(*args, unit=relay.UNIT):
         did.append((args[0], unit))
         if unit == relay.DASHBOARD:
             if did.count("broken"):
                 raise relay.RelayError("Could not restart")
+            stop()
             tls.portal_socket().unlink(missing_ok=True)
             if tls.portal_mark().exists():
-                tls.portal_socket().touch()
+                listening.append(server := socket.socket(socket.AF_UNIX))
+                server.bind(str(tls.portal_socket()))
+                server.listen()
 
     monkeypatch.setattr(relay, "_systemctl", systemctl)
-    return did
+    yield did
+    stop()
 
 
 AGAIN = ("restart", relay.DASHBOARD)
@@ -388,25 +403,68 @@ def test_portal_switch_after_a_restart_that_failed(dashboard):
     assert dashboard == [AGAIN] and not tls.portal_socket().exists()
 
 
-@pytest.mark.parametrize("trouble", [None, "dashboard", "code"])
+def test_portal_on_wakes_a_dashboard_that_is_gone(dashboard):
+    relay.config_path().write_text("{}")
+    relay.portal(True)
+    dashboard.stop()
+    assert tls.portal_socket().exists()
+    dashboard.clear()
+    relay.portal(True)
+    assert dashboard == [AGAIN]
+
+
+@pytest.mark.parametrize("trouble", [None, "dashboard", "relay"])
 def test_pairing_again_ends_the_portal_and_always_uses_the_new_token(
     dashboard, monkeypatch, trouble
 ):
     relay.config_path().write_text("{}")
     relay.portal(True)
     dashboard[:] = ["broken"] if trouble == "dashboard" else []
+    monkeypatch.setattr(relay, "_pair", lambda *_: PAIRED)
+    if trouble == "relay":
+        systemctl = relay._systemctl
 
-    def pair(*_):
-        assert not tls.portal_mark().exists()
-        if trouble == "code":
-            raise relay.RelayError("Pairing refused")
-        return PAIRED
+        def broken(*args, unit=relay.UNIT):
+            systemctl(*args, unit=unit)
+            if unit == relay.UNIT:
+                raise relay.RelayError("Could not enable")
 
-    monkeypatch.setattr(relay, "_pair", pair)
+        monkeypatch.setattr(relay, "_systemctl", broken)
     with pytest.raises(relay.RelayError) if trouble else nullcontext():
         relay.connect(URL, "123456")
     assert relay.status()["portal"] is False
     assert dashboard[-1] == AGAIN
-    if trouble != "code":
-        assert json.loads(relay.config_path().read_text()) == PAIRED
+    assert json.loads(relay.config_path().read_text()) == PAIRED
+    if trouble != "relay":
         assert dashboard[-3:-1] == [("enable", relay.UNIT), ("restart", relay.UNIT)]
+
+
+def test_a_refused_code_leaves_the_old_pairing_as_it_was(dashboard, monkeypatch):
+    relay.config_path().write_text("{}")
+    relay.portal(True)
+    dashboard.clear()
+
+    def refused(*_):
+        raise relay.RelayError("Pairing refused")
+
+    monkeypatch.setattr(relay, "_pair", refused)
+    with pytest.raises(relay.RelayError, match="refused"):
+        relay.connect(URL, "123456")
+    assert relay.status()["portal"] is True and not dashboard
+    assert relay.config_path().read_text() == "{}"
+
+
+def test_disconnect_closes_the_portal_also_when_the_relay_does_not_stop(dashboard, monkeypatch):
+    relay.config_path().write_text("{}")
+    relay.portal(True)
+    systemctl = relay._systemctl
+
+    def broken(*args, unit=relay.UNIT):
+        if unit == relay.UNIT:
+            raise relay.RelayError("Could not disable")
+        systemctl(*args, unit=unit)
+
+    monkeypatch.setattr(relay, "_systemctl", broken)
+    with pytest.raises(relay.RelayError, match="Could not disable"):
+        relay.disconnect()
+    assert relay.status()["portal"] is False and dashboard[-1] == AGAIN

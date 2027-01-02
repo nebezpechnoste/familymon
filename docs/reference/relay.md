@@ -73,7 +73,7 @@ A server that supports reports checks every field, ignores unknown fields and ke
 
 ### The server's own page for parents
 
-With `sudo familymonctl relay portal on` the server's page can show what the app shows and press the same buttons. Off is the default, and the switch goes back to off with every pairing and with `disconnect`.
+With `sudo familymonctl relay portal on` the server's page can show what the app shows and press the same buttons. Off is the default, and the switch goes back to off with every new pairing and with `disconnect`. A pairing that is refused changes nothing.
 
 **When on, the server needs no password of the laptop.** It can read each recorded day with window titles, and switch routines, game time, closing time, games, YouTube and tasks. So whoever takes over the server, or a parent's login there, can do that too. It gets no pictures. What it keeps is up to the server: choose one that only passes the day through.
 
@@ -81,7 +81,7 @@ Root's yes is the file `/etc/familymon/relay-portal`. The dashboard opens the so
 
 1. After connecting, a laptop with an open portal sends `{"type":"hello","portal":true}` on the standing call. Without that message there is no portal.
 2. The server sends `{"type":"open","line":"ID","to":"portal"}`. The laptop calls `/api/laptop/line/{ID}` as for the app. If it has no portal it answers `failed`.
-3. The line carries plain HTTP/1.1, protected by the secure WebSocket. Send one request with `Connection: close`, `Host: portal` and, for a press, `Origin: https://portal`. Close the line when you have the whole answer; the laptop waits for that, a minute at most.
+3. The line carries plain HTTP/1.1, protected by the secure WebSocket. Send one request with `Connection: close`, `Host: portal` and, for a press, `Origin: https://portal`. Close the line when you have the whole answer; the laptop waits for that, ten seconds at most.
 4. The [dashboard's interface](dashboard-api.md) applies, with this closed list: `GET /api/state`, `/api/day`, `/api/study` and `POST /routine`, `/extra`, `/games`, `/youtube`, `/todo`, `/tasks`, `/study`. Anything else is 404.
 5. Check on the server that the request comes from your own page and a parent who is signed in: the laptop cannot. Never repeat a press by yourself.
 
