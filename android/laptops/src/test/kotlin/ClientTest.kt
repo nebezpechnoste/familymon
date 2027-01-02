@@ -257,6 +257,7 @@ class ClientTest {
         assertEquals(LastRequest("9f1c", ok = true), state.lastRequest)
         assertEquals(0, state.captureProblems["capture_tamper"])
         assertEquals("Maths", state.conflicts.single().subject)
+        assertEquals(Programs(listOf(Program("sonic"))), state.programs)
         val asked = server.takeRequest()
         assertEquals("/api/state", asked.target)
         assertEquals(Credentials.basic("parent", "pässword", Charsets.UTF_8), asked.headers["Authorization"])
@@ -477,6 +478,8 @@ class ClientTest {
   "seconds_per_category": {"homework": 5400.0, "games": 3900.0},
   "conflicts": [{"start": "2027-01-11T10:05:00", "end": "2027-01-11T10:12:00",
     "duration_seconds": 420.0, "category": "video", "subject": "Maths"}],
+  "programs": {"open": [{"name": "sonic", "file": "/home/kid/sonic", "seconds_today": 720,
+    "asked_at": "2027-01-11T15:02:00"}], "more": 0},
   "school_break": null}"""
     }
 }

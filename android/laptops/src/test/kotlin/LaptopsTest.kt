@@ -121,6 +121,7 @@ class LaptopsTest {
                 block = Block(true, "To-do list"), todo = Todo(holds = true, tasks = tasks),
                 games = Games(true, "2027-01-11T16:07:00", failing = true), youtube = YouTube(ALLOW),
                 limits = null, schoolBreak = "Winter",
+                programs = Programs(listOf(Program("sonic\u202e\nfine"), Program(null)), more = 2),
             )
         )
         assertEquals(
@@ -128,6 +129,8 @@ class LaptopsTest {
                 "School time until the to-do list is approved", "No games today, from 16:07",
                 "⚠ Not in force: the game time could not be taken away. The laptop tries again every minute.",
                 "YouTube allowed today, also in school time", "School break: Winter",
+                "New program: ${childText("sonic\u202e\nfine")}, one used in personal time and 2 more. " +
+                    "Tell your agent whether it is a game or fine.",
             ),
             line.now,
         )

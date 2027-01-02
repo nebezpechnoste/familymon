@@ -56,6 +56,7 @@ from familymon.capture.backend import CaptureResult
 from familymon.capture.games import GameLibrary
 from familymon.capture.kwin_wayland import new_nonce, render_window_list_script
 from familymon.capture.persist import CapturePersistence
+from familymon.capture.programs import Known, ProgramWatch
 from familymon.capture.session_state import SessionState, session_label
 from familymon.capture.shell_windows import NOTABLE_HEIGHT, NOTABLE_WIDTH
 from familymon.policy.personal_time import SKIP_REASON, PersonalTimeWindow
@@ -275,6 +276,7 @@ async def supervised_tick(
     gamelib: GameLibrary | None,
     now: Callable[[], datetime] = lambda: datetime.now().astimezone(),
     personal_time: bool = False,
+    programs: ProgramWatch | None = None,
 ) -> SupervisedTick:
     """One root-side tick: session check, probe, verify, persist.
 
@@ -315,7 +317,8 @@ async def supervised_tick(
         and (await session_state.status()).locked_hint
     ):
         _event(sessions, "fake_lock", {"session": session}, at)
-    if result.screenshot_skipped_reason not in ("session_locked", "session_inactive"):
+    away = result.screenshot_skipped_reason in ("session_locked", "session_inactive")
+    if not away:
         hidden = _hidden_windows(result)
         if hidden:
             # Personal time keeps app names out of the parent's view.
@@ -334,6 +337,11 @@ async def supervised_tick(
     if gamelib is not None:
         windows = [w for w in (result.active_window, *result.other_windows) if w is not None]
         game_running = any(gamelib.is_game(w.wm_class, w.pid) for w in windows)
+    if programs is not None:
+        look = programs.look(result, at, gamelib=gamelib, personal_time=personal_time, away=away)
+        result, game_running = look.result, game_running or look.game_running
+        for data in look.asked:
+            _event(sessions, "unrecognised_program", data, at)
 
     cap_id = persistence.write(
         result,
@@ -354,6 +362,8 @@ async def run_supervisor(
     load_gamelib: Callable[[], GameLibrary] | None = None,
     script_dir: Path = KWIN_SCRIPT_DIR,
     personal_time: WindowLookup | None = None,
+    load_known: Callable[[], Known] | None = None,
+    programs_seen: Path | None = None,
 ) -> None:
     """The root loop. Runs until cancelled. `personal_time` is consulted every
     tick (policy changes and grants take effect within a minute)."""
@@ -370,6 +380,11 @@ async def run_supervisor(
     gamelib: GameLibrary | None = None
     gamelib_at = float("-inf")
     gate = PersonalTimeGate(personal_time) if personal_time is not None else None
+    programs = (
+        ProgramWatch(uid, load_known, programs_seen, interval=interval)
+        if load_known is not None and programs_seen is not None
+        else None
+    )
 
     async def probe(suppress: str | None, locked_hint: bool) -> ProbeOutcome:
         target = session_target(user)
@@ -407,6 +422,7 @@ async def run_supervisor(
                     phash_buf=phash_buf,
                     gamelib=gamelib,
                     personal_time=paused,
+                    programs=programs,
                 )
                 if tick.error:
                     logger.warning("capture tick failed: %s", tick.error)

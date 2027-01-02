@@ -408,6 +408,12 @@ def health_cmd(as_json: bool) -> None:
     hb = h["heartbeat"]
     click.echo(f"heartbeat:        {hb['status']} (session {hb['session'] or 'unknown'})")
 
+    asked = h["unrecognised_programs"]
+    for q in asked["open"]:
+        click.echo(f"  ? new program: {_question(q)}")
+    if asked["more"]:
+        click.echo(f"  ? and {asked['more']} more, see `familymonctl programs list`")
+
     # Soft warnings.
     for w in h["warnings"]:
         click.echo(f"  ! {w}")
@@ -419,6 +425,14 @@ def health_cmd(as_json: bool) -> None:
         raise SystemExit(h["exit_code"])
     click.echo("privacy check:    OK (no unredacted messaging screenshots on disk)")
     click.echo("db integrity:     ok")
+
+
+def _question(q: dict) -> str:
+    minutes = f"{round(q['seconds_today'] / 60)}m today"
+    if q["name"] is None:
+        answer_with = f", {q['file']}" if q["file"] else ""
+        return f"one used in personal time{answer_with} ({minutes})"
+    return f"{q['name']}, {q['file']} ({minutes})"
 
 
 @main.command("retention")
@@ -1317,12 +1331,14 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         config_file,
         db_path,
         policy_path,
+        programs_path,
         routines_path,
         schedule_path,
         todo_path,
     )
     from familymon.policy.crx import load_extension_ref
     from familymon.policy.enforcement import PolicyError, load_policy
+    from familymon.policy.programs import Programs
     from familymon.policy.routines import RoutineStore, load_effective_schedule
     from familymon.policy.todo import list_holds
     from familymon.policy.webblock import (
@@ -1361,6 +1377,12 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
         cfg = parse_web_block(policy)
     except PolicyError as e:
         raise click.ClickException(str(e)) from None
+    try:
+        answers = Programs.load(programs_path())
+        games = tuple(a for a in answers.games() if a.close_in_school)
+        cfg = dataclasses.replace(cfg, forbid_programs=games)
+    except (OSError, ValueError) as e:
+        click.echo(f"warning: programs called a game are not closed: {e}")
 
     schedule = None
     sched_path = Path(schedule_file) if schedule_file else schedule_path()
@@ -1421,7 +1443,9 @@ def enforce_web_block(dry_run: bool, schedule_file: str | None) -> None:
 
     if sweep and plan.block is None and plan.by_hand:
         # Only a Chrome that runs without the tab closer; nothing else is closed.
-        cfg = dataclasses.replace(cfg, forbid_other_browsers=False, forbid_apps=())
+        cfg = dataclasses.replace(
+            cfg, forbid_other_browsers=False, forbid_apps=(), forbid_programs=()
+        )
     closed = (
         _sweep_forbidden(user, cfg, kill=True) if sweep and (plan.block or plan.by_hand) else []
     )
@@ -1525,7 +1549,9 @@ def _sweep_forbidden(user: str, cfg, *, kill: bool):
     if kill and os.geteuid() != 0:
         # A dev-machine run would sweep the developer's own browser.
         raise click.ClickException("closing processes needs root")
-    return close_forbidden(scan_processes(uid), cfg, compile_masks(cfg), kill=kill)
+    return close_forbidden(
+        scan_processes(uid, programs=bool(cfg.forbid_programs)), cfg, compile_masks(cfg), kill=kill
+    )
 
 
 def _audit(root_sessions, Event, kind: str, data: dict) -> None:
@@ -1665,8 +1691,10 @@ async def _capture_supervise() -> None:
         capture_interval_seconds,
         db_path,
         monitored_user,
+        programs_seen_path,
         screenshots_dir,
     )
+    from familymon.ops import known_programs
     from familymon.storage.session import make_engine, make_session_factory
 
     try:
@@ -1683,6 +1711,8 @@ async def _capture_supervise() -> None:
         interval=capture_interval_seconds(),
         load_gamelib=lambda: _game_library(user),
         personal_time=_personal_time_window,
+        load_known=known_programs,
+        programs_seen=programs_seen_path(),
     )
 
 
@@ -1691,6 +1721,78 @@ def _game_library(user: str):
     from familymon.ops import game_library
 
     return _ops(game_library, user)
+
+
+# ---- single programs -----------------------------------------------------------
+
+
+@main.group("programs")
+def programs_grp() -> None:
+    """Programs that familymon did not know, and what the parent said about them."""
+
+
+@programs_grp.command("list")
+@_JSON_FLAG
+def programs_list_cmd(as_json: bool) -> None:
+    """The open questions, then the answers."""
+    from familymon.ops import programs_list, to_json
+
+    r = _ops(programs_list)
+    if as_json:
+        click.echo(to_json(r))
+        return
+    click.echo("waiting for an answer:")
+    for q in r["open"]:
+        click.echo(f"  {_question(q)}, asked {q['asked_at'].replace('T', ' ')}")
+    if not r["open"]:
+        click.echo("  nothing")
+    click.echo("answered:")
+    for a in r["answers"]:
+        school = "" if a["is"] == "fine" or a["close_in_school"] else ", open in school time"
+        click.echo(f"  {a['is']}: {a['name']}, {a['file']} ({a['since']}{school})")
+    if not r["answers"]:
+        click.echo("  nothing")
+
+
+@programs_grp.command("mark")
+@click.argument("file")
+@click.argument("verdict", type=click.Choice(["game", "fine"]))
+@click.option("--name", default=None, help="What the parent and the child read.")
+@click.option("--open-in-school", is_flag=True, help="A game that school time does not close.")
+@click.option("--dry-run", is_flag=True, help="Show what it would mean; save nothing.")
+def programs_mark_cmd(
+    file: str, verdict: str, name: str | None, open_in_school: bool, dry_run: bool
+) -> None:
+    """Say what a program is: `game` or `fine`.
+
+    FILE is taken from `programs list`. A folder that ends with / stands for
+    everything in it. Only the parent decides.
+    """
+    from familymon.ops import program_mark
+
+    r = _ops(
+        program_mark,
+        file,
+        verdict,
+        name=name,
+        close_in_school=not open_in_school,
+        dry_run=dry_run,
+    )
+    click.echo(f"{'would be' if dry_run else 'saved as'} {r['is']}: {r['name']}, {r['file']}")
+    for line in r["effects"]:
+        click.echo(f"  {line}")
+
+
+@programs_grp.command("forget")
+@click.argument("file")
+def programs_forget_cmd(file: str) -> None:
+    """Take an answer back. The program is asked about again when it is used."""
+    from familymon.ops import program_forget
+
+    r = _ops(program_forget, file)
+    click.echo(f"forgot {r['file']}")
+    for line in r["effects"]:
+        click.echo(f"  {line}")
 
 
 # ---- policy and config files --------------------------------------------------

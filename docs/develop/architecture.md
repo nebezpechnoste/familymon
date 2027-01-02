@@ -28,6 +28,8 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `capture/messaging_skip.py` | Messaging-window matcher (`messaging_apps.yaml`). |
 | `capture/redact.py` | Black-box redaction of messaging windows from KWin geometry. |
 | `capture/games.py` | Trust-resistant game detection (installed Steam library + curated list) plus the remembered `known_games.json`. |
+| `capture/programs.py` | Which file is behind a window, whether it is installed, and when the parent is asked about it. |
+| `policy/programs.py` | The parent's answers (`programs.yaml`), the open questions (`programs_seen.json`), and the timekpr mask of a program. |
 | `analyze/categories.py` | The 11 `Category` values. |
 | `analyze/heuristics.py` | Multi-window classifier with a single-category priority rule. |
 | `analyze/classifier_runner.py` | Classifies unclassified captures; `reclassify_heuristic` for `--redo`. |

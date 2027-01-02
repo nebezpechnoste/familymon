@@ -17,6 +17,7 @@ from familymon.mcp_server import INSTRUCTIONS, build_server  # noqa: E402
 from tests.test_ops import EXAMPLE, SAMPLE_WEEK, FakeTimekpr, _no_steam, _open_live  # noqa: E402
 
 READ_ONLY = {
+    "programs_list",
     "status",
     "health",
     "events",
@@ -34,7 +35,7 @@ READ_ONLY = {
 }
 WRITES = {"schedule_import", "schedule_refresh", "games_forget"}
 # Files that can do harm on their own (retention, user, the privacy contract).
-SENSITIVE = {"policy_set", "config_set"}
+SENSITIVE = {"program_mark", "program_forget", "policy_set", "config_set"}
 ENFORCING = {
     "enforce_apply",
     "games_switch",

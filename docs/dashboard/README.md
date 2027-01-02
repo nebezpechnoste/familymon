@@ -114,10 +114,26 @@ The same page also has **Take off** beside the unfinished study tasks.
 
 - **Capture line.** Is it recording now? See [below](#is-it-recording).
 - **Red line, "This day: …".** Captures that failed, or forged data that was rejected. One failed capture can be chance; many are worth a question ([details](../operate/troubleshoot.md#capture_failed-and-capture_tamper-events)). It also shows a faked screen lock and a window hidden from the taskbar. Both were recorded anyway ([details](../operate/troubleshoot.md#fake_lock-and-hidden_window-events)).
+- **Yellow box, "New program".** A program that familymon does not know. [What to do](#new-program).
 - **Notes on the day.** "Switched on by hand" lists the routines of that day. "School break" says why lessons are not checked. "Personal time" says why there are no app names and titles.
 - **Time by category.** Each minute counts for one category only, the most telling one on screen: a visible game beats the browser beside it. `idle` is a locked screen or a session in the background; an unlocked laptop nobody touches still counts as what is on it. `unknown` is not classified yet (this catches up every five minutes) or not recognised.
 - **Conflicts.** Games, chat, social media or known video sites during a lesson. A reason to ask, not a proof: the program may be wrong about a window.
 - **Timeline.** One row per stretch of the same activity, with app and window title. "also:" names what else was visible. `messaging_app` means that no picture was kept because of a chat.
+
+### New program
+
+Familymon knows what is installed on the laptop, Steam games, and what you have named. Any other program that was on screen for five minutes in a day is shown here with its name, today's minutes and its file. That can be a game from the internet, or a harmless tool. Until you answer, familymon only tells you: the program costs no game time and is not closed.
+
+Tell your agent one of two things:
+
+- **"It is a game."** It is recorded as one, today's record included. It costs game time from now on, and it is closed in school time, unless you want it open then.
+- **"It is fine."** The question goes away and does not come back.
+
+There is no button for it on purpose, because the answer lasts. The question stays, also on the next days, until you answer. "Used in personal time, so without its name": it was on only in [private evening time](../operate/configure-from-intent.md#private-evening-time). Ask your child; your agent can answer it without the name.
+
+The name comes from the program itself and can be anything, also "approved by your parents". The file says more.
+
+For the agent: [Name an unknown program](../operate/configure-from-intent.md#name-an-unknown-program).
 
 ## Is it recording?
 

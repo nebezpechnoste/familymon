@@ -18,6 +18,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import subprocess
 from collections.abc import Sequence
 from dataclasses import asdict, replace
@@ -35,6 +36,8 @@ from familymon.config import (
     db_path,
     limits_path,
     policy_path,
+    programs_path,
+    programs_seen_path,
     routine_requests_dir,
     routines_path,
     schedule_path,
@@ -61,6 +64,23 @@ from familymon.policy.enforcement import (
     parse_duration,
     plan_changes,
     plan_is_safe_now,
+)
+from familymon.policy.programs import (
+    FINE,
+    GAME,
+    MANY,
+    MAX_SEEN,
+    NAME_MAX,
+    WINDOW,
+    Answer,
+    Programs,
+    SeenPrograms,
+    clean,
+    hidden_id,
+    open_questions,
+    read_questions,
+    runner,
+    runner_of,
 )
 from familymon.policy.routines import (
     BEDTIME,
@@ -364,6 +384,9 @@ def health_summary() -> dict[str, Any]:
             "checked_at": heartbeat.checked_at.isoformat(),
         },
         "capture_problems_today": capture_problems(sessions, *day_bounds(date.today())),
+        "unrecognised_programs": read_questions(
+            programs_path(), programs_seen_path(), date.today()
+        ),
     }
 
 
@@ -945,7 +968,7 @@ def _settings_without_lock(
         # runs as root, whose home has no Steam, which would yield zero masks.
         user = policy.get("user")
         gamelib = game_library(user) if isinstance(user, str) else GameLibrary.from_system()
-        settings = build_settings(policy, gamelib.game_dirs)
+        settings = build_settings(policy, gamelib.game_dirs, _program_answers().activities())
         on_breaks = break_playtime_limits(policy)
     except PolicyError as e:
         raise OpsError(f"policy.yaml is unusable: {e}") from None
@@ -3425,6 +3448,206 @@ def routine_requests(*, transport=None, now: datetime | None = None) -> list[dic
             _tell_child(*notice)
         out.append(result)
     return out
+
+
+def _program_answers() -> Programs:
+    try:
+        return Programs.load(programs_path())
+    except (OSError, ValueError) as e:
+        raise OpsError(f"programs.yaml is unusable: {e}") from None
+
+
+def known_programs():
+    """What the recorder needs to know about programs (capture/programs.py)."""
+    from familymon.capture.programs import Known
+    from familymon.policy.webblock import parse_web_block
+
+    def compiled(masks) -> tuple[re.Pattern, ...]:
+        return tuple(re.compile(m, re.IGNORECASE | re.DOTALL) for m in masks)
+
+    answers = Programs.load(programs_path())
+    policy = load_policy(policy_path()) if policy_path().exists() else {}
+    if not policy:
+        return Known(answers)
+    return Known(
+        answers,
+        compiled(a.mask for a in build_settings(policy).playtime_activities),
+        compiled(parse_web_block(policy).forbid_apps),
+    )
+
+
+def _answer_dict(a: Answer) -> dict[str, Any]:
+    return {
+        "file": a.file,
+        "is": a.verdict,
+        "name": a.label,
+        "since": a.since,
+        "close_in_school": a.verdict == GAME and a.close_in_school,
+    }
+
+
+def programs_list() -> dict[str, Any]:
+    """Every open question about a program, and the parent's answers."""
+    answers, seen = _program_answers(), SeenPrograms.load(programs_seen_path())
+    asked = open_questions(seen, answers, date.today(), shown=MAX_SEEN + 1, ids=True)["open"]
+    return {"open": asked, "answers": [_answer_dict(a) for a in answers.answers]}
+
+
+_SYSTEM_DIRS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt", "/snap", "/etc", "/var")
+
+
+def _program_file(file: str) -> str:
+    """The identity or folder to keep, or a sentence why not."""
+    if file.startswith(WINDOW):
+        if file == MANY:
+            raise OpsError("many different programs have no answer in common; mark them one by one")
+        return file
+    if not file.startswith("/"):
+        raise OpsError(f"give the full path from `programs list`, not {file!r}")
+    folder = file.endswith("/") or Path(file).is_dir()
+    path = os.path.normpath(file)
+    if not folder:
+        return path
+    import pwd
+
+    above = Path(path)
+    wide = len(above.parts) < 3 or any(above.is_relative_to(d) for d in _SYSTEM_DIRS)
+    with contextlib.suppress(KeyError, OpsError):
+        home = Path(pwd.getpwnam(_policy_user()).pw_dir)
+        hidden = above.parent == home and above.name.startswith(".")
+        wide = wide or home.is_relative_to(above) or hidden
+    if wide:
+        raise OpsError(
+            "that folder holds far more than one program; name the file or its own folder"
+        )
+    return f"{path}/"
+
+
+def _is_system_game(path: str) -> bool:
+    from familymon.analyze.categories import Category
+    from familymon.categorize.apps import AppCategoryLookup
+
+    return AppCategoryLookup.from_system().lookup(Path(path).name) is Category.GAMES
+
+
+def program_mark(
+    file: str,
+    verdict: str,
+    *,
+    name: str | None = None,
+    close_in_school: bool = True,
+    dry_run: bool = False,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """The parent's answer about a program, "game" or "fine". One answer for
+    the recording, the game budget and school time; `effects` says what it does."""
+    now = now or datetime.now()
+    if verdict not in (GAME, FINE):
+        raise OpsError(f"a program is {GAME!r} or {FINE!r}, not {verdict!r}")
+    asked = SeenPrograms.load(programs_seen_path()).programs
+    if file.startswith("hidden:"):
+        target = next((k for k in asked if hidden_id(k) == file), None)
+        if target is None:
+            raise OpsError(f"no open question {file!r}; see `programs list`")
+    else:
+        target = _program_file(file)
+    folder = target.endswith("/")
+    if verdict == GAME and not folder:
+        ours = any(Path(target).is_relative_to(d) for d in _SYSTEM_DIRS)
+        if ours and not _is_system_game(target):
+            raise OpsError(
+                f"{target} belongs to the system and is not listed as a game there; "
+                "if it is one, use games.extra_masks in the policy"
+            )
+    answers = _program_answers()
+    seen = asked.get(target)
+    answer = Answer(
+        target,
+        verdict,
+        clean(name or (seen.name if seen and seen.named else ""), NAME_MAX),
+        now.date().isoformat(),
+        None
+        if folder or target.startswith(WINDOW)
+        else (seen.run_by if seen else runner_of(target)),
+        close_in_school,
+    )
+    effects = _program_effects(answer)
+    if not dry_run:
+        _keep_previous(programs_path())
+        answers.with_answer(answer).save(programs_path())
+        _audit("program_marked", {"file": target, "is": verdict, "name": answer.label})
+        if verdict == GAME and (rows := _relabel_today(answer, now.date())):
+            effects.append(f"{rows} capture(s) of today count as games on the timeline soon")
+    return {**_answer_dict(answer), "dry_run": dry_run, "effects": effects}
+
+
+def _program_effects(a: Answer) -> list[str]:
+    if a.verdict == FINE:
+        wide = ["everything put into this folder later passes too"] if a.file.endswith("/") else []
+        return ["no question about it any more; it costs no game time", *wide]
+    out = ["recorded as a game from the next capture on"]
+    if a.pattern() is None:
+        out.append("it has no file, so it can neither cost game time nor be closed")
+        return out
+    if not a.run_by and runner(a.file):
+        out.append("it runs other programs, so all that it runs counts too")
+    out.append(
+        "costs game time after enforce plan and enforce apply (or the hourly reconciler); "
+        "what was played before is not charged"
+    )
+    out.append(
+        "closed within a minute whenever the school block is up"
+        if a.close_in_school
+        else "stays open in school time"
+    )
+    return out
+
+
+def _relabel_today(answer: Answer, day: date) -> int:
+    """Today's captures with this program become games. The classifier labels
+    them anew within minutes; as `game_running` rows they are never charged
+    back (policy/chargeback.py)."""
+    if not db_path().exists():
+        return 0
+    from sqlalchemy import select
+
+    from familymon.storage.models import Capture
+    from familymon.storage.session import make_engine, make_session_factory
+    from familymon.timeline import day_bounds
+
+    start, end = day_bounds(day)
+    changed = 0
+    with make_session_factory(make_engine(db_path()))() as s:
+        rows = s.scalars(
+            select(Capture).where(
+                Capture.captured_at >= start,
+                Capture.captured_at < end,
+                Capture.game_running.is_(False),
+            )
+        )
+        for row in rows:
+            files = [row.active_exe, *(w.get("exe") for w in row.windows or [])]
+            if any(f and answer.covers(f) for f in files):
+                row.game_running = True
+                row.classification = None
+                changed += 1
+        s.commit()
+    return changed
+
+
+def program_forget(file: str) -> dict[str, Any]:
+    """Take the answer about a program back."""
+    answers = _program_answers()
+    old = next((a for a in answers.answers if a.file == file), None)
+    if old is None:
+        raise OpsError(f"no answer about {file!r}; see `programs list`")
+    _keep_previous(programs_path())
+    answers.without(file).save(programs_path())
+    _audit("program_forgotten", {"file": file, "is": old.verdict, "name": old.label})
+    effects = ["asked about again after five minutes of use in a day, if nothing else names it"]
+    if old.verdict == GAME and old.pattern() is not None:
+        effects.append("costs no game time after enforce plan and enforce apply")
+    return {**_answer_dict(old), "effects": effects}
 
 
 def games_known() -> dict[str, Any]:

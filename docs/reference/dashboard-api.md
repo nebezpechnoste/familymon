@@ -55,6 +55,7 @@ What holds now, and today's totals. Contains no app names and no window titles.
   "capture_problems": {"capture_failed": 0, "capture_tamper": 0, "fake_lock": 0, "hidden_window": 0},
   "seconds_per_category": {"homework": 5400.0, "games": 3900.0},
   "conflicts": [{"start": "2027-01-11T10:05:00", "end": "2027-01-11T10:12:00", "duration_seconds": 420.0, "category": "video", "subject": "Maths"}],
+  "programs": {"open": [{"name": "sonic", "file": "/home/kid/Games/sonic/sonic_linux", "seconds_today": 720, "asked_at": "2027-01-11T15:02:00"}], "more": 0},
   "school_break": null
 }
 ```
@@ -71,6 +72,7 @@ What holds now, and today's totals. Contains no app names and no window titles.
 | `control` | Whether this client may press buttons, and if not, a sentence that says why. `opens_laptop`: `school` and `free` open a closed laptop; missing in an older familymon, where they do not |
 | `last_request` | How the last press went, or `null`. `id` is that of the press, as its answer gave it. `action` is `start`, `stop`, `extra`, `games-off`, `games-on`, `youtube-block`, `youtube-allow`, `youtube-usual`, `todo-approve`, `todo-send-back`, `study-add`, `study-remove`, `task-add` or `task-remove`, or `null` for a request that could not be read. Looking and previewing change nothing and do not show here |
 | `heartbeat.status` | `ok`, `stale`, `dead`, `never`, `idle` (nobody logged in) or `watcher_down`; see [Is it recording?](../dashboard/README.md#is-it-recording). `session`, `age_seconds` and `last_capture_at` can be `null` |
+| `programs` | Programs that familymon did not recognise and that wait for the parent's answer, the newest first: at most five in `open`, and `more` that are not listed. `name` and `file` are `null` for one that was used in personal time only. Both come from the child: plain text, never markup. There is nothing to press: the answer lasts, so the parent gives it to the agent. Missing in an older familymon |
 | `seconds_per_category`, `conflicts`, `capture_problems`, `school_break` | Today, as on the page |
 
 `todo.task_buttons` advertises [`POST /tasks`](#post-tasks). Treat a missing flag as false. Show **Add a task** and **Take off** only with this flag, `control.enabled` and a readable list. A task in `tasks` can be taken off when `removable` is true. That includes a repeating task whose occurrence today is approved. `other_tasks` has the unfinished tasks that are not on today's list, with `id`, `title`, `removable: true`, `counts: false`, `every` as in `tasks`, and `start`, its first day. Show the days too: two tasks may have the same title.

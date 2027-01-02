@@ -68,12 +68,13 @@ Recommended: let the client run the read-only tools without asking, and keep a p
 
 | Tools | Recommendation | Why |
 |---|---|---|
-| `status`, `health`, `events`, `timeline`, `personal_time`, `schedule_show`, `policy_get`, `policy_validate`, `config_get`, `enforce_show`, `enforce_plan`, `grants_list`, `routine_show`, `games_list` | allow | Change no policy or enforcement state. They are not free of side effects: `health` opens the DB the way capture does (it can create, migrate or recover it, see [files-and-units.md](files-and-units.md)), and `enforce_plan` records newly seen Steam games in `known_games.json` and prunes expired grants from `grants.json`. |
+| `status`, `health`, `events`, `timeline`, `personal_time`, `schedule_show`, `policy_get`, `policy_validate`, `config_get`, `enforce_show`, `enforce_plan`, `grants_list`, `routine_show`, `games_list`, `programs_list` | allow | Change no policy or enforcement state. They are not free of side effects: `health` opens the DB the way capture does (it can create, migrate or recover it, see [files-and-units.md](files-and-units.md)), and `enforce_plan` records newly seen Steam games in `known_games.json` and prunes expired grants from `grants.json`. |
 | `schedule_import`, `schedule_refresh`, `games_forget` | allow, optionally | Replace `schedule.yaml` or the remembered-games list; non-destructive, and the previous one is kept as `.prev`. |
 | `policy_set`, `config_set` | prompt | Replace a file; the previous one is kept as `.prev`. Nothing reaches timekpr, but `policy.yaml` can delete screenshots (`retention`) or re-target monitoring (`user`), and `messaging_apps.yaml` is the privacy contract. Marked destructive. |
+| `program_mark`, `program_forget` | prompt | The parent's lasting answer about a program. It changes what is recorded as a game and, within a minute, what is closed in school time. Marked destructive. |
 | `enforce_apply`, `grant`, `grant_revoke`, `games_switch`, `youtube_switch`, `routine_start`, `routine_stop` | prompt, always | Change what is enforced right now. |
 
-In Claude Code the tools are named `mcp__familymon__<tool>`, so the allow list in `~/.claude/settings.json` looks like `"permissions": {"allow": ["mcp__familymon__status", "mcp__familymon__health", ...]}` with the fourteen read-only names.
+In Claude Code the tools are named `mcp__familymon__<tool>`, so the allow list in `~/.claude/settings.json` looks like `"permissions": {"allow": ["mcp__familymon__status", "mcp__familymon__health", ...]}` with the fifteen read-only names.
 
 ## 4. Tools
 
@@ -83,7 +84,7 @@ Class and annotations (the hints the server declares; every tool has `open_world
 |---|---|
 | read-only | `read_only_hint: true` |
 | write | `read_only_hint: false`, `destructive_hint: false`, `idempotent_hint: true` |
-| write, sensitive (`policy_set`, `config_set`) | `read_only_hint: false`, `destructive_hint: true`, `idempotent_hint: true` |
+| write, sensitive (`policy_set`, `config_set`, `program_mark`, `program_forget`) | `read_only_hint: false`, `destructive_hint: true`, `idempotent_hint: true` |
 | enforcing | `read_only_hint: false`, `destructive_hint: true`, `idempotent_hint: false` |
 
 `?` marks an optional parameter. Days are `YYYY-MM-DD` strings, default today. Results are JSON objects; the keys listed are the top-level ones.
@@ -91,7 +92,7 @@ Class and annotations (the hints the server declares; every tool has `open_world
 | Tool | Class | Parameters | Returns | CLI equivalent |
 |---|---|---|---|---|
 | `status` | read-only | none | `version`, `package_version` (deb, or null), `uid`, `state_dir`, `config_dir`, `monitored_user`, and `{path, exists}` for `db`, `screenshots_dir`, `policy`, `schedule` | `status --json` |
-| `health` | read-only | none | `ok`, `exit_code` (0, 2 privacy violation, 4 damaged DB), `report` (the health numbers), `warnings`, `failures`, `heartbeat` (`status`, `session`, `age_seconds`, `last_capture_at`, `checked_at`), `capture_problems_today` | `health --json` |
+| `health` | read-only | none | `ok`, `exit_code` (0, 2 privacy violation, 4 damaged DB), `report` (the health numbers), `warnings`, `failures`, `heartbeat` (`status`, `session`, `age_seconds`, `last_capture_at`, `checked_at`), `capture_problems_today`, `unrecognised_programs` (`open`, `more`) | `health --json` |
 | `events` | read-only | `day?`, `kinds?` (list) | `day`, `count`, `events` (`at`, `kind`, `data`). Heartbeats only when `kinds` includes `heartbeat` | `events --json [--day D] [--kind K]...` |
 | `timeline` | read-only | `day?` | `date`, `blocks` (category, app, title, start, end, duration; app and title null during personal time), `total_captures`, `seconds_per_category`, `conflicts`, `personal_time_spans`, `school_break`, `routines` (switched on by hand that day: `routine`, `label`, `start`, `end`), `heartbeat`, `capture_problems`. Never an image | none (the dashboard's day page) |
 | `personal_time` | read-only | `day?` | `now`, `window` (`start`, `end`, `ends_at_bedtime`, `label`, or null), `active_now`, `day`, `hidden_captures`, `hidden_game_captures`, `hidden_game_minutes` | `personal-time --json [--day D]` |
@@ -104,8 +105,11 @@ Class and annotations (the hints the server declares; every tool has `open_world
 | `grants_list` | read-only | none | `grants` (`user`, `day`, `start`, `end`, `note`), `count` | `enforce grants --json` |
 | `routine_show` | read-only | none | `now`, `manual` (`routine`, `label`, `start`, `end`, `until`, `source`, `note`, or null), `continues` (what goes on after a break, or null), `school_block`, `web_block`, `today` (periods), `games_off_from` (or null), `youtube` (`block`, `allow` or `usual`) | `routine show --json` |
 | `games_list` | read-only | none | `games` (`dir`, `installed`), `count` | `enforce games --json` |
+| `programs_list` | read-only | none | `open` (`name`, `file`, `seconds_today`, `asked_at`), `answers` (`file`, `is`, `name`, `since`, `close_in_school`) | `programs list --json` |
 | `policy_set` | write, sensitive | `text` (the whole document) | `path`, `changed_keys`, `previous_saved_to`, `summary`, `takes_effect` (per changed top-level key) | `policy set -` |
 | `config_set` | write, sensitive | `name`, `text` | `name`, `path`, `previous_saved_to`, `takes_effect` | `config set NAME -` |
+| `program_mark` | write, sensitive | `file`, `verdict` (`game` or `fine`), `name?`, `close_in_school?` (default true), `dry_run?` | the answer, `dry_run`, `effects` (sentences) | `programs mark FILE game\|fine` |
+| `program_forget` | write, sensitive | `file` | the old answer, `effects` | `programs forget FILE` |
 | `schedule_import` | write | `data_json` (the export as JSON text), `format?` (default `kingsinterhigh`, the only one) | the `schedule_show` keys plus `previous_saved_to` and `imported` (`extras`, `excluded_subjects`, `breaks`) | `schedule import FILE` |
 | `schedule_refresh` | write | none | same as `schedule_import` | `schedule refresh` |
 | `games_forget` | write | `dirs` (list) | `forgotten`, `remaining`, `previous_saved_to` | `enforce games --forget DIR...` |

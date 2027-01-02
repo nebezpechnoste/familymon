@@ -37,7 +37,7 @@ School-break days are the dates covered by a break in schedule.yaml (see
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -288,9 +288,12 @@ def load_policy(path: Path) -> dict:
 
 
 def build_settings(
-    policy: dict, game_dirs: frozenset[str] | set[str] = frozenset()
+    policy: dict,
+    game_dirs: frozenset[str] | set[str] = frozenset(),
+    answered: Sequence[PlayTimeActivity] = (),
 ) -> TimekprUserSettings:
-    """policy.yaml dict + installed-game dirs -> desired timekpr state."""
+    """policy.yaml dict + installed-game dirs + the programs that the parent
+    called a game (policy/programs.py) -> desired timekpr state."""
     user = policy.get("user")
     if not user or not isinstance(user, str):
         raise PolicyError("policy needs a 'user'")
@@ -313,7 +316,11 @@ def build_settings(
     )
     activities: list[PlayTimeActivity] = []
     if pt_enabled:
-        activities = steam_masks(game_dirs) + _parse_extra_masks(games.get("extra_masks"))
+        activities = [
+            *steam_masks(game_dirs),
+            *_parse_extra_masks(games.get("extra_masks")),
+            *answered,
+        ]
 
     # Validated here so a bad value fails `policy validate` and `enforce plan`
     # alike; applied per date by apply_break_limits.

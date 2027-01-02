@@ -250,6 +250,7 @@ Every `.prev` copy is one level deep.
 | `routine start` | `routine_start` | `sudo familymonctl routine stop` goes back to the schedule. It does not bring back the routine that was replaced: start that again. Routines also end by themselves |
 | `schedule import` or `refresh` | `schedule_import`, `schedule_refresh` | Copy `/var/lib/familymon/schedule.yaml.prev` back over `schedule.yaml` by hand (root), or re-import the previous export |
 | `enforce games --forget` | `games_forget` | Copy `/var/lib/familymon/known_games.json.prev` back by hand (root). A game still installed is remembered again at the next scan anyway (within 30 minutes) |
+| `programs mark`, `programs forget` | `program_mark`, `program_forget` | `programs forget FILE`, or `programs mark` again with the other answer; for a game then `enforce plan` and `enforce apply`. `/var/lib/familymon/programs.yaml.prev` holds the answers before the last change |
 | Web block | - | Set `web_block.enabled: false`. The next tick deletes `/etc/opt/chrome/policies/managed/familymon.json` |
 | `classify --redo` | - | Not reversible except by changing rules and running `--redo` again. VLM and bootstrap labels are kept |
 | Starting a timer | - | `sudo systemctl disable --now <timer>` (the package re-enables it on the next upgrade) |

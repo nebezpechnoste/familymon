@@ -49,6 +49,7 @@ import yaml
 from familymon.analyze.categories import Category
 from familymon.policy.crx import ExtensionRef
 from familymon.policy.enforcement import PolicyError
+from familymon.policy.programs import Answer, clean
 from familymon.policy.routines import FREE, SCHOOL, Period
 from familymon.policy.schedule import Schedule, ScheduleBlock
 
@@ -97,6 +98,8 @@ class WebBlockConfig:
     # Extra process masks to close during a lesson (games.extra_masks syntax:
     # regex full-matched against "exe cmdline", bare fragments wrapped in .*).
     forbid_apps: tuple[str, ...] = ()
+    # Programs that the parent called a game (programs.yaml, not policy.yaml).
+    forbid_programs: tuple[Answer, ...] = ()
     # Private windows (Incognito, Guest) run the URL block but not our
     # tab-closing extension, and an incognito tab opened before the lesson is
     # otherwise invisible to it: "lessons" disables them while a lesson is in
@@ -819,6 +822,8 @@ class ProcessInfo:
     exe: str  # resolved executable path
     cmdline: str  # arguments, space-joined
     flatpak_id: str | None = None  # FLATPAK_ID from the environment, if sandboxed
+    # Its own file as the parent's answers name it (capture/programs.py).
+    program: str | None = None
 
 
 def _component_hit(exe: str, names: Sequence[str]) -> str | None:
@@ -850,6 +855,9 @@ def _chrome_bypass(proc: ProcessInfo) -> str | None:
     return None
 
 
+_PROGRAM_RULE = "program:"
+
+
 def forbidden_rule(
     proc: ProcessInfo, cfg: WebBlockConfig, patterns: Sequence[re.Pattern]
 ) -> str | None:
@@ -863,6 +871,9 @@ def forbidden_rule(
         hit = _component_hit(proc.exe, DEFAULT_FORBIDDEN_BROWSERS)
         if hit:
             return hit
+    for answer in cfg.forbid_programs:
+        if any(answer.covers(clean(f)) for f in (proc.exe, proc.program) if f):
+            return f"{_PROGRAM_RULE}{answer.label}"
     hay = f"{proc.exe} {proc.cmdline}"
     for pat in patterns:
         if pat.fullmatch(hay):
@@ -870,7 +881,7 @@ def forbidden_rule(
     return None
 
 
-def _real_uid(status: bytes) -> int | None:
+def process_uid(status: bytes) -> int | None:
     """The real uid from /proc/PID/status. The first line holds the process's
     name, which the child chooses: any bytes but a newline, so neither text
     decoding nor splitting at a carriage return is safe. (The owner of
@@ -882,15 +893,20 @@ def _real_uid(status: bytes) -> int | None:
     return None
 
 
-def scan_processes(uid: int, proc_root: Path = Path("/proc")) -> list[ProcessInfo]:
-    """Live processes of `uid` (ours excluded). Unreadable entries are skipped."""
+def scan_processes(
+    uid: int, proc_root: Path = Path("/proc"), *, programs: bool = False
+) -> list[ProcessInfo]:
+    """Live processes of `uid` (ours excluded). Unreadable entries are skipped.
+    `programs`: also work out which script or AppImage each one is."""
+    from familymon.capture.programs import identify
+
     out: list[ProcessInfo] = []
     me = os.getpid()
     for entry in proc_root.iterdir():
         if not entry.name.isdigit() or int(entry.name) == me:
             continue
         try:
-            puid = _real_uid((entry / "status").read_bytes())
+            puid = process_uid((entry / "status").read_bytes())
         except OSError:
             continue
         if puid != uid:
@@ -914,7 +930,9 @@ def scan_processes(uid: int, proc_root: Path = Path("/proc")) -> list[ProcessInf
                     break
         except OSError:
             pass
-        out.append(ProcessInfo(int(entry.name), puid, exe, cmdline, flatpak_id))
+        pid = int(entry.name)
+        program = identify(None, pid, uid, proc=proc_root).identity if programs else None
+        out.append(ProcessInfo(int(entry.name), puid, exe, cmdline, flatpak_id, program))
     return out
 
 
@@ -937,6 +955,8 @@ class Closed:
     @property
     def name(self) -> str:
         """What the child and the parent read: "discord", never the pattern."""
+        if self.rule.startswith(_PROGRAM_RULE):
+            return self.rule.removeprefix(_PROGRAM_RULE)
         if self.rule.startswith(".*"):  # a mask from forbid_apps (_parse_masks)
             plain = self.rule.removeprefix(".*").removesuffix(".*")
             plain = re.sub(r"\\([^\w\s])", r"\1", plain)

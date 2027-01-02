@@ -52,6 +52,7 @@ What it covers, in an order that shares one session and takes a few minutes:
 | `list` | An open task holds the day in school time, the child sees it, a parent's approval opens the day |
 | `study` | A task such as "Finish Week 3" holds the day until a pretended study app says that it is finished. The real service asks it, over HTTPS |
 | `games` | A game is found, may run, and is closed by "No games today" |
+| `programs` | A program of the child's and a script under a false name are noticed by their files, asked about after five minutes, and after the answer recorded, charged and closed in a lesson. What Ubuntu brings raises no question |
 | `jobs` | The job of every timer runs once without an error |
 | `child` | What a child tries first: read the recordings, change the rules, stop the service |
 | `tricks` | A pretended screen lock and a window hidden from the taskbar are reported and recorded |

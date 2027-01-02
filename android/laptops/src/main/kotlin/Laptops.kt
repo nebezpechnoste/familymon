@@ -185,6 +185,7 @@ private fun State.sentences(): List<String> = buildList {
     if (blocks) add(blockText())
     byHand().forEach { add(it.text) }
     schoolBreak?.let { add(stringResource(R.string.laptops_school_break, it)) }
+    newPrograms()?.let { add(it) }
 }
 
 @Composable

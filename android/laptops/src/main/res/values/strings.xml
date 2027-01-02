@@ -37,6 +37,9 @@
     <string name="laptops_block_todo">School time until the to-do list is approved</string>
     <string name="laptops_block_down">No school block right now</string>
     <string name="laptops_school_break">School break: %1$s</string>
+    <string name="laptops_programs">New program: %1$s. Tell your agent whether it is a game or fine.</string>
+    <string name="laptops_programs_more">%1$s and %2$d more</string>
+    <string name="laptops_programs_hidden">one used in personal time</string>
     <string name="laptops_as_of">as of %1$s</string>
     <string name="laptops_answered_away">Over the internet</string>
     <string name="laptops_reading">Asking the laptop…</string>

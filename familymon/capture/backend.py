@@ -18,6 +18,8 @@ class WindowSnapshot(BaseModel):
     wm_class: str | None = None
     title: str | None = None
     pid: int | None = None
+    # The program's own file, as root finds it (capture/programs.py). The probe
+    # runs as the child and leaves it empty.
     exe: str | None = None
     active: bool = False
     minimized: bool = False

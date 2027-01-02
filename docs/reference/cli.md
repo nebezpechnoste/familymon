@@ -88,6 +88,7 @@ Safety: run production commands with `sudo`. A non-root run silently reports on 
 | [`routine start`](#routine-start) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none (`routine show` for what applies now) |
 | [`routine stop`](#routine-stop) | TOUCHES-PROCESSES, WRITES-STATE | effectively yes | none |
 | `routine apply-requests` (hidden, internal) | TOUCHES-PROCESSES, WRITES-STATE | yes (run by `familymon-routine.service`) | none |
+| [`programs`](#programs) | READ-ONLY (`list`), WRITES-STATE (`mark`, `forget`) | yes in practice | `mark --dry-run` |
 | [`policy get`](#policy-get) | READ-ONLY | yes in practice | itself |
 | [`policy validate`](#policy-validate) | READ-ONLY | yes in practice for the live policy | itself |
 | [`policy set`](#policy-set) | WRITES-STATE | yes in practice | `policy validate` |
@@ -108,12 +109,14 @@ familymonctl [-v]
   schedule  {import, refresh, show, notify-tick}
   enforce   {show, plan, apply, chargeback, grant, grants, games, games-off, games-on, revoke, web-block, youtube}
   routine   {show, start, stop, apply-requests (hidden)}
+  programs  {list, mark, forget}
   policy    {get, validate, set}
   config    {list, get, set}
   extension {build}
 
 --json on: status, health, events, personal-time, schedule show,
-           enforce {show, plan, grants, games}, routine show, policy {get, validate}
+           enforce {show, plan, grants, games}, routine show, programs list,
+           policy {get, validate}
 ```
 
 ## Exit codes
@@ -247,7 +250,7 @@ familymonctl health [--json]
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `--json` | flag | off | Print the result of `familymon.ops.health_summary` as JSON (`ok`, `exit_code`, `report`, `warnings`, `failures`, `heartbeat`, `capture_problems_today`) and exit with `exit_code`. |
+| `--json` | flag | off | Print the result of `familymon.ops.health_summary` as JSON (`ok`, `exit_code`, `report`, `warnings`, `failures`, `heartbeat`, `capture_problems_today`, `unrecognised_programs`) and exit with `exit_code`. |
 
 - Root: yes in practice (the DB is root-owned). READ-ONLY on data, but opening the DB can repair a damaged one.
 - Exit 0: no privacy violation and the DB is intact (soft warnings may still be printed). Exit 2: privacy violation, message on stderr. Exit 4: DB integrity is not `ok`.
@@ -953,6 +956,25 @@ sudo familymonctl todo approve 3f9c2a1b5d7e8064
 ```
 
 ---
+
+## programs
+
+Programs that familymon did not know, and what the parent said about them. What it is for: [Name an unknown program](../operate/configure-from-intent.md#name-an-unknown-program).
+
+```
+familymonctl programs list [--json]
+familymonctl programs mark FILE game|fine [--name TEXT] [--open-in-school] [--dry-run]
+familymonctl programs forget FILE
+```
+
+- Root: needed in practice, like all state.
+- `list` prints the open questions, the newest first, then the answers. JSON keys: `open` (each `name`, `file`, `seconds_today`, `asked_at`) and `answers` (each `file`, `is`, `name`, `since`, `close_in_school`). A program that was seen in personal time only has no name, and `hidden:` with eight characters for its file. `mark` takes that too. The answer then stands in the list with its file.
+- `mark` saves an answer, or replaces the one for the same FILE. FILE need not be in the list. An existing folder, or a path with a slash at the end, stands for everything in it. `--dry-run` prints what the answer would do and saves nothing.
+- `mark … game` also labels today's captures with that program anew. They are never charged afterwards.
+- It refuses a whole home, a hidden folder directly in it, folders of the system, and as a game any program of the system that is not listed there as one (use `games.extra_masks`).
+- `forget` takes an answer back. The program is asked about again when it is used.
+- Game time follows with the next `enforce apply` (hourly). School time follows within a minute.
+
 
 ## policy
 

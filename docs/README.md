@@ -52,6 +52,7 @@ The buttons are on the dashboard and [in the app](../android/README.md).
 
 - [Set bedtime and the hours the laptop may be used](operate/configure-from-intent.md#bedtime-and-allowed-hours)
 - [Set how long games may be played](operate/configure-from-intent.md#game-time-budgets) - per day; [browser games too](operate/configure-from-intent.md#count-browser-games-as-game-time)
+- [Say whether an unknown program is a game](operate/configure-from-intent.md#name-an-unknown-program) - when the dashboard asks about a "New program"
 - [Block chat, social media and games during lessons](operate/configure-from-intent.md#block-chat-social-media-and-games-during-lessons) - or [only warn](operate/configure-from-intent.md#warn-but-do-not-block)
 - [Block a site](operate/configure-from-intent.md#block-or-allow-a-site) - and when a block applies
 - [Allow a site](operate/configure-from-intent.md#block-or-allow-a-site) - keep it open while others are blocked

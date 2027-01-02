@@ -53,6 +53,9 @@ Once a minute, while the child is logged in:
 - **Every open window:** the name of the app, the window title, and where it is on the screen, also when it is minimized. A title can say a lot: the name of a video, the subject of an email, or, if a chat app puts it there, the name of a contact.
 - **A picture of the whole screen,** but only when it looks different from the last ones. None is taken while the screen is locked. Chats on the list below are blacked out first.
 - **What kind of activity it was,** worked out on the laptop from titles and app names: school, games, video, chat and so on. It can be wrong.
+- **The file of each program with a window,** and, if nobody installed it on the laptop and familymon does not know it, how long it was on screen.
+
+**Tell your child this too:** if you use a program that familymon does not know, your parents see its name and are asked what it is. Until they answer, nothing happens to it. If they say that it is a game, it counts as game time and is closed in school time. No message on the laptop says any of this. In [private evening time](operate/configure-from-intent.md#private-evening-time) the minutes count, but your parents see no name.
 
 It also keeps a record of what familymon did: sites blocked, apps closed, extra time given, routines switched on by hand, and recordings that failed. Tasks on the to-do list that were marked as done, approved or sent back are recorded too. For a task from the study app that includes how many questions were answered and how many were right, not the questions or the answers.
 
@@ -83,7 +86,8 @@ With a normal account, without administrator rights, the child cannot stop famil
 | Turn off familymon's messages in the desktop settings | **No.** Blocking goes on, the child just gets no warning |
 | Log in on a text screen without a desktop | Nothing is recorded there |
 | Watch video during a lesson | Yes, known video sites are listed as a conflict. They are not blocked unless you add them |
-| Use a site or game that familymon does not recognise | Only from the title in the timeline |
+| Use a game from the internet that familymon does not know | Yes: after five minutes in a day the dashboard and the app [ask you what it is](dashboard/README.md#new-program). Not when it runs inside an installed program, such as an emulator |
+| Use a site that familymon does not recognise | Only from the title in the timeline |
 | Use a phone or another computer | No |
 | Press the dashboard's buttons from another device, if they know the password, and so give themselves extra time | Yes: "Switched on by hand" or "extra" time on the dashboard. [Change the password](dashboard/setup.md#change-the-password) |
 

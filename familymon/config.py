@@ -82,6 +82,17 @@ def policy_path() -> Path:
     return state_dir() / "policy.yaml"
 
 
+def programs_path() -> Path:
+    """The parent's answers about single programs (policy/programs.py). Beside
+    the policy and not in /etc/familymon: the child must not read what passes."""
+    return state_dir() / "programs.yaml"
+
+
+def programs_seen_path() -> Path:
+    """Unrecognised programs: today's minutes and the open questions."""
+    return state_dir() / "programs_seen.json"
+
+
 def monitored_user() -> str:
     """The account familymon watches: FAMILYMON_USER, else `user` in
     policy.yaml. Raises LookupError when neither names one."""

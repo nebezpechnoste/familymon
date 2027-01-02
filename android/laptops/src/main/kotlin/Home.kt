@@ -530,8 +530,19 @@ private fun Now(state: State) = Column(verticalArrangement = Arrangement.spacedB
     Text(state.blockText())
     state.byHand().forEach { (text, strong) -> Text(text, fontWeight = if (strong) FontWeight.SemiBold else null) }
     state.schoolBreak?.let { Text(stringResource(R.string.laptops_school_break, it)) }
+    state.newPrograms()?.let { Text(it, fontWeight = FontWeight.SemiBold) }
     if (state.records) Text(state.recordingText())
     state.recordingFaults().forEach { Warning(it) }
+}
+
+/** Only said: what a program is, the parent tells the agent. */
+@Composable
+internal fun State.newPrograms(): String? {
+    if (programs.open.isEmpty()) return null
+    val hidden = stringResource(R.string.laptops_programs_hidden)
+    val names = programs.open.map { it.name?.let(::childText) ?: hidden }.distinct().joinToString()
+    val all = if (programs.more > 0) stringResource(R.string.laptops_programs_more, names, programs.more) else names
+    return stringResource(R.string.laptops_programs, all)
 }
 
 private val State.records get() = heartbeat?.status in setOf("ok", "idle", "never")

@@ -507,6 +507,82 @@ def check_games() -> None:
     ctl("enforce", "games-on")
 
 
+def check_programs() -> None:
+    """A game from an archive: nobody installed it, and no list names it."""
+    clock(f"{MONDAY} 14:00:00")
+    for name in json.loads(ctl("programs", "list", "--json"))["answers"]:  # Of an earlier run.
+        ctl("programs", "forget", name["file"])
+    seen = STATE / "programs_seen.json"
+    sh("systemctl", "stop", "familymon-capture.service")
+    seen.unlink(missing_ok=True)
+    folder = Path("/home/kid/Archive [1.0]")
+    sh("runuser", "-u", "kid", "--", "mkdir", "-p", str(folder))
+    game, script = folder / "sonic game", folder / "main.py"
+    # Not Ubuntu's python under another name: this one is the child's own file.
+    python = str(Path("/usr/bin/python3").resolve())
+    sh("runuser", "-u", "kid", "--", "cp", python, str(game))
+    sh("runuser", "-u", "kid", "--", "tee", str(script), stdin=WINDOW)
+    in_session("--unit=sonic", str(game), "-c", WINDOW, "sonic", "parent approved", "0,0,1")
+    in_session("--unit=script", "/usr/bin/python3", str(script), "org.kde.dolphin", "x", "1,1,0")
+    window("known", "a-known-program", "installed", PLAIN)
+    sh("systemctl", "start", "familymon-capture.service")
+
+    def files() -> dict:
+        return json.loads(seen.read_text()) if seen.exists() else {}
+
+    both = {str(game), str(script)}
+    expect("unknown programs are noticed", eventually(lambda: both <= set(files()), 40), files())
+    installed = [f for f in files() if f not in both and not f.startswith("window:")]
+    expect("what Ubuntu brings is not", not installed, installed)
+    asked = json.loads(ctl("programs", "list", "--json"))["open"]
+    expect("nobody is asked at once", not asked, asked)
+    # Five minutes would be long: almost there.
+    sh("systemctl", "stop", "familymon-capture.service")
+    almost = {k: v | {"seconds": 297} for k, v in files().items()}
+    seen.write_text(json.dumps(almost))
+    sh("systemctl", "start", "familymon-capture.service")
+
+    def open_files() -> set:
+        return {q["file"] for q in json.loads(ctl("programs", "list", "--json"))["open"]}
+
+    expect("after five minutes the parent is asked", eventually(lambda: both <= open_files(), 40))
+    events = json.loads(ctl("events", "--kind", "unrecognised_program", "--json"))["events"]
+    expect("with an event", both <= {e["data"].get("file") for e in events}, events)
+    unit = "familymon-dashboard.service"
+    expect(
+        "the dashboard may read it",
+        "sonic" in sh("runuser", "-u", "familymon", "--", "cat", str(seen)),
+        unit,
+    )
+    expect("the child may not", not sh(*as_kid("cat", str(seen)), check=False))
+
+    for file in sorted(both):
+        ctl("programs", "mark", file, "game")
+    expect("an answer ends the question", not both & open_files(), open_files())
+    ctl("enforce", "apply")
+    last = newest()
+    row = capture_after(last, lambda r: bool(r["game_running"]))
+    expect("it is recorded as a game", row)
+
+    def counted() -> int:
+        raw = sh("timekpra", "--getuserinfort", "kid")
+        line = next((x for x in raw.splitlines() if "ACTIVE_PLAYTIME_ACTIVITY_COUNT" in x), ":0")
+        return int(line.rpartition(":")[2])
+
+    expect("both cost game time", eventually(lambda: counted() == 2, 30), counted())
+    sh(*as_kid("systemctl", "--user", "stop", "known"), check=False)
+    clock(f"{MONDAY} 09:30:00")
+    ctl("enforce", "web-block")
+    gone = eventually(
+        lambda: not running("kid", "sonic game") and not running("kid", "main.py"), 20
+    )
+    expect("both are closed in a lesson", gone)
+    clock(f"{MONDAY} 14:10:00")
+    ctl("enforce", "web-block")
+    for file in sorted(both):
+        ctl("programs", "forget", file)
+
+
 def check_tricks() -> None:
     """Things the child can do but not hide."""
 
@@ -637,6 +713,7 @@ CHECKS = [
     check_list,
     check_study,
     check_games,
+    check_programs,
     check_jobs,
     check_child,
     check_tricks,

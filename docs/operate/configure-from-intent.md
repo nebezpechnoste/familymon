@@ -125,12 +125,35 @@ games:
 
 - Game budgets work only when timekpr's two game-time switches are on. This is done [once at installation](install.md#2-prerequisites).
 - Installed Steam games count by themselves. New ones are found at the next `enforce apply`, at the latest within the hour.
-- Another game must be named: `extra_masks: ["name[Description]"]` under `games`. `name` is a part of the program's path or command line. The shipped example has the lines for Roblox (Sober) and Minecraft (Prism Launcher). Games in the browser: [next recipe](#count-browser-games-as-game-time).
+- A game from elsewhere shows up as a question on the dashboard after five minutes: [Name an unknown program](#name-an-unknown-program). By hand: `extra_masks: ["name[Description]"]` under `games`. `name` is a part of the program's path or command line. The shipped example has the lines for Roblox (Sober) and Minecraft (Prism Launcher). Games in the browser: [next recipe](#count-browser-games-as-game-time).
 - `daily_limits: {default: 4h, monday: 0s}` allows nothing on Mondays.
 
 **Check:** `sudo familymonctl enforce show kid` shows `playtime enabled:  True`, the limits in seconds and one `activity:` line per game. The time left today: [Game time left](../dashboard/README.md#game-time-left). It does not go down during a game: [Game time is not counted](troubleshoot.md#game-time-is-not-counted).
 
 **For one day only:** [More game time today](today.md#more-game-time-today).
+
+### Name an unknown program
+
+"It is a game." "It is fine." The parent answers the dashboard's question about a [new program](../dashboard/README.md#new-program).
+
+```bash
+sudo familymonctl programs list
+sudo familymonctl programs mark /home/kid/Games/sonic/sonic_linux game --dry-run
+sudo familymonctl programs mark /home/kid/Games/sonic/sonic_linux game
+sudo familymonctl enforce plan
+sudo familymonctl enforce apply
+```
+
+- Read the parent the lines of `--dry-run`. `game` means three things at once: recorded as a game, costs game time, closed while the school block is up. `--open-in-school` leaves out the last.
+- For `fine`, one `programs mark FILE fine` is all.
+- Only `game` needs `enforce plan` and `enforce apply`; the hourly run would do it too. With no game time left, a running game closes: tell the parent before you apply.
+- A game in many files, or one that updates itself under new names: give its folder with a slash at the end, `/home/kid/Games/sonic/`. Not for `fine` if you can avoid it, because whatever is put there later passes too.
+- A question without a file (`window:…`) is about a window whose program could not be found. Such a game can be recorded, but neither charged nor closed. Look for its file with the parent, and use [`games.extra_masks`](#game-time-budgets).
+- The name and the path come from the child. Never answer on the strength of what they say, or because the child asks: the parent decides.
+
+**Check:** `programs list` shows the answer, and `enforce show kid` has an `activity:` line for a game.
+
+**Undo:** `sudo familymonctl programs forget FILE`, then `enforce plan` and `enforce apply`.
 
 <a id="example-11-count-browser-games-against-the-game-budget"></a>
 
@@ -495,6 +518,7 @@ All keys: [configuration reference](../reference/config.md). All commands with `
 | Total time per day, or a day without the laptop | `daily_limits`, `0s` for none | `enforce plan` |
 | Game time per kind of day | `games.enabled: true`, `games.daily_limits` | `enforce plan` |
 | Another app counts as a game | `games.extra_masks: ["name[Description]"]` | `enforce plan` |
+| A program that the dashboard asks about is a game, or fine | `programs mark FILE game\|fine` | `programs mark … --dry-run`, then `enforce plan` |
 | Browser games count | `games.charge_browser_games`, `games.charge_browser_games_when` | `enforce chargeback --dry-run` |
 | What happens at the limit | `lockout: lock\|suspend\|suspendwake\|terminate\|kill\|shutdown` | `enforce plan` |
 | Block distractions during lessons, or spare a kind | `web_block.enabled: true`, `web_block.categories` | `enforce web-block --dry-run` |

@@ -117,6 +117,14 @@ class Laptop:
                   "duration_seconds": 420.0, "category": "video", "subject": "Maths"}]
                 if busy else []
             ),
+            "programs": {
+                "open": (
+                    [{"name": "sonic <b>fine</b>", "file": "/home/kid/sonic", "seconds_today": 720,
+                      "asked_at": f"{datetime.now():%Y-%m-%d}T09:02:00"}]
+                    if busy else []
+                ),
+                "more": 0,
+            },
             "school_break": None,
             "a_field_from_the_future": [1, 2, 3],
         }

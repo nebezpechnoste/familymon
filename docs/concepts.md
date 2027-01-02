@@ -53,6 +53,7 @@ A heartbeat unit (`familymon-heartbeat.timer`, root, every minute) records wheth
 - Plasma's own windows (desktop, panels, popups) are left out of the window list. Another window that is kept off the taskbar and the pager stays in it and is logged as `hidden_window`.
 - Messaging windows are redacted before anything is written (section 8).
 - The game library is scanned at supervisor start and re-scanned every 30 minutes, so a game installed mid-session counts without a restart. Games seen installed are remembered in `known_games.json`, so hiding a game's files does not remove its PlayTime mask (`familymonctl enforce games`).
+- For every window root looks up the file that its process runs, and who owns it. What belongs to root is installed; known games and the parent's answers are known; any other program is *unrecognised*, and after five minutes on screen in a day the parent is asked ([8.3](#83-trust-resistant-signals)).
 - Capture does not read the schedule.
 
 ### 3.2 DB self-healing
@@ -180,11 +181,11 @@ A parent approves a task, always, with one exception. A [study task](reference/c
 | Concern | Enforced by | Mechanism | Runs as | Cadence |
 |---|---|---|---|---|
 | Allowed hours, daily time limit, lockout type | timekpr-next | `enforce apply` converts `policy.yaml` into a minimal diff of `timekpra` writes. Reads go over D-Bus | root | `familymon-enforce.timer` (hourly) or manual |
-| Game and app time (PlayTime) | timekpr-next | Process masks from the kid's Steam library plus `games.extra_masks` | root | same as above |
+| Game and app time (PlayTime) | timekpr-next | Process masks from the kid's Steam library plus `games.extra_masks` and the programs that the parent [called a game](dashboard/README.md#new-program) | root | same as above |
 | Browser-game time | familymon chargeback | Deducts play-time-left for today's browser-focused captures classified `games` with no native game running. Needs `games.enabled` and `games.charge_browser_games` in `policy.yaml`; `games.charge_browser_games_when` is `visible` (default) or `focused`. Depends on the classify timer having already labelled the captures: unclassified captures are not charged until a later tick | root | `familymon-chargeback.timer` (every 5 min) |
 | New web navigation during a lesson (and, with `web_block.lead_minutes` and `web_block.morning`, before it) | Chrome managed policy | `URLBlocklist` in `/etc/opt/chrome/policies/managed/familymon.json`, plus DoH and ECH off, DevTools policy, private windows off per `block_private` | root writes the file | `familymon-webblock.timer` (every minute) |
 | Tabs already open when a lesson starts | Chrome extension | Force-installed MV3 extension redirects matching tabs to a local "blocked" page, titled `<host> — blocked during the lesson` (classified as `browsing_other`, so a block never counts as a conflict). `web_block.lead_minutes` raises the block early so this has happened by the first second of class | inside Chrome, no root | on policy change, tab update, and a 1-minute alarm |
-| Other browsers, Chrome with `--disable-extensions`, `forbid_apps` | Process sweep | SIGTERM, 3 s grace, then SIGKILL, only during a lesson, with a notice to the kid | root | same tick as web-block |
+| Other browsers, Chrome with `--disable-extensions`, `forbid_apps`, programs that the parent called a game | Process sweep | SIGTERM, 3 s grace, then SIGKILL, only during a lesson, with a notice to the kid | root | same tick as web-block |
 | Warning about distraction the web layer cannot stop (native game, streaming video, chat) | Live warnings | Desktop notification, "This is logged." | root, delivered into the kid's session | `familymon-notify.timer` (every minute) |
 
 A manual routine ([section 5.1](#51-manual-routines-the-parents-override-for-today)) goes before these.
@@ -256,6 +257,7 @@ The kid must never control a signal that pauses or disables monitoring. GameMode
 
 - Game detection uses the installed Steam library (only directories with a real `appmanifest_*.acf` and an existing `steamapps/common/<installdir>`, excluding Proton and runtime tools) plus a curated, parent-extendable list of window classes and binaries.
 - App categories come only from root-owned `.desktop` directories.
+- An unrecognised program is found by its file and that file's owner, never by its window's name or class, which the kid's program chooses. For a script it is the script's file, for an AppImage the image. What cannot be looked up counts as unrecognised. The kid can make a program *less* known this way, but not more. The limits are in [Tamper resistance](develop/tamper-resistance.md#detection-what-the-child-can-still-do-and-how-it-shows).
 - Session suppression uses logind state of the seated graphical session, not an environment variable the kid could set. It fails open.
 - The monitoring loop itself is root-owned. The only code that runs as the kid is the per-tick probe, started from root-owned code with a scrubbed environment (`env -i`, `python -I`); its output is parsed and checked by root.
 

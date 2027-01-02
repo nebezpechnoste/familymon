@@ -37,6 +37,7 @@ Read one with `familymonctl config get <name>`. Replace it with `sudo familymonc
 | File | Location | Notes |
 |---|---|---|
 | `policy.yaml` | `state_dir()/policy.yaml` | Not read from `/etc/familymon` or `$FAMILYMON_CONFIG_DIR`. |
+| `programs.yaml` | `state_dir()/programs.yaml` | The parent's answers about single programs ([section 7.1](#71-programsyaml)). |
 | `schedule.yaml` | `state_dir()/schedule.yaml` (`/var/lib/familymon/schedule.yaml` in production) | One file, read by every consumer. `enforce web-block --schedule FILE` can evaluate a different one. |
 | `dashboard.env` | `/etc/familymon/dashboard.env` | Read by systemd (`EnvironmentFile=`) as root, not by Python. The dashboard unit is skipped (`ConditionPathExists`) when the file is missing. |
 
@@ -98,6 +99,7 @@ Not conffiles:
 | `schedule_extras.yaml` | Not live. Run `sudo familymonctl schedule refresh` (or `schedule import`). |
 | `messaging_apps.yaml` | Next tick: every capture probe is a new process and loads the list when it starts. |
 | `game_apps.yaml` | Capture: picked up at the supervisor's next game-library scan (at start and every 30 minutes); `sudo systemctl restart familymon-capture.service` applies it at once. `enforce apply` re-scans the Steam library on each run, but the curated lists never become PlayTime masks (use `games.extra_masks`). |
+| `programs.yaml` | Capture and the web-block tick read it every minute. Game time needs `enforce apply`, or the hourly run. |
 | `domains_starter.yaml` | Next web-block tick, next notify-tick and next `classify` run. The capture loop and the dashboard do not read it (no `config_file` use in either). |
 | `title_brands.yaml` | Next process start of each consumer (per tick for the timers). |
 | `app_categories.yaml`, `title_categories.yaml` | Next `classify` run and next notify-tick. Captures already classified keep their label. |
@@ -166,7 +168,7 @@ All values are capped at 86400. Booleans, negatives, floats and unparseable valu
 | `enabled` | bool (read via `bool()`) | `false` | Gates PlayTime. When false, PlayTime limits are 0 and there are no activity masks. | `enforce apply` |
 | `daily_limits` | per-day map of durations | none | Required only when `enabled` is truthy, else `missing games.daily_limits`. | `enforce apply` |
 | `break_daily_limits` | per-day map of durations (or one duration for every day) | absent | Game budget on school-break days: the dates covered by any break in `schedule.yaml`. Replaces `daily_limits` on those dates only; ignored when `enabled` is false or the schedule is missing or unreadable (the term budgets then apply). timekpr keeps one budget per weekday, so each plan sets every weekday's slot for that weekday's next date (today through today+6); the hourly reconciler keeps them current, so the switch at the start and end of a break needs no action. | `enforce apply` |
-| `extra_masks` | list of str | `[]` | Extra PlayTime process masks, form `mask` or `mask[Description]`. `;` and nested `[]` are rejected. A mask not starting with `.*` is wrapped as `.*mask.*`. Non-list raises. | `enforce apply` |
+| `extra_masks` | list of str | `[]` | Extra PlayTime process masks, form `mask` or `mask[Description]`. A window whose program matches one is recorded as a game too. `;` and nested `[]` are rejected. A mask not starting with `.*` is wrapped as `.*mask.*`. Non-list raises. | `enforce apply` |
 | `charge_browser_games` | truthy | falsy | Enables chargeback: browser-game minutes are deducted from PlayTime left. Needs `games.enabled` too. When off, `enforce chargeback` prints "chargeback disabled" and exits normally. | `enforce chargeback` |
 | `charge_browser_games_when` | str | `visible` | `visible`: bill a capture whose primary category is `games`. `focused`: also require the focused window's title to classify as games. Other values raise `ClickException`. | `enforce chargeback` |
 
@@ -435,6 +437,28 @@ An empty file gives empty lists (an unreadable file also does; the resolver alwa
 ```yaml
 window_classes: [example-launcher]
 binaries: [example-game-bin]
+```
+
+### 7.1 `programs.yaml`
+
+`/var/lib/familymon/programs.yaml`, written by [`programs mark` and `programs forget`](cli.md#programs). A list; no file means no answers. It is not in `/etc/familymon`, so that the child cannot read what passes.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `file` | str | The full path of the program's own file: the script for one that Python, Java, Wine and the like run, the image for an AppImage. With a slash at the end a folder, for everything in it. `window:CLASS` when no file could be found. A program on a Windows drive other than `Z:` is written `/C:\Games\x.exe` |
+| `is` | `game` or `fine` | `game`: recorded as a game, costs game time, closed while the school block is up. `fine`: known, nothing else. It does not take a Steam game or one from `game_apps.yaml` off the budget |
+| `name` | str | What parent and child read |
+| `since` | str | The day of the answer |
+| `run_by` | str | The kind of program that runs the file, such as `python`. Missing for a program of its own |
+| `close_in_school` | bool, default true | False: a game that the school block leaves open |
+
+The nearest answer counts: that of a file beats that of its folder.
+
+```yaml
+- file: /home/kid/Games/sonic/sonic_linux
+  is: game
+  name: Sonic
+  since: '2027-01-11'
 ```
 
 <a id="8-domains_starteryaml-title_brandsyaml-and-app_categoriesyaml"></a>

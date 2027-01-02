@@ -4,7 +4,7 @@ See what your children's laptops are doing, and press the dashboard's buttons, f
 
 The app talks straight to the [dashboard](../docs/dashboard/README.md) of each laptop over your home network. There is no server in between, no account, no Google services and no analytics. Only for its own updates it looks at GitHub. What it can do is what the [dashboard API](../docs/reference/dashboard-api.md) offers, nothing more.
 
-- **A card per laptop:** what holds now, whether it is recording, game time left, closing time, the to-do list of today, today by category, distractions during lessons. Read every 10 seconds while the app is open, never in the background.
+- **A card per laptop:** what holds now, whether it is recording, game time left, closing time, the to-do list of today, today by category, distractions during lessons, and a [new program](../docs/dashboard/README.md#new-program) that familymon does not know. Read every 10 seconds while the app is open, never in the background.
 - **Buttons:** school time, free time, break, bedtime, back to schedule; more game time, no games, YouTube blocked or allowed, and a later closing time for today. Every question names the laptop.
 - **To-do list:** the laptop stays in school time until every task of the day is approved. A task that your child says is done stands out. **Approve** it, or **Send back** what is still to do. Send back also undoes an approval. Give [a task in your own words](#add-a-task) or [a task from the study app](#add-study-tasks).
 - **Timeline:** any day, as on the dashboard.

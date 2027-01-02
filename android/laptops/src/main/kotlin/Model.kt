@@ -65,7 +65,17 @@ internal data class State(
     val secondsPerCategory: Map<String, Double> = emptyMap(),
     val conflicts: List<Conflict> = emptyList(),
     val schoolBreak: String? = null,
+    /** Empty too when the laptop's familymon does not ask about programs yet. */
+    val programs: Programs = Programs(),
 )
+
+/** Programs that the laptop did not recognise and nobody has answered for. `more`: not listed. */
+@Serializable
+internal data class Programs(val open: List<Program> = emptyList(), val more: Int = 0)
+
+/** `name` is null for one that was used in personal time only. */
+@Serializable
+internal data class Program(val name: String? = null)
 
 @Serializable
 internal data class Routine(

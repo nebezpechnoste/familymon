@@ -475,3 +475,21 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **What a press means:** the preview says when the task first counts. Root checks the day and recalculates the preview before saving. An unfinished repeating task is taken off from today onwards, so the question comes before the press. In the app, taking a task off can give more time and follows the host's confirmation for that.
 
 **Consequences:** `POST /tasks` uses the existing request folder and calls the same operations as `todo add` and `todo remove`. A preview gives the task its ID, so a second copy of the same add still gives only one task. A lost answer is followed by a read. The laptop advertises the buttons in `/api/state`. The same [checks on who may press](../develop/tamper-resistance.md#who-may-press) apply.
+
+## 2027-01-02 · Familymon asks about a program that it does not know
+
+**Decided.** A program is known when an administrator installed it, when it is a known game, or when the parent has answered for it. Any other that is on screen for five minutes in a day becomes one question to the parent, on the dashboard and in the app. The answer is "game" or "fine". Until then familymon only tells.
+
+**Why.** A game unpacked from an archive was recorded as `unknown`, cost no game time and stayed open in lessons, and nobody was told. Lists of names cannot keep up with such games.
+
+**By the file, not by the name.** A window's class, its title and the file's name are the child's to choose. The owner of the file is not. So root looks at the file that runs. Tried on the records of one laptop over three months: the category `unknown` missed too much, and asking about every window without a category would have brought more than twenty questions, nearly all about harmless programs. This rule would have asked once, about the game.
+
+**One answer for everything.** "Game" means recorded, charged and closed in school time. Before, that took three settings in three files, and the one that was forgotten was the gap. An answer can leave the game open in school time. Time played before the answer is not charged: the child was not told that it counts.
+
+**Only telling until then.** A harmless tool that is closed or charged by mistake costs trust, and a game goes uncounted for a day at most if the parent looks.
+
+**No button.** The dashboard's buttons act on today. This answer lasts, so it goes through the agent, as every lasting rule does.
+
+**No message to the child at first.** The page for parents and children says that it happens. A message when the question opens can come later.
+
+**Consequences.** Replacing a file that is "fine", and games inside an installed program, are not noticed. Messages to a phone are a later step.

@@ -11,6 +11,7 @@ The [rules that are never optional](../../AGENTS.md#rules-that-are-never-optiona
 | The kid was locked or logged out | [The kid was locked or logged out](#the-kid-was-locked-or-logged-out) |
 | `enforce apply` exited 3 | [Kid kicked off by an hours change](#kid-kicked-off-by-an-hours-change) |
 | A game is not drawing down game time | [Game time is not counted](#game-time-is-not-counted) |
+| The dashboard asks about a "New program" | [Name an unknown program](configure-from-intent.md#name-an-unknown-program) |
 | No game time left in the morning, though nothing was played today | [Yesterday's game time counts today](#yesterdays-game-time-counts-today) |
 | `timekpra --getuserinfo` shows enabled flags as False | [Booleans misreported by timekpra](#booleans-misreported-by-timekpra) |
 | An extension of allowed hours disappeared | [Grant reverted](#grant-reverted) |

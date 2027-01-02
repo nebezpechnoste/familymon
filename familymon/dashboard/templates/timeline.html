@@ -39,6 +39,9 @@
   .tamper { padding: 0.4rem 0.7rem; border-radius: 4px; margin-bottom: 0.8rem;
             font-size: 0.85rem; background: #ffe0e0; color: #7a1b1b;
             border: 1px solid #e0a0a0; }
+  .programs { padding: 0.5rem 0.8rem; border-radius: 4px; margin-bottom: 0.8rem;
+              font-size: 0.9rem; background: #fff8e0; color: #6e5300;
+              border: 1px solid #e6d27a; overflow-wrap: anywhere; }
   .break { padding: 0.4rem 0.7rem; border-radius: 4px; margin-bottom: 0.8rem;
            font-size: 0.85rem; background: #e8f0fe; color: #1a3d7a;
            border: 1px solid #b7c9ea; }
@@ -155,6 +158,16 @@
   {% if problems.hidden_window %}{% set _ = notes.append(problems.hidden_window ~ " capture(s) with a window hidden from the taskbar, recorded anyway") %}{% endif %}
   {{ notes|join("; ") }}.
   Details: <code>sudo familymonctl events --day {{ target_date }}</code>
+</div>
+{% endif %}
+
+{% if programs and programs.open %}
+<div class="programs">
+  {% for p in programs.open %}
+  <div><strong>New program{% if p.name %}: {{ p.name }}{% endif %}</strong> · {{ p.seconds_today|fmt_duration }} today{% if p.file %} · {{ p.file }}{% else %} · used in personal time, so without its name{% endif %}</div>
+  {% endfor %}
+  {% if programs.more %}<div>and {{ programs.more }} more</div>{% endif %}
+  <div>Not counted as a game. Tell your agent "it is a game" or "it is fine".</div>
 </div>
 {% endif %}
 

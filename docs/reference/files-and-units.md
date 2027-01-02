@@ -52,12 +52,20 @@ Root only (0600, owner root):
 | `.timekpr-day` | whatever asks timekpr first on a day | lock, and the last day that familymon began for the kid: [why](../operate/troubleshoot.md#yesterdays-game-time-counts-today) |
 | `schedule.yaml.prev` | `schedule import`, `schedule refresh` | the schedule as it was before the last import or refresh; one level of undo (copy it back over `schedule.yaml` as root, keeping root:`familymon` 0640) |
 | `known_games.json.prev` | `enforce games --forget` | the remembered-games list before the last `--forget`; copy it back by hand as root |
+| `programs.yaml.prev` | `programs mark`, `programs forget` | the answers before the last change |
 | `grants.json` | `enforce grant`, `enforce revoke`, `familymon-routine.service` | `{"grants":[{user, day, start, end, created_at, note}]}`. The dashboard's **Keep open** button keeps at most one, with the note `dashboard button`. Expired or other-day grants are pruned when active grants are evaluated (`GrantStore.active`) and when one is added; `enforce revoke` rewrites the file without the user's grants for today. Written through a temp file and a rename (atomic) |
 | `playtime_charges.json` | `enforce chargeback` | `{user: {day, last_capture_id, charged_seconds_today}}`. `charged_seconds_today` resets on a new day; the `last_capture_id` watermark is kept across days, but is reset for today if it is above the DB's newest capture id (DB replaced or recovered) |
 | `notified.json` | `schedule notify-tick` | `{"<ISO date>": ["HH:MM\|subject", ...]}`; overwritten with only today's key; makes block-start notifications fire at most once per day. An entry is written only when the notification was delivered |
 | `warned.json` | `schedule notify-tick` | `{"<key>": "<ISO timestamp>"}`; entries from other days pruned; drives the live-warning cooldown. Written only when the warning was delivered |
 | `personal_time_notified.json` | `schedule notify-tick` | `{"day": "<ISO date>", "until": "<ISO timestamp>"}`; the day the personal-time notice was delivered, so it fires once a day. Written only when delivered |
 | `known_games.json` | capture supervisor, `enforce games --forget` | game directories seen installed, so hiding a game's files does not remove its PlayTime mask. List with `enforce games` |
+
+Both of these are readable for the group `familymon` (0640), because the dashboard shows the questions:
+
+| Path | Written by | Contents |
+|---|---|---|
+| `programs.yaml` | `programs mark`, `programs forget` | the parent's answers about single programs: [config.md](config.md#71-programsyaml) |
+| `programs_seen.json` | capture supervisor | `{file: {name, day, seconds, asked, named, run_by}}`: unrecognised programs with their time on screen on `day`. `asked`: since when the parent is asked; such an entry stays until it has an answer, the others go after their day. `named` is false for one seen in personal time only. At most 200; any more share the entry `window:(many different programs)` |
 
 Laptops upgraded from a release before 2026-10-19 may also hold `migrated/<user>-<YYYYmmdd-HHMMSS>/` (a root-only backup of the old per-user state) and the marker `.migrated-from-<user>`. Nothing uses them any more; both can be deleted.
 
@@ -316,6 +324,8 @@ The only code paths that insert `event` rows are the ones below. The operator fu
 | `capture_tamper` | capture supervisor | `sink_rejected`, `session` | The window-list sink rejected a push: wrong D-Bus sender or wrong nonce. Something other than KWin's own script tried to deliver a window list. |
 | `fake_lock` | capture supervisor | `session` | logind said the screen was locked and KWin said twice that it was not. The tick was recorded in full. |
 | `hidden_window` | capture supervisor | `windows` (classes, at most 10) or, in personal time, `count`; `session` | A window of at least 400×300 that is not Plasma's own (nor the login splash or an on-screen keyboard) was on screen but kept off the taskbar and the pager. It was recorded like any other, and of the windows below it, it counts as covering only work. |
+| `unrecognised_program` | capture supervisor | `name` (window class), `file` or, in personal time, `count` | A program that is not installed, no known game and not in `programs.yaml` was on screen for five minutes that day. Once per program, until it has an answer. |
+| `program_marked`, `program_forgotten` | `programs mark`, `programs forget`, MCP `program_mark`, `program_forget` | `file`, `is`, `name` | The parent's answer about a program was saved or taken back. |
 | `db_recovered` | DB open (`make_engine`) | `method`, `finding`, `damaged_backup`, `salvaged_tables` | A damaged DB was set aside and rebuilt. `method` is `rows` (readable rows copied) or `fresh` (nothing could be read); before December 2026 also `sqlite3-recover` or `iterdump`. `health` prints it. |
 | `playtime_chargeback` | `enforce chargeback` | `user`, `captures`, `seconds`, `last_capture_id`, `capped` | Browser-game time was charged against PlayTime. `capped` is true when the per-run cap (1800 s) applied. |
 | `screenshots_pruned` | `retention` | `keep_days`, `cutoff`, `files`, `bytes`, `dirs`, `rows`, `first_day`, `last_day` | Screenshot files older than the retention age were deleted and the affected rows' `screenshot_path` cleared. Written only when something was deleted. |

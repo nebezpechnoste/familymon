@@ -52,6 +52,8 @@ from familymon.config import (
     config_file,
     db_path,
     limits_path,
+    programs_path,
+    programs_seen_path,
     routine_requests_dir,
     routines_path,
     study_list_path,
@@ -69,6 +71,7 @@ from familymon.dashboard.control import (
 )
 from familymon.policy import today as today_limits
 from familymon.policy.enforcement import _DAY_NAMES as DAY_NAMES
+from familymon.policy.programs import read_questions
 from familymon.policy.routines import (
     BREAK,
     BREAK_MINUTES,
@@ -503,6 +506,7 @@ def create_app(
             **_controls(now, request.state.why_not),
             "heartbeat": day["heartbeat"],
             "capture_problems": day["capture_problems"],
+            "programs": read_questions(programs_path(), programs_seen_path(), now.date()),
             "seconds_per_category": day["seconds_per_category"],
             "conflicts": [
                 {**{k: c[k] for k in shown}, "subject": c["conflict_subject"]}
@@ -962,6 +966,11 @@ def _render_timeline(
             "school_break": school_break,
             "heartbeat": heartbeat,
             "problems": problems,
+            "programs": (
+                read_questions(programs_path(), programs_seen_path(), target)
+                if target == date.today()
+                else None
+            ),
             "personal_spans": personal_time_spans(blocks),
             "routines": [
                 f"{r['label']} {r['start'][11:16]}\u2013{r['end'][11:16]}"
