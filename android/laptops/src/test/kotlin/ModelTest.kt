@@ -146,6 +146,23 @@ class ModelTest {
     }
 
     @Test
+    fun `another key on the line alone is no answer, whichever way was asked first`() = test {
+        val model = model(KID)
+        model.useWays(LaptopWays(away = line))
+        kid.state = Reply.NoAnswer(false)
+        model.refresh()
+        runCurrent()
+        assertTrue(model.card().away)
+        away.state = Reply.WrongKey
+        for (seconds in listOf(1L, 61L)) { // home is asked last, then first
+            clock = clock.plusSeconds(seconds)
+            model.refresh()
+            runCurrent()
+            assertEquals(Trouble.NO_ANSWER, model.card().trouble)
+        }
+    }
+
+    @Test
     fun `an answer from home or a request that left home ends the search`() = test {
         val model = model(KID)
         model.useWays(LaptopWays(away = line))

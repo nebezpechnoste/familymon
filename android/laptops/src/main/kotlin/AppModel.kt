@@ -301,15 +301,11 @@ internal class AppModel(
         val remote = away?.ask() ?: Reply.NoAnswer(sent = false)
         checkWays(via)
         heard(laptop, away = true, remote)
-        return when {
-            remote.answered() -> remote
-            // The line is gone, and home was left out because the line answered last.
-            first == null && home != null -> askHome().let { if (it.answered() || it == Reply.WrongKey) it else remote }
-            // Perhaps the laptop has a new key: only this lets a parent pair again.
-            first == Reply.WrongKey -> first
-            first != null && remote == Reply.WrongKey -> Reply.NoAnswer(sent = false)
-            else -> remote
-        }
+        if (remote.answered() || home == null) return remote
+        // The line is gone. Home may have been left out because the line answered last.
+        val near = first ?: askHome()
+        // Another key at home: perhaps the laptop has a new one, and only this lets a parent pair again.
+        return if (near.answered() || near == Reply.WrongKey || remote == Reply.WrongKey) near else remote
     }
 
     private suspend fun <T> look(laptop: Laptop, ask: suspend Dashboard.() -> Reply<T>): Reply<T> =

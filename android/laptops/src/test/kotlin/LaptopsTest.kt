@@ -78,8 +78,8 @@ class LaptopsTest {
 
     private val line get() = laptops.lines!!.first()
 
-    private fun showLines(asking: Boolean = true) {
-        screen.setContent { laptops = rememberLaptops(model, asking) }
+    private fun showLines(asking: Boolean = true, ways: LaptopWays = LaptopWays()) {
+        screen.setContent { laptops = rememberLaptops(model, asking, ways) }
         screen.waitUntil { laptops.lines != null }
         screen.waitForIdle()
     }
@@ -160,6 +160,20 @@ class LaptopsTest {
         answer(STATE)
         assertEquals(LaptopReach.ANSWERS, line.reach)
         assertNull(line.since)
+    }
+
+    @Test
+    fun `a stranger at its address is no fault for the host while its line is silent`() {
+        val ways = LaptopWays(away = { error("not opened here") })
+        showLines(ways = ways)
+        val seen = clock
+        kid.state = Reply.WrongKey
+        away.state = Reply.NoAnswer(false)
+        pause(10)
+        assertEquals(Trouble.WRONG_KEY, model.cards.value!!.first().trouble) // the card offers to pair again
+        assertEquals(LaptopReach.NO_ANSWER, line.reach)
+        assertEquals(seen to seen, line.since to line.asOf)
+        assertTrue(line.faults.isEmpty())
     }
 
     @Test

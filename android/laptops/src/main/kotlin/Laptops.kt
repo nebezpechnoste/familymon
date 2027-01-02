@@ -142,11 +142,14 @@ internal fun rememberLaptops(model: AppModel, asking: Boolean, ways: LaptopWays 
         }
     }
     val now = remember(cards, looks) { model.now() }
-    return Laptops(cards?.map { it.line(now) }, home.network, home.allow, model)
+    return Laptops(cards?.map { it.line(now, ways.away != null) }, home.network, home.allow, model)
 }
 
 @Composable
-private fun Card.line(at: LocalDateTime): LaptopLine {
+private fun Card.line(at: LocalDateTime, hasLine: Boolean): LaptopLine {
+    // Its line is silent too then, so most likely it is off, and a stranger has its address in this network.
+    val stranger = hasLine && trouble == Trouble.WRONG_KEY
+    val silent = trouble == Trouble.NO_ANSWER || stranger
     val tasks = state?.todo?.tasks.orEmpty()
     return LaptopLine(
         key = laptop.pin,
@@ -157,14 +160,14 @@ private fun Card.line(at: LocalDateTime): LaptopLine {
         claimedTasks = tasks.count { it.state == CLAIMED },
         asOf = readAt,
         reach = when {
-            trouble == Trouble.NO_ANSWER -> LaptopReach.NO_ANSWER
+            silent -> LaptopReach.NO_ANSWER
             trouble != null -> LaptopReach.FAULT
             answers(at) -> LaptopReach.ANSWERS
             else -> LaptopReach.NOT_KNOWN
         },
-        since = troubleSince,
+        since = if (stranger) readAt ?: troubleSince else troubleSince,
         faults = when {
-            trouble == Trouble.NO_ANSWER -> emptyList()
+            silent -> emptyList()
             trouble != null -> listOf(troubleTitle(trouble))
             answers(at) -> state?.faults().orEmpty()
             else -> emptyList()

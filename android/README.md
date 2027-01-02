@@ -253,7 +253,7 @@ Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receive
 | `LaptopLine` | |
 |---|---|
 | `key`, `name` | `key` is what `onPasswordAccepted` gives. Keep by it what you know about a laptop, for example whose it is. **The name proves nothing:** anybody can pair a computer and call it so |
-| `reach` | `ANSWERS`: within the last 25 seconds. `NO_ANSWER`: off, asleep or not at home, which is normal. `FAULT`: a parent has to look, for example at a refused password. `NOT_KNOWN`: nobody has asked for a while, or the first answer is not there yet |
+| `reach` | `ANSWERS`: within the last 25 seconds. `NO_ANSWER`: off, asleep or not at home, which is normal. With a line also when something else has its address and the line is silent: only the card names that. `FAULT`: a parent has to look, for example at a refused password. `NOT_KNOWN`: nobody has asked for a while, or the first answer is not there yet |
 | `now`, `figures` | the sentences of the card, shorter: `now` is what holds, the most important first ("School block is up: Maths", or "On schedule" when nothing else is to be said), `figures` is game time and closing time |
 | `openTasks`, `claimedTasks` | on the to-do list: not done yet and counting today; said to be done and waiting for you |
 | `asOf` | the time of all these. **They hold only with `ANSWERS`.** Else show them in grey with their time, or not at all. Nothing is kept when the app ends |
