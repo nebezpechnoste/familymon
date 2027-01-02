@@ -10,7 +10,7 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 
 | Module | Role |
 |---|---|
-| `cli.py` | All `familymonctl` commands (status, capture-once, capture-run, capture-supervise, capture-probe, classify, health, heartbeat-once, retention, events, personal-time, schedule, conflicts, enforce, policy, config, routine, extension, dashboard, dashboard-cert, mcp), with `--json` output on several read commands. See [cli.md](../reference/cli.md). |
+| `cli.py` | All `familymonctl` commands (status, capture-once, capture-run, capture-supervise, capture-probe, classify, health, heartbeat-once, retention, events, personal-time, schedule, conflicts, enforce, policy, config, routine, extension, dashboard, dashboard-cert, relay, mcp), with `--json` output on several read commands. See [cli.md](../reference/cli.md). |
 | `config.py` | `state_dir()`, `monitored_user()` (`FAMILYMON_USER`, else `user:` in `policy.yaml`), DB/screenshot/schedule/policy paths, `config_file(name)` override order, `capture_interval_seconds()`. |
 | `ops.py` | The operations layer: one function per operator operation (status, health, events, timeline, schedule, policy get/validate/set, config get/set, enforce plan/apply/show, grants, games, manual routines, extra time from the dashboard's buttons, today's limits), returning plain data. The CLI commands and the MCP tools both call these, so the two surfaces cannot drift. |
 | `mcp_server.py` | The MCP server (`familymonctl mcp`): stdio transport, 24 typed tools over `ops.py`, each with read-only / destructive annotations. Needs the optional `mcp` extra (bundled in the deb). Tool list: [../reference/mcp.md](../reference/mcp.md). |
@@ -61,6 +61,7 @@ CLI entry point: `familymonctl = "familymon.cli:main"` (`pyproject.toml`). Every
 | `policy/crx.py` | Chrome extension CRX3 build, signing, update manifest. |
 | `dashboard/app.py`, `templates/timeline.html`, `templates/study.html` | FastAPI timeline behind HTTP Basic auth, plus `GET /api/state`, `/api/day` and `/api/study` for the app ([contract](../reference/dashboard-api.md)); read-only except for the button routes (`POST /routine`, `/extra`, `/games`, `/youtube`, `/todo` and `/study`), which leave a request for root. |
 | `dashboard/tls.py` | The self-signed certificate for `FAMILYMON_DASH_TLS=on`: makes it with `openssl`, renews it when it is about to expire, keeping the key, and derives the phone code (behind `dashboard-cert`, which the dashboard unit also runs before start). |
+| `relay/` | [Pairing, status and the line protocol](../reference/relay.md). Only the dashboard's private TLS socket receives line traffic. |
 | `dashboard/control.py` | Who may press the buttons (throttle, own-address and same-origin checks) and how a press reaches root. |
 | `chrome_extension/` | MV3 extension (`background.js`, `rules.js`, `blocked.html/js`, `schema.json`, `manifest.json`). |
 | `defaults/*.yaml` | Bundled defaults (messaging apps, games, brands, domains, extras, example policy). |
@@ -116,7 +117,8 @@ Capture to enforcement:
 | Root (systemd system units) | `capture-supervise`, `classify`, `heartbeat-once`, `schedule notify-tick`, `enforce apply`, `enforce chargeback`, `enforce web-block`, plus every manual operator command (`schedule import/refresh`, `enforce grant/revoke`, `routine start/stop`, `health`, `events`), and `routine apply-requests` (`familymon-routine.service`). State is `/var/lib/familymon` (root:`familymon` 0750). |
 | The kid, one tick at a time | `capture-probe`, started by the supervisor through `setpriv --reuid=<uid> --regid=<gid> --init-groups --no-new-privs -- env -i ... python -I -m familymon.cli capture-probe`. It is the only familymon code that runs in the kid's session. It writes no state and is non-dumpable. |
 | Root, per SSH session | `familymonctl mcp`: the MCP server, started by the parent's agent as `ssh kid-laptop sudo -n familymonctl mcp` (allowed without a password for the `familymon-admin` group by `/etc/sudoers.d/familymon-mcp`). Speaks the protocol on stdin/stdout, listens on nothing, lives only as long as the SSH session, and runs the same `ops.py` functions as the operator commands. |
-| `familymon` system user | `dashboard`: group read access to the DB, the schedule, `routines.json` and `limits.json`, write access to `requests/` only, with systemd sandboxing. |
+| `familymon` system user | `dashboard`: group read access to the DB, the schedule, `routines.json` and `limits.json`, write access to `requests/` and the relay socket directory, with systemd sandboxing. |
+| `familymon-relay` system user | Optional outbound WebSockets, private credential and runtime directory, no access to the records. |
 | Inside Chrome | The extension; no root. |
 
 Boundary rules:

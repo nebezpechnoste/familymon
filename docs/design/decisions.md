@@ -447,3 +447,13 @@ It is one red button: the opposite of what holds, and after a press "YouTube as 
 **Rejected:** a package of its own: a second project to release for one file. Passing the zone as a second value next to the time: the two could disagree.
 
 **Consequences:** `tests/data/todo_examples.json`, `tests/test_todo_examples.py`. The format of `todo.json` is the same.
+
+## 2027-01-02 · A relay of the parent's choice
+
+**Decided.** A parent can connect the laptop to a server that speaks the [line protocol](../reference/relay.md). It is off by default. The app checks the dashboard key it learned at home. The dashboard still asks for its password.
+
+**Why.** The parent wants to see the day and press the same buttons away from home. A call out from the laptop works behind a home router. TLS between app and dashboard keeps the password and the day's records from the server.
+
+**Rejected.** A local TCP port or a header saying “from outside” would let the child make the same claim. Only the relay account can reach the dashboard through its private UNIX socket. It has no access to the records or the dashboard key file.
+
+**Consequences.** One extra system service when paired. All lines share one count of wrong passwords, separate from the laptop and the home network. Losing the relay leaves recording and enforcement alone.

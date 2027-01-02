@@ -27,6 +27,7 @@ You can do everything here yourself, or say it to your AI agent in your own word
 
 - [See what the Android app does](../android/README.md) - several laptops in one place, at home, with no certificate warning
 - [Put it on my phone](../android/README.md#put-it-on-a-phone), or [on a second one](../android/README.md#a-second-phone)
+- [Use the dashboard away from home](reference/relay.md) with a relay of the parent's choice
 - [Add a laptop](../android/README.md#pair-a-laptop) - and [compare the phone code](dashboard/certificate.md#phones-and-tablets)
 - [Update the app](../android/README.md#update-the-app), or [remove it](../android/README.md#remove-it)
 - [Know what to do when the phone is lost](../android/README.md#a-phone-is-lost)

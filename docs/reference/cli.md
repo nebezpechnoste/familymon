@@ -67,6 +67,7 @@ Safety: run production commands with `sudo`. A non-root run silently reports on 
 | [`heartbeat-once`](#heartbeat-once) | WRITES-STATE | yes in practice | `health` |
 | [`conflicts`](#conflicts) | READ-ONLY (see caveat) | yes in practice | itself |
 | [`dashboard`](#dashboard) | TOUCHES-PROCESSES (network server) | no | none |
+| [`relay`](#relay) | TOUCHES-PROCESSES for connect and disconnect, READ-ONLY for status | yes | none |
 | [`dashboard-cert`](#dashboard-cert) | WRITES-STATE | yes in production | none |
 | [`schedule import`](#schedule-import) | WRITES-STATE | yes in practice | none |
 | [`schedule refresh`](#schedule-refresh) | WRITES-STATE | yes in practice | none |
@@ -102,7 +103,7 @@ Command tree:
 familymonctl [-v]
   status | capture-once | capture-run | capture-supervise | capture-probe (hidden) | classify | health
          | heartbeat-once | events | retention | personal-time | conflicts | dashboard
-         | dashboard-cert
+         | dashboard-cert | relay (connect | status | disconnect)
   mcp
   schedule  {import, refresh, show, notify-tick}
   enforce   {show, plan, apply, chargeback, grant, grants, games, games-off, games-on, revoke, web-block, youtube}
@@ -250,6 +251,7 @@ familymonctl health [--json]
 
 - Root: yes in practice (the DB is root-owned). READ-ONLY on data, but opening the DB can repair a damaged one.
 - Exit 0: no privacy violation and the DB is intact (soft warnings may still be printed). Exit 2: privacy violation, message on stderr. Exit 4: DB integrity is not `ok`.
+- A configured relay offline for five minutes adds a warning. Monitoring and the exit code are unchanged.
 - What the report lines, warnings and exit codes mean and what to do: [verify, `familymonctl health`](../operate/verify-and-health.md#2-familymonctl-health).
 
 ```bash
@@ -367,15 +369,29 @@ familymonctl dashboard [--bind TEXT] [--port INTEGER]
 - Auth: HTTP Basic (realm `familymon`), one shared user and password from the two env vars. The app raises `RuntimeError` at startup if either is unset or empty. After 10 wrong passwords from one address within 15 minutes that address gets 429, even with the right password.
 - `FAMILYMON_DASH_TLS=on` (also `1`, `true`, `yes`, any letter case) serves HTTPS with the certificate of [`dashboard-cert`](#dashboard-cert). `off`, `0`, `false`, `no`, empty or unset serves HTTP. Without a certificate, or with any other value, the command exits 1; it never falls back to HTTP.
 - Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `GET /api/state`, `GET /api/day?day=`, `GET /study`, `GET /api/study`, `POST /routine`, `POST /extra`, `POST /games`, `POST /youtube`, `POST /todo`, `POST /study`. Metadata only; no screenshot bytes are served. There is no `/openapi.json`. The routes of the phone app are described in [Dashboard API](dashboard-api.md). With HTTPS, the foot of the page shows the phone code of [`dashboard-cert`](#dashboard-cert).
-- Buttons (today's page: [routines](../dashboard/README.md#switch-a-routine) and [extra time](../dashboard/README.md#extra-time-today) and [no games](../dashboard/README.md#no-games-today)): the three `POST` routes only leave a request file in `requests/`; root validates and applies it (`familymon-routine.path`). They need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
+- Buttons (today's page: [routines](../dashboard/README.md#switch-a-routine) and [extra time](../dashboard/README.md#extra-time-today) and [no games](../dashboard/README.md#no-games-today)): the `POST` routes only leave a request file in `requests/`; root validates and applies it (`familymon-routine.path`). On TCP they need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
 - uvicorn runs with `proxy_headers=False`: `X-Forwarded-For` is ignored.
-- Prints `familymon dashboard binding SCHEME://HOST:PORT`, then runs uvicorn.
+- With TLS the installed dashboard also listens at `/run/familymon-line/dashboard.sock` with the same certificate. This private socket counts as another device and has its own password throttle. Access logging is off.
 - Safety: binding beyond `127.0.0.1` exposes the kid's activity timeline to the network, in clear unless `FAMILYMON_DASH_TLS=on`. Parent decides.
 - Normally run by the system unit `familymon-dashboard.service`, which reads `/etc/familymon/dashboard.env` (root:root 0600) and is skipped if that file is missing.
 
 ```bash
 FAMILYMON_DASH_USER=parent FAMILYMON_DASH_PASS='change-me' familymonctl dashboard --port 8765
 ```
+
+## relay
+
+```
+sudo familymonctl relay connect https://guard.example.org CODE
+sudo familymonctl relay status [--json]
+sudo familymonctl relay disconnect [--yes]
+```
+
+All three require root. See [the relay](relay.md) for the code and checks.
+
+- `connect` needs the running dashboard with TLS. It pairs over HTTPS, replaces `/etc/familymon/relay.json` atomically, enables the service and restarts it with the new token. It never prints the token.
+- `status` shows when the laptop connected or why it is offline. JSON has `state` (off, unknown, connected, lost, replaced, refused, dashboard or protocol), `message` and `since` (local time with offset, null when off). For an outage this is its start, or the time of pairing if there is no report.
+- `disconnect` asks first unless given `--yes`. It stops and disables the service and removes the file. To reconnect, get another code.
 
 ## dashboard-cert
 
@@ -389,7 +405,7 @@ familymonctl dashboard-cert [--renew] [--new-key] [--if-enabled]
 |---|---|
 | `--renew` | Make a new one even if the current one is good. The key stays, and with it the phone code, so the app goes on as before. Restart `familymon-dashboard.service` afterwards: the running server still has the old one. Every browser warns again, and computers that trusted the old one need [the trust steps](../dashboard/certificate.md#renew-the-certificate) again. |
 | `--new-key` | Renew with a new key. The phone code changes, and every phone with the app must be paired again. Restart the dashboard as after `--renew`. |
-| `--if-enabled` | Do nothing unless `FAMILYMON_DASH_TLS` is on. Used by the unit's `ExecStartPre`. |
+| `--if-enabled` | Do nothing unless `FAMILYMON_DASH_TLS` is on. Used by the unit's `ExecStartPre`. Omits the phone code from the journal. |
 
 - Root: yes in production. Writes `dashboard-tls.crt` (0644) and `dashboard-tls.key` (root:`familymon` 0640) in `$FAMILYMON_CONFIG_DIR`, else `/etc/familymon`. Needs `openssl`.
 - Valid for 825 days. The unit's `ExecStartPre` makes a new one when the service starts within 30 days of expiry, so the same trust steps are needed then.

@@ -56,6 +56,8 @@ Once a minute, while the child is logged in:
 
 It also keeps a record of what familymon did: sites blocked, apps closed, extra time given, routines switched on by hand, and recordings that failed. Tasks on the to-do list that were marked as done, approved or sent back are recorded too. For a task from the study app that includes how many questions were answered and how many were right, not the questions or the answers.
 
+A parent can also see the day and switch routines on this laptop from elsewhere. The connection goes through a server the parent chooses. It cannot read what the app and laptop say to each other. This is off unless the parent [sets it up](reference/relay.md).
+
 **Who can see it.** The dashboard, and the [app](../android/README.md) on a parent's phone, show times, app names and titles, never the pictures. The pictures can be opened only by somebody with administrator rights on the laptop. They never leave it. If you use an AI agent, it can read titles and app names, and may pass them on to the company that runs its model.
 
 **For how long.** Pictures are deleted after 90 days, or [after the time you set](reference/config.md#39-retention). Titles, app names and activities are kept.

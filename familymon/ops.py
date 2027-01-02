@@ -305,6 +305,7 @@ def health_summary() -> dict[str, Any]:
     """The `health` report as data, with the warnings and hard failures the
     CLI prints and the exit code it would use (0 ok, 2 privacy violation,
     4 damaged DB)."""
+    from familymon import relay
     from familymon.health import compute_health
     from familymon.heartbeat import capture_problems, check_capture_freshness, latest_heartbeat
     from familymon.storage.session import make_engine, make_session_factory
@@ -328,6 +329,8 @@ def health_summary() -> dict[str, Any]:
             "or a messaging window has unmappable geometry (screenshot gaps; capture "
             "rows/classification are unaffected)"
         )
+    if note := relay.warning():
+        warnings.append(note)
     if r.last_db_recovery:
         warnings.append(f"DB was auto-recovered: {r.last_db_recovery}")
 

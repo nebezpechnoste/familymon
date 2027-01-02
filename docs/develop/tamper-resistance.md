@@ -20,7 +20,8 @@ The child can kill any process that runs under their own uid, and can stop or ma
 | Classify | root | `familymon-classify.timer` | DB |
 | Schedule notifications and lesson warnings | root, delivered into the session | `familymon-notify.timer` | `notified.json`, `warned.json` |
 | Enforcement, chargeback, web block | root | `familymon-{enforce,chargeback,webblock}.timer` | `policy.yaml`, `grants.json`, `playtime_charges.json`, `known_games.json`, `limits.json` |
-| Dashboard | `familymon` system user, sandboxed; read-only except `requests/` | `familymon-dashboard.service` | reads the DB, the schedule, `routines.json` and `limits.json` through group `familymon` |
+| Dashboard | `familymon` system user, sandboxed; read-only except `requests/` and the socket directory | `familymon-dashboard.service` | reads the DB, the schedule, `routines.json` and `limits.json` through group `familymon` |
+| Relay | `familymon-relay` system user | `familymon-relay.service` | token from systemd, status in `/run/familymon-relay/` |
 | Requests from the buttons | root | `familymon-routine.path` and `.service` | `requests/`, `routines.json`, `grants.json` |
 | The child's to-do list page | `familymon-list` system user, sandboxed, no network of its own; may write only `claims/` | `familymon-list.socket` and `.service` | reads `/var/lib/familymon-list/today.json` |
 | Study tasks: asking the study app | root without capabilities, sandboxed, may write only `/run/familymon-study/` | `familymon-study.timer` and `.service`, first step | none |
@@ -145,7 +146,7 @@ The dashboard is no longer purely read-only. The parent can press "Free time" or
 
 ### The request path
 
-The dashboard stays unprivileged and applies nothing. `POST /routine`, `POST /extra`, `POST /games`, `POST /youtube`, `POST /todo` and `POST /study` each write a small file into `requests/`, the one directory the unit may write (`ReadWritePaths`). `familymon-routine.path` starts `familymonctl routine apply-requests` as root. No socket, no sudo (`NoNewPrivileges=yes`), no D-Bus method.
+The dashboard stays unprivileged and applies nothing. `POST /routine`, `POST /extra`, `POST /games`, `POST /youtube`, `POST /todo` and `POST /study` each write a small file into `requests/`, the one directory the unit may write under `/var/lib/familymon`. `familymon-routine.path` starts `familymonctl routine apply-requests` as root. No socket, no sudo (`NoNewPrivileges=yes`), no D-Bus method.
 
 ### Validation by root
 
@@ -200,7 +201,7 @@ The dashboard shows game time left, total time left and the closing time. timekp
 ### Who may press
 
 - **The dashboard password** (HTTP Basic).
-- **A port below 1024.** On any other the page is view-only and every `POST` gets 403, because any account could listen there while the service restarts and collect the password with a look-alike page. The unit has `CAP_NET_BIND_SERVICE` for this and no other capability. Setup: [port 443](../dashboard/setup.md#recommended-setup-home-network-port-443-https).
+- **For TCP, a port below 1024.** On any other the page is view-only and every `POST` gets 403, because any account could listen there while the service restarts and collect the password with a look-alike page. The unit has `CAP_NET_BIND_SERVICE` for this and no other capability. Setup: [port 443](../dashboard/setup.md#recommended-setup-home-network-port-443-https).
 - **Not from this machine.** Two layers, below.
 - **A throttle.** Ten wrong passwords from one address within 15 minutes block that address. All the laptop's own addresses share one count, so guessing there does not lock the parent's phone out. It does lock out an SSH tunnel, which arrives from one of them. The count is in memory.
 - **No proxy headers.** uvicorn runs with `proxy_headers=False`. By default it trusts `X-Forwarded-For` from 127.0.0.1, which would let the child choose the client address that the "not from this machine" rule and the throttle go by.
@@ -215,6 +216,14 @@ The layer that holds is `RestrictNetworkInterfaces=~lo` on the unit, a drop-in t
 The other layer is in the app. A request from loopback, from any address an interface of the laptop holds (link-local ones are tried on every interface), or with the same address at both ends of the connection gets 403, and the page shows that client no buttons. An address counts as the laptop's unless the kernel says it is not available. This is decided when the request arrives and checked again before it is passed on. SSH tunnels and local proxies count as this machine.
 
 Without the drop-in the app's check can be beaten by a child who has the password: requests pipelined on one connection are handled one after another, and dropping the Wi-Fi address before the last one is handled makes it look foreign.
+
+### The relay socket
+
+The [relay](../reference/relay.md) needs to pass on a press from another device. A child could send any header or call a local TCP port. Neither proves where a press came from. With TLS on, the dashboard also accepts connections at `/run/familymon-line/dashboard.sock`. The directory belongs to `familymon:familymon-relay` (2750). Only the dashboard can put a socket there. It inherits the group and gets mode 0660. The child's account cannot enter, replace it during a restart or connect to it. Keep laptop users out of both groups.
+
+uvicorn takes the local address from the accepted socket. Only that exact path with no port over TLS counts as outside. A missing client address proves nothing. All lines share their own password throttle. The password, same-origin check and validation by root still apply.
+
+The relay has no capabilities, no access to the records and no dashboard password or private key. It can reach only this dashboard entrance for a line. Root reads its status as a bounded regular file, accepts only known states and a time, and acts on none of them. A child can turn the network off. A compromised relay could drop connections or try passwords. Someone with both the parent's login and the dashboard password could press buttons through the relay even from the laptop.
 
 ### What is left
 

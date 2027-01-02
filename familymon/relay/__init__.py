@@ -1,0 +1,189 @@
+"""Pairing and status for a relay of the parent's choice."""
+
+import fcntl
+import json
+import logging
+import os
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
+from datetime import datetime
+from http.client import HTTPException, HTTPSConnection
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from familymon.dashboard import tls
+from familymon.storage.untrusted import read_untrusted
+
+UNIT = "familymon-relay.service"
+STATUS = Path("/run/familymon-relay/status.json")
+MESSAGES = {
+    "off": "The relay is off.",
+    "unknown": "No report from the relay service.",
+    "connected": "Connected to the relay.",
+    "lost": "The relay connection ended. Trying again.",
+    "replaced": "Another call replaced this one. Trying again.",
+    "refused": "The relay refused the token. Trying once an hour.",
+    "dashboard": "The dashboard is not answering with TLS.",
+    "protocol": "The relay did not agree to the line protocol.",
+}
+
+
+class RelayError(Exception):
+    pass
+
+
+def config_path() -> Path:
+    return tls.config_dir() / "relay.json"
+
+
+def server(url: str) -> str:
+    """One HTTPS origin for pairing and both kinds of WebSocket."""
+    try:
+        parts = urlsplit(url)
+        if (
+            parts.scheme == "https"
+            and parts.hostname
+            and parts.port != 0
+            and parts.username is None
+            and parts.path in ("", "/")
+            and not any(c in url for c in "?#\\")
+            and all(c.isprintable() and not c.isspace() for c in url)
+        ):
+            return parts.netloc
+    except ValueError:
+        pass
+    raise RelayError("Use an HTTPS address without a path, login or query.")
+
+
+def _pair(host: str, code: str, key: str) -> dict:
+    conn = HTTPSConnection(host, timeout=10)
+    try:
+        conn.request(
+            "POST",
+            "/api/laptop/pair",
+            json.dumps({"code": code, "key": key}),
+            {"Content-Type": "application/json", "X-PG": "1"},
+        )
+        reply = conn.getresponse()
+        if not 200 <= reply.status < 300:
+            raise RelayError("Pairing refused. Check the code and the relay.")
+        raw = reply.read(16385)
+        if len(raw) > 16384:
+            raise ValueError
+        data = json.loads(raw)
+        token, name = data["token"], data["name"]
+        if not (
+            isinstance(token, str)
+            and token.isascii()
+            and token.isprintable()
+            and token
+            and " " not in token
+            and isinstance(name, str)
+            and name
+        ):
+            raise ValueError
+        return {"url": f"https://{host}", "token": token, "name": name}
+    except OSError, HTTPException, ValueError, TypeError, KeyError, RecursionError:
+        raise RelayError("Could not pair with the relay.") from None
+    finally:
+        conn.close()
+
+
+def _write(path: Path, data: dict) -> None:
+    # Private from the first byte, even in a directory others can list.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete_on_close=False) as f:
+        f.write(json.dumps(data).encode())
+        f.close()
+        Path(f.name).replace(path)
+
+
+@contextmanager
+def _changing():
+    # Keep pairing (which invalidates the old token), replacement and restart
+    # together, even with two operator commands at once.
+    fd = os.open(tls.config_dir(), os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _systemctl(*args: str) -> None:
+    try:
+        subprocess.run(["systemctl", *args, UNIT], check=True, capture_output=True)
+    except OSError, subprocess.SubprocessError:
+        raise RelayError(f"Could not {args[0]} {UNIT}. Check the service.") from None
+
+
+def connect(url: str, code: str) -> None:
+    host = server(url)
+    with _changing():
+        try:
+            key = tls.line_key()
+        except OSError, tls.TlsError:
+            raise RelayError(MESSAGES["dashboard"]) from None
+        _write(config_path(), _pair(host, code, key))
+        _systemctl("enable")
+        _systemctl("restart")  # also starts it, with a fresh LoadCredential
+
+
+def disconnect() -> None:
+    with _changing():
+        _systemctl("disable", "--now")
+        config_path().unlink(missing_ok=True)
+
+
+class Reporter:
+    """Keep the start of an outage even when its cause changes."""
+
+    state = ""
+    since = 0
+
+    def change(self, state: str) -> None:
+        if state == self.state:
+            return
+        if not self.state or "connected" in (self.state, state):
+            self.since = int(time.time())
+        self.state = state
+        _write(STATUS, {"state": state, "since": self.since})
+        logging.getLogger(__name__).info(MESSAGES[state])
+
+
+def status() -> dict:
+    """Root reads this. Only known states and a plausible time may come back."""
+    try:
+        since = int(config_path().stat().st_mtime)
+    except FileNotFoundError:
+        return {"state": "off", "since": None, "message": MESSAGES["off"]}
+    state = "unknown"
+    try:
+        raw, st = read_untrusted(STATUS, 512)
+        data = json.loads(raw)
+        when, reason = data["since"], data["state"]
+        if (
+            st.st_size == len(raw)
+            and type(when) is int
+            and 0 < when <= time.time()
+            and reason in MESSAGES
+            and reason not in ("off", "unknown")
+        ):
+            state, since = reason, when
+    except OSError, ValueError, TypeError, KeyError, RecursionError:
+        pass
+    return {
+        "state": state,
+        "since": datetime.fromtimestamp(since).astimezone().isoformat(),
+        "message": MESSAGES[state],
+    }
+
+
+def warning() -> str | None:
+    report = status()
+    if report["state"] not in ("off", "connected"):
+        since = datetime.fromisoformat(report["since"])
+        if time.time() - since.timestamp() >= 300:
+            return f"Relay offline for at least five minutes. {report['message']}"
+    return None

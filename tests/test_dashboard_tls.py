@@ -40,6 +40,7 @@ def test_an_expiring_certificate_is_replaced(tmp_path, monkeypatch):
 def test_dashboard_serves_tls_when_told_to(tmp_path, monkeypatch):
     import uvicorn
 
+    monkeypatch.setattr(tls, "LINE_SOCKET", tmp_path / "absent" / "dashboard.sock")
     seen = {}
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw))
     monkeypatch.setattr("familymon.dashboard.app.create_app", lambda **kw: object())
@@ -52,9 +53,10 @@ def test_dashboard_serves_tls_when_told_to(tmp_path, monkeypatch):
     assert CliRunner().invoke(main, ["dashboard"], env=env).exit_code == 0
     assert seen["ssl_certfile"].endswith(tls.CERT_NAME) and seen["ssl_keyfile"]
     seen.clear()
+    monkeypatch.setattr(tls, "LINE_SOCKET", tmp_path / "dashboard.sock")
     env["FAMILYMON_DASH_TLS"] = ""
     assert CliRunner().invoke(main, ["dashboard"], env=env).exit_code == 0
-    assert seen["ssl_certfile"] is None
+    assert seen["ssl_certfile"] is None and not tls.LINE_SOCKET.exists()
 
 
 def test_no_certificate_is_made_when_tls_is_off(tmp_path):

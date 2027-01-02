@@ -47,7 +47,9 @@ class Throttle:
         self._lock = threading.Lock()
 
     @staticmethod
-    def _key(host: str) -> str:
+    def _key(host: str | None) -> str:
+        if host is None:  # Only the relay socket. An unknown TCP peer is "".
+            return "relay"
         # 127.0.0.0/8 is sixteen million addresses for one machine.
         return "own" if is_own_address(host) else host
 
@@ -55,11 +57,11 @@ class Throttle:
         since = self._clock() - WINDOW_SECONDS
         return [t for t in self._failures.get(key, []) if t > since]
 
-    def blocked(self, host: str) -> bool:
+    def blocked(self, host: str | None) -> bool:
         with self._lock:
             return len(self._recent(self._key(host))) >= MAX_FAILURES
 
-    def failed(self, host: str) -> None:
+    def failed(self, host: str | None) -> None:
         key = self._key(host)
         with self._lock:
             recent = [*self._recent(key), self._clock()][-MAX_FAILURES:]
@@ -68,7 +70,7 @@ class Throttle:
             while len(self._failures) > MAX_CLIENTS:
                 self._failures.pop(next(iter(self._failures)))
 
-    def succeeded(self, host: str) -> None:
+    def succeeded(self, host: str | None) -> None:
         with self._lock:
             self._failures.pop(self._key(host), None)
 

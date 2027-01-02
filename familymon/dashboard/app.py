@@ -7,9 +7,8 @@ Auth is HTTP Basic; credentials come from FAMILYMON_DASH_USER /
 FAMILYMON_DASH_PASS env vars. The app refuses to start without them.
 
 Binding defaults to 127.0.0.1; set FAMILYMON_DASH_BIND=0.0.0.0 (or a specific
-LAN address) to expose on the LAN. We never bind anywhere by accident — the
-CLI surfaces the chosen bind in its startup log so misconfiguration is
-visible.
+LAN address) to expose on the LAN. With TLS the installed dashboard also listens
+on a private UNIX socket for the relay.
 
 Routes:
   GET /                — today's timeline (HTML)
@@ -56,6 +55,7 @@ from familymon.config import (
     study_path,
     todo_path,
 )
+from familymon.dashboard import tls
 from familymon.dashboard.control import (
     Throttle,
     from_this_machine,
@@ -115,6 +115,15 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 LOGO = Path(__file__).parent / "logo.svg"
 
 
+def _from_relay(request: Request) -> bool:
+    # uvicorn takes server from getsockname(). A missing client alone proves
+    # nothing. TCP always has a port, whatever Host or forwarded headers say.
+    return (
+        request.scope.get("server") == (str(tls.LINE_SOCKET), None)
+        and request.scope.get("scheme") == "https"
+    )
+
+
 def _make_auth_dependency(user: str, pwd: str, throttle: Throttle) -> Callable[..., str]:
     security = HTTPBasic(realm="familymon")
 
@@ -126,7 +135,7 @@ def _make_auth_dependency(user: str, pwd: str, throttle: Throttle) -> Callable[.
     # dependency. The default-value form is captured at function-definition
     # time and works regardless.
     def check(request: Request, creds: HTTPBasicCredentials = Depends(security)) -> str:
-        client = request.client.host if request.client else ""
+        client = None if _from_relay(request) else (request.client.host if request.client else "")
         if throttle.blocked(client):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -458,6 +467,8 @@ def create_app(
 
 def _why_not(request: Request, own_address: Callable[[str], bool]) -> str | None:
     """Why this connection may not switch routines, for the parent to read."""
+    if _from_relay(request):
+        return None
     host, port = request.scope.get("server") or ("", None)
     if not is_privileged(port):
         return (

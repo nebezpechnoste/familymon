@@ -9,8 +9,7 @@
 # Contents:
 #   /opt/familymon/venv                 bundled env + familymon (non-editable)
 #   /usr/bin/familymonctl               thin wrapper into the venv
-#   /usr/lib/systemd/system/familymon-* every unit; all run as root except the
-#                                       dashboard (user familymon)
+#   /usr/lib/systemd/system/familymon-* all system units
 #   /etc/familymon/{messaging_apps,game_apps}.yaml   parent-editable conffiles
 #                                       (dpkg preserves local edits on upgrade)
 #   /usr/share/familymon/policy_example.yaml
@@ -97,6 +96,7 @@ chmod -R go-w "$VENV"
 install -D -m 0755 deploy/deb/bin/familymonctl "$STAGING/usr/bin/familymonctl"
 # Every unit is system-scope: the monitored user can neither stop nor mask
 # them (docs/develop/tamper-resistance.md).
+install -D -m 0644 deploy/deb/familymon-line.conf "$STAGING/usr/lib/tmpfiles.d/familymon-line.conf"
 install -d "$STAGING/usr/lib/systemd/system"
 install -m 0644 deploy/deb/systemd-system/*.service deploy/deb/systemd-system/*.timer \
     deploy/deb/systemd-system/*.path deploy/deb/systemd-system/*.socket \
@@ -162,6 +162,13 @@ if [ "$1" = "configure" ]; then
     if ! getent passwd familymon-list >/dev/null; then
         adduser --system --group --no-create-home --home /nonexistent --quiet familymon-list
     fi
+    if ! getent passwd familymon-relay >/dev/null; then
+        adduser --system --group --no-create-home --home /nonexistent --quiet familymon-relay
+    fi
+    systemd-tmpfiles --create familymon-line.conf
+    if [ -f /etc/familymon/relay.json ]; then
+        UNITS_LONG="$UNITS_LONG familymon-relay.service"
+    fi
     # Empty by default: the parent adds their own account to it (install guide).
     if ! getent group familymon-admin >/dev/null; then
         addgroup --system --quiet familymon-admin
@@ -217,7 +224,7 @@ cat > "$STAGING/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = "remove" ]; then
-    systemctl disable --now familymon-capture.service familymon-dashboard.service \
+    systemctl disable --now familymon-capture.service familymon-dashboard.service familymon-relay.service \
         familymon-classify.timer familymon-heartbeat.timer familymon-notify.timer \
         familymon-enforce.timer familymon-chargeback.timer familymon-webblock.timer \
         familymon-retention.timer familymon-study.timer familymon-routine.path familymon-claims.path \
@@ -226,6 +233,22 @@ fi
 exit 0
 EOF
 chmod 0755 "$STAGING/DEBIAN/prerm"
+cat > "$STAGING/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = "purge" ]; then
+    rm -f /etc/familymon/relay.json
+    rm -rf /run/familymon-line /run/familymon-relay
+    if getent passwd familymon-relay >/dev/null; then
+        deluser --system --quiet familymon-relay
+    fi
+    if getent group familymon-relay >/dev/null; then
+        delgroup --system --quiet familymon-relay
+    fi
+fi
+exit 0
+EOF
+chmod 0755 "$STAGING/DEBIAN/postrm"
 cat > "$STAGING/DEBIAN/conffiles" <<EOF
 /etc/familymon/messaging_apps.yaml
 /etc/familymon/game_apps.yaml
@@ -239,7 +262,8 @@ DEB="dist/familymon_${VERSION}_amd64.deb"
 dpkg-deb --build --root-owner-group -Zzstd "$STAGING" "$DEB"
 
 echo "---- smoke: CLI runs from the staged venv ----"
-"$VENV/bin/python3" -m familymon.cli --help >/dev/null
+"$VENV/bin/python3" -I -c 'import familymon.relay.client'
+"$VENV/bin/python3" -I -m familymon.cli --help >/dev/null
 echo "---- package info ----"
 dpkg-deb -I "$DEB"
 echo

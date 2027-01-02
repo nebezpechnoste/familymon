@@ -177,20 +177,34 @@ def dashboard_cmd(bind: str | None, port: int | None) -> None:
     app = create_app(phone_code=cert.phone_code if cert else None)
     host = bind or os.environ.get("FAMILYMON_DASH_BIND", "127.0.0.1")
     actual_port = port or int(os.environ.get("FAMILYMON_DASH_PORT", "8765"))
-    scheme = "https" if cert else "http"
-    click.echo(f"familymon dashboard binding {scheme}://{host}:{actual_port}")
     # No proxy headers: uvicorn trusts X-Forwarded-For from 127.0.0.1 by
     # default, which would let the child pick the client address that the
     # routine buttons and the password limit go by.
-    uvicorn.run(
-        app,
-        host=host,
-        port=actual_port,
-        log_level="info",
-        proxy_headers=False,
-        ssl_certfile=str(cert.cert) if cert else None,
-        ssl_keyfile=str(cert.key) if cert else None,
-    )
+    options = {
+        "host": host,
+        "port": actual_port,
+        "log_level": "warning",
+        "access_log": False,
+        "proxy_headers": False,
+        "ssl_certfile": str(cert.cert) if cert else None,
+        "ssl_keyfile": str(cert.key) if cert else None,
+    }
+    path = tls.LINE_SOCKET
+    if not cert or not path.parent.is_dir():  # also runs from a checkout
+        uvicorn.run(app, **options)
+        return
+
+    import socket
+
+    config = uvicorn.Config(app, **options)
+    with config.bind_socket() as tcp, socket.socket(socket.AF_UNIX) as line:
+        path.unlink(missing_ok=True)  # left by an interrupted start or a crash
+        line.bind(str(path))
+        try:
+            path.chmod(0o660)
+            uvicorn.Server(config).run(sockets=[tcp, line])
+        finally:
+            path.unlink(missing_ok=True)
 
 
 def _dash_tls() -> bool:
@@ -225,7 +239,8 @@ def dashboard_cert_cmd(renew: bool, new_key: bool, if_enabled: bool) -> None:
         raise click.ClickException(str(e)) from None
     click.echo(f"certificate:         {c.cert}")
     click.echo(f"SHA-256 fingerprint: {c.fingerprint}")
-    click.echo(f"phone code:          {c.phone_code}")
+    if not if_enabled:  # do not send the phone code to the journal
+        click.echo(f"phone code:          {c.phone_code}")
     click.echo(f"valid until:         {c.expires}")
     if before is not None and before.key_sha256 != c.key_sha256:
         click.echo("The key is new too: phones with the app must be paired again.")
@@ -235,6 +250,61 @@ def dashboard_cert_cmd(renew: bool, new_key: bool, if_enabled: bool) -> None:
             "until 'systemctl restart familymon-dashboard.service', and browsers that trusted "
             "the old one warn again."
         )
+
+
+@main.group("relay")
+def relay_group() -> None:
+    """Reach the dashboard through a relay of the parent's choice."""
+    if os.geteuid() != 0:
+        raise click.ClickException("run as root")
+
+
+def _relay(fn, *args):
+    from familymon.relay import RelayError
+
+    try:
+        return fn(*args)
+    except RelayError as e:
+        raise click.ClickException(str(e)) from None
+    except OSError:
+        raise click.ClickException("Could not read or write the relay files.") from None
+
+
+@relay_group.command("connect")
+@click.argument("url")
+@click.argument("code")
+def relay_connect(url: str, code: str) -> None:
+    """Pair with a relay and start the service."""
+    from familymon import relay
+
+    _relay(relay.connect, url, code)
+    click.echo("Paired. Check the connection with 'familymonctl relay status'.")
+
+
+@relay_group.command("disconnect")
+@click.confirmation_option(prompt="Stop the relay and remove its token?")
+def relay_disconnect() -> None:
+    """Stop the relay and remove its token from the laptop."""
+    from familymon import relay
+
+    _relay(relay.disconnect)
+    click.echo("The relay is off.")
+
+
+@relay_group.command("status")
+@_JSON_FLAG
+def relay_status(as_json: bool) -> None:
+    """Show when the relay connected or why it is offline."""
+    from familymon import relay
+    from familymon.ops import to_json
+
+    report = _relay(relay.status)
+    if as_json:
+        click.echo(to_json(report))
+    elif report["state"] == "connected":
+        click.echo(f"Connected since {report['since']}.")
+    else:
+        click.echo(report["message"])
 
 
 @main.command("heartbeat-once")

@@ -99,11 +99,12 @@ Bundled defaults: `messaging_apps.yaml`, `game_apps.yaml`, `schedule_extras.yaml
 | `/usr/share/familymon/chrome-extension/{familymon.crx,update.xml,id,version}` | built lesson-block extension | 0644 |
 | `/usr/share/applications/familymon.desktop` | `NoDisplay=true`; its name is passed as the `desktop-entry` hint so Plasma shows familymon notifications as popups | 0644 |
 | `/usr/share/applications/familymon-list.desktop` | "My to-do list" in the start menu: opens the child's page in Chrome. Hidden where Google Chrome is not installed | 0644 |
+| `/usr/lib/tmpfiles.d/familymon-line.conf` | makes the relay socket directory at boot and install | 0644 |
 | `/usr/lib/systemd/system/familymon-*` | system units (section 3). The package ships no user units | 0644 |
 
 Not shipped: `/etc/familymon/dashboard.env` (you create it; section 3.4) and `policy.yaml` (you copy it from the example).
 
-**postinst** (runs only on `configure`, always exits 0):
+**postinst** (runs only on `configure`):
 
 1. Creates the `familymon` system user and group (`adduser --system --group --no-create-home`) if missing, and the system group `familymon-admin` (`addgroup --system`) if missing. `familymon-admin` is left empty: the parent adds their own account (`sudo usermod -aG familymon-admin parent`, effective at their next login). The kid's account must never be a member.
 2. Forces `/etc/familymon/dashboard.env`, if present, to root:root 0600.
@@ -112,9 +113,11 @@ Not shipped: `/etc/familymon/dashboard.env` (you create it; section 3.4) and `po
 5. Retires per-user units of earlier releases: stops them in every running user manager, kills old `familymon.cli capture-run|dashboard` processes, and deletes `familymon-*` symlinks (enable and mask links) under every home's `~/.config/systemd/user` with `find -delete`, which does not follow symlinks.
 6. `systemctl daemon-reload`, enables `familymon-capture.service`, `familymon-dashboard.service`, `familymon-routine.path`, `familymon-claims.path`, `familymon-list.socket` and the eight timers (classify, heartbeat, notify, enforce, chargeback, webblock, retention, study), restarts the path units, the socket and the two services and starts the timers. A running `familymon-list.service` is stopped; the socket starts it again with the new code.
 
+The package also creates the `familymon-relay` system user and group and runs tmpfiles for the socket directory. With `relay.json` present it enables and restarts the relay alongside the dashboard.
+
 The dpkg conffiles are `/etc/familymon/messaging_apps.yaml`, `/etc/familymon/game_apps.yaml`, `/etc/familymon/schedule_extras.yaml` and `/etc/sudoers.d/familymon-mcp`; dpkg keeps local edits to them on upgrade.
 
-**prerm** (on `remove` only): `systemctl disable --now` for the services, the two path units, the socket and the eight timers. There is no postrm or preinst. `Depends` lists `python3` (the minor version the venv was built with), `kde-spectacle`, `sqlite3`, `libnotify-bin`, `adduser`, `util-linux` (for `runuser`), `procps`, `findutils`, `openssl` and `hostname` (the last two for the dashboard certificate); `Recommends: timekpr-next`.
+**prerm** (on `remove` only): `systemctl disable --now` for the services, the two path units, the socket and the eight timers. On purge, **postrm** deletes the relay token file, runtime directories, account and group. `Depends` lists `python3` (the minor version the venv was built with), `kde-spectacle`, `sqlite3`, `libnotify-bin`, `adduser`, `util-linux` (for `runuser`), `procps`, `findutils`, `openssl` and `hostname` (the last two for the dashboard certificate); `Recommends: timekpr-next`.
 
 ### 2.5 Other paths
 
@@ -123,6 +126,9 @@ The dpkg conffiles are `/etc/familymon/messaging_apps.yaml`, `/etc/familymon/gam
 | `/etc/opt/chrome/policies/managed/familymon.json` | Chrome managed policy, written by `enforce web-block` as root (mode 0644). Written atomically via `/etc/opt/chrome/policies/.familymon.json.tmp` then rename. Deleted when `web_block` is disabled in `policy.yaml`. |
 | `/etc/familymon/<name>.prev` | the previous override, kept by `config set <name>` (one level of undo), mode as the override (0644). In `$FAMILYMON_CONFIG_DIR` instead when that is set |
 | group `familymon-admin` | system group created empty by the postinst and left in place on purge (Debian convention for system groups); its members (the parent only) may start the MCP server through the rule above. Check with `getent group familymon-admin` |
+| `/etc/familymon/relay.json` | `url`, `token`, `name`, root 0600. Written by [relay connect](relay.md). systemd passes it through `LoadCredential` |
+| `/run/familymon-line/dashboard.sock` | dashboard TLS socket 0660 in a directory owned by `familymon:familymon-relay` with mode 2750 |
+| `/run/familymon-relay/status.json` | last state and time, private to the relay account. Root treats it as untrusted |
 | `/etc/familymon/dashboard.env` | env file with `FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS` (and optionally bind, port and TLS); root:root 0600, read by systemd as root. The dashboard unit is skipped if it is missing |
 | `/etc/familymon/dashboard-tls.crt`, `dashboard-tls.key` | the dashboard's self-signed certificate (0644) and key (root:`familymon` 0640), made by `dashboard-cert` when `FAMILYMON_DASH_TLS=on`. Not in the package; survive upgrades. A renewal keeps the key |
 | `/run/familymon/kwin/winlist-<random>.js` (temp) | the supervisor's per-tick KWin enumeration script, deleted after the tick (dev `capture-run` uses `familymon_winlist_*.js` in `/tmp`) |
@@ -157,7 +163,7 @@ All production units are system units, installed to `/usr/lib/systemd/system/` a
 
 ### 3.1 Unit table
 
-All run as root except the dashboard. "Preview first" is the command that shows what a unit would do (run it with `sudo`).
+The dashboard, relay and child's list each have a separate account. "Preview first" is the command that shows what a unit would do (run it with `sudo`).
 
 | Unit | Schedule / trigger | Runs | Preview first |
 |---|---|---|---|
@@ -168,7 +174,8 @@ All run as root except the dashboard. "Preview first" is the command that shows 
 | `familymon-heartbeat.service` | oneshot; non-zero exit marks the unit failed | `familymonctl heartbeat-once` | |
 | `familymon-notify.timer` | `OnCalendar=*-*-* *:*:05` (every minute, 5 s past), `AccuracySec=5s`, `Persistent=false` | triggers `familymon-notify.service` | `familymonctl schedule notify-tick --test` sends a sample notification into the kid's session (never confirm it with a screenshot) |
 | `familymon-notify.service` | oneshot, `ConditionPathExists` policy; delivers into the kid's session through `runuser` | `familymonctl schedule notify-tick` | |
-| `familymon-dashboard.service` | `User=familymon`, `Group=familymon`, `EnvironmentFile=/etc/familymon/dashboard.env`, `Environment=FAMILYMON_STATE_DIR=/var/lib/familymon`, `ConditionPathExists=/etc/familymon/dashboard.env`, `Restart=on-failure`, `RestartSec=10`, sandboxed (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `RestrictSUIDSGID`), `ReadWritePaths=-/var/lib/familymon/requests`, `AmbientCapabilities=CAP_NET_BIND_SERVICE`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`, `ExecStartPre=+familymonctl dashboard-cert --if-enabled` (as root), `WantedBy=multi-user.target` | `familymonctl dashboard` | |
+| `familymon-relay.service` | `User=familymon-relay`, requires `relay.json`, no capabilities or access to `/var/lib/familymon`, `SystemCallFilter=@system-service`, 128 MiB, 16 tasks, private runtime directory | `python3 -I -m familymon.relay.client` | `familymonctl relay status` |
+| `familymon-dashboard.service` | `User=familymon`, `Group=familymon`, `EnvironmentFile=/etc/familymon/dashboard.env`, `Environment=FAMILYMON_STATE_DIR=/var/lib/familymon`, `ConditionPathExists=/etc/familymon/dashboard.env`, `Restart=on-failure`, `RestartSec=10`, sandboxed (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `RestrictSUIDSGID`), `ReadWritePaths=-/var/lib/familymon/requests /run/familymon-line`, `AmbientCapabilities=CAP_NET_BIND_SERVICE`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`, `ExecStartPre=+familymonctl dashboard-cert --if-enabled` (as root), `WantedBy=multi-user.target` | `familymonctl dashboard` | |
 | `familymon-enforce.timer` | `OnActiveSec=5min`, `OnUnitActiveSec=1h`, `RandomizedDelaySec=5min`, `Persistent=true` | triggers `familymon-enforce.service` | `familymonctl enforce plan` |
 | `familymon-enforce.service` | oneshot, `TimeoutStartSec=120`, `After=timekpr.service`, `ConditionPathExists` policy; exit 3 means the apply guard refused (unit shows failed) | `familymonctl enforce apply` | |
 | `familymon-chargeback.timer` | `OnActiveSec=3min`, `OnUnitActiveSec=5min`, `Persistent=true` | triggers `familymon-chargeback.service` | `familymonctl enforce chargeback --dry-run` |
@@ -208,9 +215,9 @@ If behaviour looks old after a package upgrade, see [Stale code after upgrade](.
 
 ### 3.4 Dashboard notes
 
-`familymon-dashboard.service` runs as the unprivileged `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`, sandboxed as listed in 3.1. It opens the DB read-only and reads the schedule, `routines.json`, `limits.json`, `todo.json`, `study.json` and `study_list.json` through group access. It never reads screenshot files and serves metadata only, never image bytes. It cannot read `policy.yaml` or anything else root-only. It reads the world-readable Chrome policy file to show whether the school block is up. Its one writable directory is `requests/`.
+`familymon-dashboard.service` runs as the unprivileged `familymon` user with `FAMILYMON_STATE_DIR=/var/lib/familymon`, sandboxed as listed in 3.1. It opens the DB read-only and reads the schedule, `routines.json`, `limits.json`, `todo.json`, `study.json` and `study_list.json` through group access. It never reads screenshot files and serves metadata only, never image bytes. It cannot read `policy.yaml` or anything else root-only. It reads the world-readable Chrome policy file to show whether the school block is up. It can write to `requests/` and the relay socket directory.
 
-`FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS` come from `/etc/familymon/dashboard.env` (root:root 0600, read by systemd before privileges drop). Login is HTTP Basic, over HTTPS when `FAMILYMON_DASH_TLS=on` and in clear text otherwise. What limits exposure: the bind address (default `127.0.0.1`), a throttle on wrong passwords, and, for the buttons, a port below 1024 and a client that is not the laptop itself ([why](../develop/tamper-resistance.md#the-dashboards-routine-buttons)).
+`FAMILYMON_DASH_USER` and `FAMILYMON_DASH_PASS` come from `/etc/familymon/dashboard.env` (root:root 0600, read by systemd before privileges drop). Login is HTTP Basic, over HTTPS when `FAMILYMON_DASH_TLS=on` and in clear text otherwise. What limits exposure: the bind address (default `127.0.0.1`), a throttle on wrong passwords, and, for the buttons over TCP, a port below 1024 and a client that is not the laptop itself ([why](../develop/tamper-resistance.md#the-dashboards-routine-buttons)).
 
 Setup: [Set up the dashboard](../dashboard/setup.md). Routes and options: [`dashboard`](cli.md#dashboard). What the page shows: [Use the dashboard](../dashboard/README.md). Banner states: [Heartbeat](../operate/verify-and-health.md#3-heartbeat).
 

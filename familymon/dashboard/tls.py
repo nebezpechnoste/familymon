@@ -20,6 +20,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+LINE_SOCKET = Path("/run/familymon-line/dashboard.sock")
 CERT_NAME = "dashboard-tls.crt"
 KEY_NAME = "dashboard-tls.key"
 # Apple devices refuse server certificates valid for longer.
@@ -67,9 +68,11 @@ class OpensslDidNotRun(TlsError):
     computers and phones trust must not be replaced for this."""
 
 
-def _run_openssl(*args: str) -> subprocess.CompletedProcess[str]:
+def _run_openssl(*args: str, pem: str | None = None) -> subprocess.CompletedProcess[str]:
     try:
-        proc = subprocess.run(["openssl", *args], capture_output=True, text=True, timeout=60)
+        proc = subprocess.run(
+            ["openssl", *args], input=pem, capture_output=True, text=True, timeout=60
+        )
     except (OSError, subprocess.SubprocessError) as e:
         raise OpensslDidNotRun(f"cannot run openssl: {e}") from None
     if proc.returncode < 0:
@@ -77,8 +80,8 @@ def _run_openssl(*args: str) -> subprocess.CompletedProcess[str]:
     return proc
 
 
-def _openssl(*args: str) -> str:
-    proc = _run_openssl(*args)
+def _openssl(*args: str, pem: str | None = None) -> str:
+    proc = _run_openssl(*args, pem=pem)
     if proc.returncode != 0:
         raise TlsError(f"openssl {args[0]} failed: {proc.stderr.strip()[-300:]}")
     return proc.stdout
@@ -122,11 +125,27 @@ def _expires_soon(cert: Path) -> bool:
     return _run_openssl("x509", "-in", str(cert), "-noout", "-checkend", seconds).returncode != 0
 
 
-def _key_sha256(*openssl_args: str) -> str:
+def _key_sha256(*openssl_args: str, certificate: str | None = None) -> str:
     """SHA-256 of a public key (DER SubjectPublicKeyInfo)."""
-    pem = _openssl(*openssl_args)
+    pem = _openssl(*openssl_args, pem=certificate)
     der = base64.b64decode("".join(x for x in pem.splitlines() if not x.startswith("-----")))
     return hashlib.sha256(der).hexdigest()
+
+
+def line_key() -> str:
+    """Ask the running dashboard, even if a new certificate is already on disk.
+    The directory protects the socket. Only the dashboard can put it there."""
+    import ssl
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(4)
+        sock.connect(str(LINE_SOCKET))
+        with context.wrap_socket(sock) as secure:
+            pem = ssl.DER_cert_to_PEM_cert(secure.getpeercert(binary_form=True))
+    return _key_sha256("x509", "-noout", "-pubkey", certificate=pem)
 
 
 def _private_key(path: Path) -> str | None:
