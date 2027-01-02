@@ -366,6 +366,7 @@ async def run_supervisor(
     personal_time: WindowLookup | None = None,
     load_known: Callable[[], Known] | None = None,
     programs_seen: Path | None = None,
+    games_counted: Callable[[], int | None] = lambda: None,
 ) -> None:
     """The root loop. Runs until cancelled. `personal_time` is consulted every
     tick (policy changes and grants take effect within a minute)."""
@@ -383,7 +384,7 @@ async def run_supervisor(
     gamelib_at = float("-inf")
     gate = PersonalTimeGate(personal_time) if personal_time is not None else None
     programs = (
-        ProgramWatch(uid, load_known, programs_seen, interval=interval)
+        ProgramWatch(uid, load_known, programs_seen, interval=interval, counted=games_counted)
         if load_known is not None and programs_seen is not None
         else None
     )

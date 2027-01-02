@@ -20,6 +20,7 @@ import logging
 import re
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -90,6 +91,18 @@ async def _ask_user_info(user: str, levels: tuple[str, ...]) -> dict:
         return out
     finally:
         bus.disconnect()
+
+
+def games_counted(user: str) -> int | None:
+    """How many of the user's processes timekpr counts as games right now, None
+    when it does not say. In a thread, as the recorder has a loop running."""
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            info = pool.submit(lambda: asyncio.run(_fetch_user_info(user, "R"))).result()
+            return int(info["ACTUAL_ACTIVE_PLAYTIME_ACTIVITY_COUNT"])
+        except Exception as e:  # recording goes on without it
+            logger.debug("timekpr does not say how many games it counts: %s", e)
+            return None
 
 
 def _section(path: Path, name: str) -> dict[str, str]:

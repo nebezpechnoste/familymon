@@ -69,7 +69,8 @@ _MAX_STEAM_MASK_BYTES = 32 * 1024
 
 # timekpr PlayTime masks may not contain []^$ (regex restrictions) nor ; (the
 # activity separator); [] also delimit the description.
-_MASK_FORBIDDEN = re.compile(r"[;\[\]^$]")
+# The quote is for timekpr's old form, mask("description"): it cuts at a `("`.
+_MASK_FORBIDDEN = re.compile(r'[;\[\]^$"]')
 _EXTRA_MASK_RE = re.compile(r"^([^\[\];]+)(?:\[([^\[\];]*)\])?$")
 
 
@@ -206,7 +207,7 @@ def sanitize_mask_fragment(text: str) -> str:
     """Make a path/name fragment safe as a timekpr PlayTime regex mask part.
 
     Regex-escaped, with '.' (any character) for what timekpr forbids in masks
-    ([]^$ and the ; separator) and for what D-Bus or a terminal would trip
+    ([]^$" and the ; separator) and for what D-Bus or a terminal would trip
     over (control characters, broken UTF-8).
     """
     return "".join("." if _unfit(c) else re.escape(c) for c in text)
@@ -214,6 +215,10 @@ def sanitize_mask_fragment(text: str) -> str:
 
 def _unfit(char: str) -> bool:
     return not char.isprintable() or _MASK_FORBIDDEN.match(char) is not None
+
+
+def mask_description(text: str) -> str:
+    return "".join("." if _unfit(c) else c for c in text)[:48]
 
 
 # Everything that runs from a Steam library: by its path on Linux, and as
@@ -245,7 +250,7 @@ def steam_masks(game_dirs: frozenset[str] | set[str]) -> list[PlayTimeActivity]:
         if installdir in seen:
             continue
         seen.add(installdir)
-        desc = "".join("." if _unfit(c) else c for c in installdir)[:48]
+        desc = mask_description(installdir)
         activities.append(
             PlayTimeActivity(
                 # `common.` not `common/`: Proton games show the Windows path

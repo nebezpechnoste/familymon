@@ -63,6 +63,9 @@ class Program:
     run_by: str | None = None
     exe: str = ""
     cmdline: str = ""
+    # The program that runs the script, when it is not installed: it may be
+    # anything that is only called python.
+    carrier: str | None = None
 
 
 def _decode(raw: bytes) -> str:
@@ -156,7 +159,7 @@ def _exists(path: str, process: Path) -> bool:
 type Script = tuple[str, bool] | None
 
 
-def _script(args: list[str], process: Path, run_by: str) -> Script:
+def _script(args: list[str], process: Path, run_by: str, depth: int = 0) -> Script:
     try:
         cwd = _decode(os.fsencode((process / "cwd").readlink()))
     except OSError:
@@ -164,7 +167,7 @@ def _script(args: list[str], process: Path, run_by: str) -> Script:
     special = {"java": _java, "wine": _wine, "qemu": _qemu}
     if find := special.get(run_by):
         return find(args[:1000], process, cwd)
-    return _first(args[:1000], process, cwd, run_by)
+    return _first(args[:1000], process, cwd, run_by, depth)
 
 
 def _named(name: str, cwd: str, process: Path) -> tuple[str, bool]:
@@ -195,17 +198,23 @@ _VALUE_FLAGS = {
 }
 
 
-def _first(args: list[str], process: Path, cwd: str, run_by: str) -> Script:
+def _first(args: list[str], process: Path, cwd: str, run_by: str, depth: int) -> Script:
     """The first argument that is no option."""
     code, value, harmless = _FLAGS.get(run_by, ("", "", ""))
     skip, sure = False, True
-    for arg in args[1:]:
+    for at, arg in enumerate(args[1:], 1):
         if skip:
             skip = False
         elif not arg or arg in _CODE_FLAGS:
             return None
         elif not arg.startswith("-"):
             path, installed = _named(arg, cwd, process)
+            if installed and (then := runner(path)):
+                # One runner runs another: ld-linux python3 game.py.
+                found = _script(args[at:], process, then, depth + 1) if depth < 4 else None
+                if found is None:
+                    return None
+                path, installed = found
             return None if installed and not sure else (path, installed)
         elif arg.startswith("--"):
             skip = arg in _VALUE_FLAGS
@@ -325,7 +334,8 @@ def identify(
     if run_by := runner(link):
         script = _script(args, process, run_by)
         if script is not None and (installed or not script[1]):
-            return Program(clean(script[0]), script[1], run_by, exe, cmdline)
+            carrier = None if installed else clean(link)
+            return Program(clean(script[0]), script[1], run_by, exe, cmdline, carrier)
         # Any program of the child's can be called python and name a file of
         # the system: then it is itself the one to ask about.
         identity = unknown.identity if installed else clean(link)
@@ -378,12 +388,16 @@ class ProgramWatch:
         interval: float = 60.0,
         proc: Path = Path("/proc"),
         home: Path | None = None,
+        counted: Callable[[], int | None] = lambda: None,
     ) -> None:
+        """`counted`: how many games timekpr counts right now, None if it does
+        not say."""
         self._uid = uid
         self._load = load_known
         self._seen_path = seen_path
         self._interval = interval
         self._proc = proc
+        self._counted = counted
         self._home = home
         if home is None:
             with contextlib.suppress(KeyError):
@@ -420,11 +434,10 @@ class ProgramWatch:
         """GAME, FINE or "", from nothing that the child can just write."""
         if p.exe and any(m.sees(p.exe, p.cmdline) for m in known.game_masks):
             return GAME  # and charged as one
-        if lib is not None and not p.identity.startswith(WINDOW):
-            if Path(p.identity).name.lower() in lib.curated_binaries:
-                return GAME
-            if any(p.exe.startswith(d) for d in lib.game_dirs):
-                return GAME
+        if lib is not None and any(p.exe.startswith(d) for d in lib.game_dirs):
+            return GAME
+        if lib is not None and p.installed and _named_as_game(p, lib):
+            return GAME
         return FINE if p.installed or self._steam_client(p.exe) else ""
 
     def look(
@@ -451,7 +464,10 @@ class ProgramWatch:
             w = windows[i]
             p = identify(w.wm_class, w.pid, self._uid, proc=self._proc)
             windows[i] = w.model_copy(update={"exe": p.identity})
-            answer = known.answers.find(p.identity)
+            identity, answer = known.answers.judge(p.identity, p.carrier)
+            if identity != p.identity:
+                p = Program(identity, exe=p.exe, cmdline=p.cmdline)
+                windows[i] = w.model_copy(update={"exe": identity})
             if answer is not None:
                 if answer.verdict == GAME:
                     answered.append(answer)
@@ -459,10 +475,14 @@ class ProgramWatch:
             verdict = self._by_file(p, known, gamelib)
             if verdict:
                 recognised.add(p.identity)
-            elif gamelib is not None and gamelib.is_game(w.wm_class, w.pid):
-                verdict = GAME
-            other_game = other_game or verdict == GAME
-            if not verdict and not w.hidden and i not in behind and w.wm_class:
+            # A class, a file's name and an argument are whatever the child writes:
+            # enough to record a game, but nobody charges it, so it is asked about.
+            named = gamelib is not None and (
+                _named_as_game(p, gamelib) or gamelib.is_game(w.wm_class, w.pid)
+            )
+            other_game = other_game or verdict == GAME or named
+            # Without a class and a program there is nothing to ask about.
+            if not verdict and not w.hidden and i not in behind and (w.wm_class or p.exe):
                 unknown.setdefault(p.identity, (w, p))
         for i in set(range(len(windows))) - set(order):
             windows[i] = windows[i].model_copy(update={"exe": None})
@@ -479,8 +499,13 @@ class ProgramWatch:
         return Look(result.model_copy(update=filled), game, game_by, asked)
 
     def _charged(self, answered: list[Answer], known: Known) -> bool:
-        """Whether timekpr counts game time right now. It looks at every process
-        of the child's, but only at the start of a long command line."""
+        """Whether timekpr counts game time right now. There are programs that it
+        cannot see, some because the child saw to it: one that may be run but not
+        read, a command line that is no text or too long. So it is asked; what it
+        would find is worked out only when it does not say."""
+        count = self._counted()
+        if count is not None:
+            return count > 0
         mine = [Mask(a.mask) for a in known.answers.activities()]
         procs = scan_processes(self._uid, self._proc)
         return any(m.sees(p.exe, p.cmdline) for m in (*mine, *known.game_masks) for p in procs)
@@ -496,7 +521,7 @@ class ProgramWatch:
         for identity, (w, p) in unknown.items():
             new = seen.count(
                 identity,
-                w.wm_class or "",
+                w.wm_class or Path(p.exe).name,
                 self._interval,
                 at,
                 personal_time=personal_time,
@@ -509,6 +534,10 @@ class ProgramWatch:
         if changed or unknown:
             seen.save(self._seen_path)
         return asked
+
+
+def _named_as_game(p: Program, lib: GameLibrary) -> bool:
+    return Path(p.identity).name.lower() in lib.curated_binaries
 
 
 def _view(w: WindowSnapshot) -> WindowView:

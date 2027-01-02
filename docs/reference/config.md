@@ -455,7 +455,7 @@ binaries: [example-game-bin]
 
 The nearest answer counts, in everything: that of a file beats that of its folder. So a tool that is `fine` in a folder that is a `game` is neither charged nor closed.
 
-**Who charges it.** timekpr finds a program by its path and by the first 512 characters of its command line. A game that it cannot see, because its name comes later or because it has no file, is charged by [chargeback](cli.md#enforce-chargeback) from what was recorded, a minute for each capture in which it was open. Such a game is not closed when the game time is used up. What was recorded before the answer is never charged.
+**Who charges it.** timekpr finds a program by its path and by the first 512 characters of its command line. A game that it cannot see is charged by [chargeback](cli.md#enforce-chargeback) from what was recorded, a minute for each capture in which it was open. The recorder asks timekpr each time whether it counts a game right now. Examples: a window without a file, a script started by its bare name (`python3 main.py` can be any `main.py`), a program that may be run but not read. Such a game is not closed when the game time is used up. What was recorded before the answer is never charged.
 
 ```yaml
 - file: /home/kid/Games/sonic/sonic_linux

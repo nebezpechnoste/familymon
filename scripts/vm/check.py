@@ -570,6 +570,16 @@ def check_programs() -> None:
         return int(line.rpartition(":")[2])
 
     expect("both cost game time", eventually(lambda: counted() == 2, 30), counted())
+    row = capture_after(newest(), lambda r: bool(r["game_running"]))
+    expect("timekpr charges them", row and row["game_by"] == "answer", row)
+    # A program that may be run but not read: timekpr does not see whose it is.
+    sh(*as_kid("systemctl", "--user", "stop", "sonic", "script"), check=False)
+    sh("chmod", "111", str(game))
+    in_session("--unit=sly", str(game), "-c", WINDOW, "sonic", "parent approved", "0,0,1")
+    expect("one trick hides it from timekpr", eventually(lambda: counted() == 0, 30), counted())
+    row = capture_after(newest(), lambda r: r["game_by"] == "recorder")
+    expect("but not from the recorder, which charges it", row)
+    in_session("--unit=script2", "/usr/bin/python3", str(script), "org.kde.dolphin", "x", "1,1,0")
     sh(*as_kid("systemctl", "--user", "stop", "known"), check=False)
     clock(f"{MONDAY} 09:30:00")
     ctl("enforce", "web-block")

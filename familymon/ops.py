@@ -3502,6 +3502,12 @@ def programs_list() -> dict[str, Any]:
 _SYSTEM_DIRS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt", "/snap", "/etc", "/var")
 
 
+def _in_system(path: str | Path) -> bool:
+    # Everybody may write to /var/tmp.
+    path = Path(path)
+    return not path.is_relative_to("/var/tmp") and any(path.is_relative_to(d) for d in _SYSTEM_DIRS)
+
+
 def _program_file(file: str) -> str:
     """The identity or folder to keep, or a sentence why not."""
     if file.startswith(WINDOW):
@@ -3515,7 +3521,7 @@ def _program_file(file: str) -> str:
     import pwd
 
     above = Path(path)
-    wide = len(above.parts) < 3 or any(above.is_relative_to(d) for d in _SYSTEM_DIRS)
+    wide = len(above.parts) < 3 or _in_system(above) or path == "/var/tmp"
     with contextlib.suppress(KeyError, OpsError):
         home = Path(pwd.getpwnam(_policy_user()).pw_dir)
         hidden = above.parent == home and above.name.startswith(".")
@@ -3545,7 +3551,17 @@ def program_mark(
 ) -> dict[str, Any]:
     """The parent's answer about a program, "game" or "fine". One answer for
     the recording, the game budget and school time; `effects` says what it does."""
-    now = now or datetime.now()
+    from familymon.policy.todo import file_lock
+
+    if dry_run:
+        return _program_mark(file, verdict, name, close_in_school, True, now or datetime.now())
+    with file_lock(programs_path()):
+        return _program_mark(file, verdict, name, close_in_school, False, now or datetime.now())
+
+
+def _program_mark(
+    file: str, verdict: str, name: str | None, close_in_school: bool, dry_run: bool, now: datetime
+) -> dict[str, Any]:
     if verdict not in (GAME, FINE):
         raise OpsError(f"a program is {GAME!r} or {FINE!r}, not {verdict!r}")
     answers = _program_answers()
@@ -3562,14 +3578,15 @@ def program_mark(
     if target in (MANY, "/"):
         raise OpsError("many different programs have no answer in common; mark them one by one")
     folder = target.endswith("/")
-    if verdict == GAME and not folder:
-        ours = any(Path(target).is_relative_to(d) for d in _SYSTEM_DIRS)
-        if ours and not _is_system_game(target):
-            shown = file if hidden else target
-            raise OpsError(
-                f"{shown} belongs to the system and is not listed as a game there; "
-                "if it is one, use games.extra_masks in the policy"
-            )
+    # What the recorder asked about was not installed, wherever it seems to lie
+    # (a sandbox of the child's has a /usr of its own).
+    ours = _in_system(target)
+    known = target in asked or _is_system_game(target)
+    if verdict == GAME and not folder and ours and not known:
+        raise OpsError(
+            f"{file if hidden else target} belongs to the system and is not listed as a game "
+            "there; if it is one, use games.extra_masks in the policy"
+        )
     # The recorder forgets a program once it has an answer; the answer does not.
     seen = asked.get(target)
     old = next((a for a in answers.answers if a.file == target), None)
@@ -3584,6 +3601,8 @@ def program_mark(
         hidden,
     )
     effects = _program_effects(answer)
+    if verdict == GAME and ours and target in asked:
+        effects.append("a program of the system at the same path counts as this game too")
     if not dry_run:
         _keep_previous(programs_path())
         answers = answers.with_answer(answer)
@@ -3608,10 +3627,10 @@ def _program_effects(a: Answer) -> list[str]:
     if not a.run_by and runner(a.file):
         out.append("it runs other programs, so all that it runs counts too")
     out.append(
-        "costs game time after enforce plan and enforce apply (or the hourly reconciler); "
-        "what was played before is not charged. What timekpr cannot see, such as a game at the "
-        "end of a long command line, is charged by what is recorded, and then it is not closed "
-        "when the game time is used up"
+        "costs game time from now on, by what is recorded; what was played before is not "
+        "charged. After enforce plan and enforce apply (or the hourly reconciler) timekpr counts "
+        "it and closes it when the game time is used up. Where timekpr cannot see it, such as a "
+        "script started by its bare name, it goes on by what is recorded and is not closed then"
     )
     out.append(
         "closed within a minute whenever the school block is up"
@@ -3666,6 +3685,13 @@ def _relabel_today(answers: Programs, day: date) -> list[str]:
 
 def program_forget(file: str) -> dict[str, Any]:
     """Take the answer about a program back."""
+    from familymon.policy.todo import file_lock
+
+    with file_lock(programs_path()):
+        return _program_forget(file)
+
+
+def _program_forget(file: str) -> dict[str, Any]:
     answers = _program_answers()
     old = next((a for a in answers.answers if file in (a.file, _shown_file(a))), None)
     if old is None:

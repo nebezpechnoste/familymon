@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -238,14 +239,28 @@ def test_an_unknown_flag_proves_nothing(proc, mine, python, monkeypatch):
     def look(exe: str, *args: str):
         return identify("x", proc.add(exe, exe, *args), UID, proc=proc.root)
 
-    monkeypatch.setattr("familymon.capture.programs.runner", lambda _: "ld-linux")
+    monkeypatch.setattr(
+        "familymon.capture.programs.runner", lambda p: "ld-linux" if p == SYSTEM else None
+    )
     game = mine("game")
-    assert look(SYSTEM, "--inhibit-rpath", SYSTEM, game).identity == "window:x"
+    assert look(SYSTEM, "--inhibit-rpath", "/etc/hostname", game).identity == "window:x"
     assert look(SYSTEM, "--library-path", "/usr/lib", game).identity == game
     monkeypatch.undo()
     assert look(python, "--check-hash-based-pycs", SYSTEM, game).identity == "window:x"
     for path in ("/proc/self/fd/3", "/dev/fd/3", "/proc/self/exe"):
         assert not look(python, path).installed, path
+
+
+def test_a_runner_that_runs_a_runner(proc, mine, python):
+    def look(*args: str):
+        return identify("x", proc.add(python, "python3", *args), UID, proc=proc.root)
+
+    game = mine("game.py")
+    assert look(python, game).identity == game
+    assert look(python, "-u", python, game).identity == game
+    assert look(python, python, SYSTEM).installed
+    for args in ([python], [python, "-c", "game"], [python] * 50 + [game]):
+        assert look(*args).identity == "window:x", args
 
 
 def test_java_needs_everything_installed(proc, mine, monkeypatch, tmp_path):
@@ -370,7 +385,6 @@ def test_known_programs_ask_nothing(watch, proc, mine, tmp_path):
         (mine("fine/tool"), "tool", False),
         (mine("g"), "g", True),
         (mine("OldGame"), "x", True),
-        (mine("any"), "curated", True),
     ):
         shot = _shot(_win(proc.add(file), wm_class))
         assert _ticks(w, shot, 6, gamelib=lib) == [], file
@@ -437,6 +451,47 @@ def test_who_charges_a_game_by_answer(watch, proc, mine, python):
     assert by(_win(near)) == "answer"
     # timekpr counts the other one already.
     assert by(nameless) == "answer"
+
+
+def test_a_window_without_a_class_is_asked_about_by_its_file(watch, proc, mine, python):
+    file = mine("sonic")
+    shot = _shot(_win(proc.add(file), None))
+    assert _ticks(watch(), shot, 6) == [{"name": "sonic", "file": file}]
+    shot = _shot(_win(proc.add(python, "python3", "-c", "game"), None))
+    assert _ticks(watch(), shot, 6) == [{"name": Path(python).name, "file": "window:?"}]
+    assert _ticks(watch(), _shot(_win(None, None)), 6) == []
+
+
+def test_the_name_of_a_known_game_ends_no_question(watch, proc, mine):
+    """It is recorded as a game at once, but nobody charges it."""
+    lib = GameLibrary(frozenset(), frozenset({"minecraft"}), frozenset({"lutris"}))
+    for file, cls in ((mine("a"), "minecraft"), (mine("lutris"), "x")):
+        shot = _shot(_win(proc.add(file), cls))
+        assert _ticks(watch(), shot, 6, gamelib=lib) == [{"name": cls, "file": file}]
+        assert watch().look(shot, AT, gamelib=lib).game_running
+
+
+def test_timekpr_itself_says_whether_it_charges(watch, proc, mine):
+    file = mine("sonic")
+    shot = _shot(_win(proc.add(file)))
+    known = Known(Programs((Answer(file, GAME),)))
+    for count, by in ((0, "recorder"), (2, "answer"), (None, "answer")):
+        assert watch(known, counted=lambda count=count: count).look(shot, AT).game_by == by
+
+
+def test_a_game_called_python_cannot_borrow_an_answer(watch, proc, mine):
+    script, fake = mine("homework.py"), mine("bin/python3")
+    shot = _shot(_win(proc.add(fake, "python3", script), "x"))
+    assert _ticks(watch(), shot, 6)[0]["file"] == script
+    fine = Answer(script, FINE)
+    w = watch(Known(Programs((fine,))))
+    assert _ticks(w, shot, 6)[0]["file"] == fake
+    both = Programs((fine, Answer(fake, GAME)))
+    look = watch(Known(both)).look(shot, AT)
+    assert look.game_running and look.result.active_window.exe == fake
+    cfg = WebBlockConfig(enabled=True, forbid_other_browsers=False, forbid_programs=both)
+    assert forbidden_rule(ProcessInfo(1, UID, fake, "x", program=script), cfg, [])
+    assert _ticks(watch(Known(Programs((fine, Answer(fake, FINE))))), shot, 6) == []
 
 
 def test_an_answer_ends_the_question(watch, proc, mine, tmp_path):
@@ -544,12 +599,13 @@ def test_the_mask_of_a_script():
     mask = Answer("/home/kid/g/main.py", GAME, run_by="python").pattern()
     for args in (
         ["python3", "/home/kid/g/main.py"],
-        ["python3", "-u", "main.py", "--full"],
-        ["python3", "g/main.py"],
-        ["/usr/bin/python3", "./main.py"],
+        ["python3", "-u", "g/main.py", "--full"],
+        ["python3", "kid/g/main.py"],
+        ["/usr/bin/python3", "./g/main.py"],
     ):
         assert _timekpr(mask, py, *args), args
-    for args in (["python3", "/home/kid/school/main.py"], ["python3", "domain.py"]):
+    # Any main.py can be started by its bare name; the recorder charges those.
+    for args in (["python3", "/home/kid/school/main.py"], ["python3", "main.py"]):
         assert not _timekpr(mask, py, *args), args
     assert not _timekpr(mask, "/usr/bin/kate", "kate", "/home/kid/g/main.py")
     assert not _timekpr(mask, "/usr/bin/kate", "kate", "file:///home/kid/g/main.py")
@@ -562,7 +618,7 @@ def test_the_mask_of_java_and_wine():
     exe = Answer("/home/kid/g/A.exe", GAME, run_by="wine").pattern()
     wine = "/usr/bin/wine64-preloader"
     assert _timekpr(exe, wine, "Z:\\home\\kid\\g\\A.exe", "-x")
-    assert _timekpr(exe, "/usr/bin/wine", "wine", "A.exe")
+    assert _timekpr(exe, "/usr/bin/wine", "wine", "g/A.exe")
     assert not _timekpr(exe, wine, "Z:\\home\\kid\\other\\A.exe")
     drive = Answer("/C:\\Games\\A.exe", GAME, run_by="wine").pattern()
     assert _timekpr(drive, wine, "C:\\Games\\A.exe")
@@ -764,6 +820,41 @@ def test_a_program_of_personal_time_can_be_answered_without_its_name(state):
     assert ops.programs_list()["answers"] == []
     with pytest.raises(ops.OpsError):
         ops.program_mark("hidden:00000000", FINE)
+
+
+def test_many_programs_are_one_question_only_without_room():
+    seen = SeenPrograms()
+    for i in range(MAX_SEEN + 1):
+        for _ in range(5):
+            seen.count(f"/home/kid/{i}", "x", 60, AT)
+    seen.tidy(Programs(), AT.date())
+    assert seen.programs[MANY].asked
+    assert seen.tidy(Programs((Answer("/home/kid/7", FINE),)), AT.date())
+    assert MANY not in seen.programs and len(seen.programs) == MAX_SEEN - 1
+
+
+def test_a_game_in_a_folder_for_everybody_can_be_marked(state):
+    ops.program_mark("/var/tmp/sonic/game", GAME)
+    with pytest.raises(ops.OpsError, match="more than one"):
+        ops.program_mark("/var/tmp/", GAME)
+    # As the child's own sandbox shows it.
+    _ask(state, "/usr/bin/strange-game")
+    effects = ops.program_mark("/usr/bin/strange-game", GAME)["effects"]
+    assert any("same path" in e for e in effects)
+
+
+def test_answers_at_the_same_moment_are_all_kept(state):
+    files = [f"/home/kid/g{i}" for i in range(12)]
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda f: ops.program_mark(f, GAME), files))
+    assert {a.file for a in Programs.load(state / "programs.yaml").answers} == set(files)
+
+
+def test_a_quote_does_not_cut_the_mask():
+    """timekpr takes `("` for the start of a description."""
+    activity = Answer('/home/kid/Sonic ("beta")/game', GAME, 'Sonic ("x")').as_activity()
+    assert '"' not in activity.as_cli()
+    assert _timekpr(activity.mask, '/home/kid/Sonic ("beta")/game', "x")
 
 
 def test_many_programs_have_no_answer_in_common(state):

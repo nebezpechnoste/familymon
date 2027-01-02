@@ -251,7 +251,7 @@ Engine: SQLAlchemy over SQLite (`familymon/storage/models.py`), tables created w
 | `messaging_present` | bool | a non-minimized messaging window was visible |
 | `screenshot_redacted` | bool | the saved PNG had messaging windows blacked out |
 | `game_running` | bool | a game was open: one of the Steam library, the curated list or a game mask of the policy, or a program that the parent called a game |
-| `game_by` | str, nullable | set when it is a game only by the parent's answer: `answer` (timekpr charges it), `recorder` (timekpr cannot see it, so chargeback does) or `later` (recorded before the answer, never charged) |
+| `game_by` | str, nullable | set when it is a game only by the parent's answer: `answer` (timekpr counted a game at that moment, so it charges it), `recorder` (timekpr cannot see it, so chargeback does) or `later` (recorded before the answer, never charged) |
 | `personal_time` | bool | captured inside the policy's `personal_time` window: no screenshot was taken, and the dashboard and API hide the app, title, evidence and skip reason (the category is kept) |
 | `same_as_prev` | bool | the screenshot is a perceptual-hash duplicate of a recent one and was not saved |
 

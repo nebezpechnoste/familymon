@@ -1702,6 +1702,7 @@ async def _capture_supervise() -> None:
         screenshots_dir,
     )
     from familymon.ops import known_programs
+    from familymon.policy.timekpr_admin import games_counted
     from familymon.storage.session import make_engine, make_session_factory
 
     try:
@@ -1720,6 +1721,7 @@ async def _capture_supervise() -> None:
         personal_time=_personal_time_window,
         load_known=known_programs,
         programs_seen=programs_seen_path(),
+        games_counted=lambda: games_counted(user),
     )
 
 

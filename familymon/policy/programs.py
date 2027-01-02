@@ -15,7 +15,9 @@ shown, never interpreted.
 import hashlib
 import json
 import logging
+import os
 import re
+import tempfile
 from collections.abc import Set
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
@@ -24,7 +26,11 @@ from typing import Any, Self
 
 import yaml
 
-from familymon.policy.enforcement import PlayTimeActivity, sanitize_mask_fragment
+from familymon.policy.enforcement import (
+    PlayTimeActivity,
+    mask_description,
+    sanitize_mask_fragment,
+)
 from familymon.storage.perms import secure
 
 logger = logging.getLogger(__name__)
@@ -177,11 +183,13 @@ class Answer:
             more = ".*" if len(self.file) >= IDENTITY_MAX else "( .*)?"
             return f"{_ALONE}{_fragment(self.file)}{more}"
         # The script may be given without some of its folders, in Windows' way
-        # by Wine (Z:\home\kid\game.exe), and in a list by Java.
+        # by Wine (Z:\home\kid\game.exe), and in a list by Java. Its own folder
+        # has to be there: "python3 main.py" can be any main.py, and is left to
+        # the recorder, which knows where it runs (capture/programs.py).
         *folders, name = [_fragment(p) for p in re.split(r"[/\\]", self.file.lstrip("/"))]
         short = ""
         for folder in folders:
-            short = rf"({short}{folder}{_SEP})?"
+            short = rf"({short})?{folder}{_SEP}" if short else f"{folder}{_SEP}"
         full = _SEP.join([*folders, name])
         drive = "" if re.match(r"/.:", self.file) else rf".:{_SEP}"
         started = rf"{_started(self.run_by)}(.*( |:))?(\./|/)?{short}{name}{_SEP}?"
@@ -191,7 +199,7 @@ class Answer:
         mask = self.pattern(leave_out)
         if mask is None:
             return None
-        label = "".join("." if c in "[];" else c for c in clean(self.label, 48))
+        label = mask_description(clean(self.label))
         return PlayTimeActivity(mask=mask, description=label)
 
 
@@ -235,6 +243,18 @@ class Programs:
         """A file's own answer beats its folder's, the nearest folder a higher one."""
         hits = [a for a in self.answers if a.covers(identity)]
         return max(hits, key=lambda a: len(a.file), default=None)
+
+    def judge(self, identity: str, carrier: str | None) -> tuple[str, Answer | None]:
+        """The answer, and about which of the two. `carrier` runs the script
+        `identity` and is not installed: "fine" for the script alone says
+        nothing about it, or any game called python could borrow the answer."""
+        own = self.find(identity)
+        if carrier is None or (own is not None and own.verdict == GAME):
+            return identity, own
+        other = self.find(carrier)
+        if (other is not None and other.verdict == GAME) or (own is not None and other is None):
+            return carrier, other
+        return identity, own
 
     def with_answer(self, answer: Answer) -> Programs:
         return Programs((*(a for a in self.answers if a.file != answer.file), answer))
@@ -284,10 +304,15 @@ def _parse(item: object, where: str) -> Answer:
 
 def _replace(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(text)
-    secure(tmp, shared=True)  # the dashboard shows the questions
-    tmp.replace(path)
+    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        secure(tmp, shared=True)  # the dashboard shows the questions
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 @dataclass
@@ -333,9 +358,13 @@ class SeenPrograms:
             k: v
             for k, v in self.programs.items()
             if k not in recognised
+            and k != MANY
             and answers.find(k) is None
             and (v.asked or v.day == today.isoformat())
         }
+        # Only as long as there is no room to tell them apart.
+        if MANY in self.programs and len(keep) >= MAX_SEEN:
+            keep[MANY] = self.programs[MANY]
         changed = len(keep) != len(self.programs)
         self.programs = keep
         return changed

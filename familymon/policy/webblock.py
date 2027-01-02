@@ -50,7 +50,7 @@ import yaml
 from familymon.analyze.categories import Category
 from familymon.policy.crx import ExtensionRef
 from familymon.policy.enforcement import PolicyError
-from familymon.policy.programs import GAME, Programs, clean
+from familymon.policy.programs import GAME, WINDOW, Programs, clean
 from familymon.policy.routines import FREE, SCHOOL, Period
 from familymon.policy.schedule import Schedule, ScheduleBlock
 
@@ -878,7 +878,9 @@ def forbidden_rule(
         hit = _component_hit(proc.exe, DEFAULT_FORBIDDEN_BROWSERS)
         if hit:
             return hit
-    answer = cfg.forbid_programs.find(clean(proc.program or proc.exe))
+    # A name for a window without a file fits no process.
+    file = proc.exe if (proc.program or WINDOW).startswith(WINDOW) else proc.program
+    _, answer = cfg.forbid_programs.judge(clean(file), clean(proc.exe))
     if answer is not None and answer.verdict == GAME and answer.close_in_school:
         return f"{_PROGRAM_RULE}{answer.label}"
     hay = f"{proc.exe} {proc.cmdline}"
