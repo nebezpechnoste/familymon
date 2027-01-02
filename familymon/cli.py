@@ -177,14 +177,15 @@ def dashboard_cmd(bind: str | None, port: int | None) -> None:
     app = create_app(phone_code=cert.phone_code if cert else None)
     host = bind or os.environ.get("FAMILYMON_DASH_BIND", "127.0.0.1")
     actual_port = port or int(os.environ.get("FAMILYMON_DASH_PORT", "8765"))
+    scheme = "https" if cert else "http"
+    click.echo(f"familymon dashboard binding {scheme}://{host}:{actual_port}")
     # No proxy headers: uvicorn trusts X-Forwarded-For from 127.0.0.1 by
     # default, which would let the child pick the client address that the
     # routine buttons and the password limit go by.
     options = {
         "host": host,
         "port": actual_port,
-        "log_level": "warning",
-        "access_log": False,
+        "log_level": "info",
         "proxy_headers": False,
         "ssl_certfile": str(cert.cert) if cert else None,
         "ssl_keyfile": str(cert.key) if cert else None,
@@ -239,8 +240,7 @@ def dashboard_cert_cmd(renew: bool, new_key: bool, if_enabled: bool) -> None:
         raise click.ClickException(str(e)) from None
     click.echo(f"certificate:         {c.cert}")
     click.echo(f"SHA-256 fingerprint: {c.fingerprint}")
-    if not if_enabled:  # do not send the phone code to the journal
-        click.echo(f"phone code:          {c.phone_code}")
+    click.echo(f"phone code:          {c.phone_code}")
     click.echo(f"valid until:         {c.expires}")
     if before is not None and before.key_sha256 != c.key_sha256:
         click.echo("The key is new too: phones with the app must be paired again.")

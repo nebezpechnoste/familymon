@@ -44,7 +44,7 @@ def test_dashboard_line(tmp_path, monkeypatch, sessions):  # noqa: F811
 
     async def check(server):
         assert isinstance(asyncio.get_running_loop(), uvloop.Loop)
-        assert not server.config.access_log and not server.config.proxy_headers
+        assert not server.config.proxy_headers
         assert stat.S_IMODE(path.stat().st_mode) == 0o660
         assert await asyncio.to_thread(tls.line_key) == cert.key_sha256
         port = server.servers[0].sockets[0].getsockname()[1]

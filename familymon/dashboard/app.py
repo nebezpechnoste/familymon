@@ -7,8 +7,10 @@ Auth is HTTP Basic; credentials come from FAMILYMON_DASH_USER /
 FAMILYMON_DASH_PASS env vars. The app refuses to start without them.
 
 Binding defaults to 127.0.0.1; set FAMILYMON_DASH_BIND=0.0.0.0 (or a specific
-LAN address) to expose on the LAN. With TLS the installed dashboard also listens
-on a private UNIX socket for the relay.
+LAN address) to expose on the LAN. We never bind anywhere by accident — the
+CLI surfaces the chosen bind in its startup log so misconfiguration is
+visible. With TLS the installed dashboard also listens on a private UNIX
+socket for the relay.
 
 Routes:
   GET /                — today's timeline (HTML)

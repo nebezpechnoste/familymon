@@ -371,7 +371,7 @@ familymonctl dashboard [--bind TEXT] [--port INTEGER]
 - Routes (all authenticated): `GET /`, `GET /d/{YYYY-MM-DD}`, `GET /api/captures?day=`, `GET /api/stats?day=`, `GET /api/state`, `GET /api/day?day=`, `GET /study`, `GET /api/study`, `POST /routine`, `POST /extra`, `POST /games`, `POST /youtube`, `POST /todo`, `POST /study`. Metadata only; no screenshot bytes are served. There is no `/openapi.json`. The routes of the phone app are described in [Dashboard API](dashboard-api.md). With HTTPS, the foot of the page shows the phone code of [`dashboard-cert`](#dashboard-cert).
 - Buttons (today's page: [routines](../dashboard/README.md#switch-a-routine) and [extra time](../dashboard/README.md#extra-time-today) and [no games](../dashboard/README.md#no-games-today)): the `POST` routes only leave a request file in `requests/`; root validates and applies it (`familymon-routine.path`). On TCP they need a port below 1024 (`FAMILYMON_DASH_PORT=443`; on a higher one, the default included, the page is view-only and says why) and a LAN or VPN bind: the buttons are not shown to a client on the laptop itself, loopback and SSH tunnels included, and its POST gets 403. A POST whose `Origin` does not match `Host` is refused too.
 - uvicorn runs with `proxy_headers=False`: `X-Forwarded-For` is ignored.
-- With TLS the installed dashboard also listens at `/run/familymon-line/dashboard.sock` with the same certificate. This private socket counts as another device and has its own password throttle. Access logging is off.
+- With TLS the installed dashboard also listens at `/run/familymon-line/dashboard.sock` with the same certificate. This private socket counts as another device and has its own password throttle.
 - Safety: binding beyond `127.0.0.1` exposes the kid's activity timeline to the network, in clear unless `FAMILYMON_DASH_TLS=on`. Parent decides.
 - Normally run by the system unit `familymon-dashboard.service`, which reads `/etc/familymon/dashboard.env` (root:root 0600) and is skipped if that file is missing.
 
@@ -405,7 +405,7 @@ familymonctl dashboard-cert [--renew] [--new-key] [--if-enabled]
 |---|---|
 | `--renew` | Make a new one even if the current one is good. The key stays, and with it the phone code, so the app goes on as before. Restart `familymon-dashboard.service` afterwards: the running server still has the old one. Every browser warns again, and computers that trusted the old one need [the trust steps](../dashboard/certificate.md#renew-the-certificate) again. |
 | `--new-key` | Renew with a new key. The phone code changes, and every phone with the app must be paired again. Restart the dashboard as after `--renew`. |
-| `--if-enabled` | Do nothing unless `FAMILYMON_DASH_TLS` is on. Used by the unit's `ExecStartPre`. Omits the phone code from the journal. |
+| `--if-enabled` | Do nothing unless `FAMILYMON_DASH_TLS` is on. Used by the unit's `ExecStartPre`. |
 
 - Root: yes in production. Writes `dashboard-tls.crt` (0644) and `dashboard-tls.key` (root:`familymon` 0640) in `$FAMILYMON_CONFIG_DIR`, else `/etc/familymon`. Needs `openssl`.
 - Valid for 825 days. The unit's `ExecStartPre` makes a new one when the service starts within 30 days of expiry, so the same trust steps are needed then.

@@ -225,7 +225,7 @@ def test_relay_package():
         in (deb / "familymon-line.conf").read_text()
     )
     assert (
-        "ReadWritePaths=-/var/lib/familymon/requests /run/familymon-line"
+        "ReadWritePaths=-/var/lib/familymon/requests -/run/familymon-line"
         in (units / "familymon-dashboard.service").read_text()
     )
     build = (ROOT / "scripts/build-deb.sh").read_text()
