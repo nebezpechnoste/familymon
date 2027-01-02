@@ -232,7 +232,7 @@ Your version catalogue `libs` needs these names, as in [`gradle/libs.versions.to
 
 Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receiver for updates come with the modules. They need no R8 rules of their own.
 
-**`LaptopsTab(file, title, top, foot, confirm, ways, onPasswordAccepted)`** fills the place it gets, with a title bar of its own. In a `Scaffold`, give it the padding and mark that as used: `Modifier.padding(inside).consumeWindowInsets(inside)`. It takes its colours from your `MaterialTheme`.
+**`LaptopsTab(file, title, top, foot, confirm, onPasswordAccepted, ways)`** fills the place it gets, with a title bar of its own. In a `Scaffold`, give it the padding and mark that as used: `Modifier.padding(inside).consumeWindowInsets(inside)`. It takes its colours from your `MaterialTheme`.
 
 - `file`: put it into `noBackupFilesDir`, and switch backup off in your manifest. Its key in the key store is called `laptops`, so give yours another name.
 - `top` and `foot` stand above and below the cards. Give null when there is nothing to show.
@@ -264,7 +264,7 @@ Your app needs Android 8 (`minSdk` 26) or later. The permissions and the receive
 
 A laptop that you know and that is missing in `lines` was removed, or the file could not be read any more. The tab says which.
 
-**`LaptopPage(file, laptopKey, asking, title, top, confirm, onPasswordAccepted, ways, onBack)`** is the card of one laptop, the one that the tab shows, with its buttons and everything that they lead to. It fills the place it gets, like the tab, and has an arrow back.
+**`LaptopPage(file, laptopKey, asking, title, top, confirm, onPasswordAccepted, onBack, ways)`** is the card of one laptop, the one that the tab shows, with its buttons and everything that they lead to. It fills the place it gets, like the tab, and has an arrow back.
 
 - `onBack` is called from the arrow, from the back key on the card, and when the laptop is not paired (any more). Inside, the back key goes back to the card.
 - Without `asking` the card is grey, its buttons are off, and pulling the page down asks nobody. Say why in `top`.

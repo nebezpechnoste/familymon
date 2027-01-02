@@ -38,7 +38,7 @@
     <string name="laptops_block_down">No school block right now</string>
     <string name="laptops_school_break">School break: %1$s</string>
     <string name="laptops_as_of">as of %1$s</string>
-    <string name="laptops_answered_away">Answered over the line</string>
+    <string name="laptops_answered_away">Over the internet</string>
     <string name="laptops_reading">Asking the laptop…</string>
 
     <!-- is it recording -->

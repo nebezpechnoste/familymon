@@ -287,7 +287,7 @@ class LaptopsTest {
         assertTrue(this.line.away)
         assertEquals(0, kid.reads)
         assertEquals(2, away.reads) // one read of each laptop, from two screens
-        screen.onNodeWithText("Answered over the line").assertIsDisplayed()
+        screen.onNodeWithText("Over the internet").assertIsDisplayed()
         screen.onNodeWithText("Bedtime").assertIsEnabled()
 
         ways = LaptopWays()

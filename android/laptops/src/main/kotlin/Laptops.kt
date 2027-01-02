@@ -218,22 +218,9 @@ fun LaptopPage(
     top: (@Composable () -> Unit)?,
     confirm: suspend (PressRequest) -> Boolean,
     onPasswordAccepted: (laptopKey: String) -> Unit = {},
+    onBack: () -> Unit,
     ways: LaptopWays = HOME_WAYS,
-    onBack: () -> Unit,
 ) = LaptopPage(laptopsModel(file), laptopKey, asking, title, top, confirm, onPasswordAccepted, ways, onBack)
-
-/** Keeps calls with a positional back callback. */
-@Composable
-fun LaptopPage(
-    file: File,
-    laptopKey: String,
-    asking: Boolean,
-    title: String,
-    top: (@Composable () -> Unit)?,
-    confirm: suspend (PressRequest) -> Boolean,
-    onPasswordAccepted: (laptopKey: String) -> Unit = {},
-    onBack: () -> Unit,
-) = LaptopPage(file, laptopKey, asking, title, top, confirm, onPasswordAccepted, ways = HOME_WAYS, onBack = onBack)
 
 @Composable
 internal fun LaptopPage(

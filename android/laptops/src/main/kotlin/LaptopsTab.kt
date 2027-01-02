@@ -71,20 +71,9 @@ fun LaptopsTab(
     top: (@Composable () -> Unit)?,
     foot: (@Composable () -> Unit)?,
     confirm: suspend (PressRequest) -> Boolean,
-    ways: LaptopWays = HOME_WAYS,
     onPasswordAccepted: (laptopKey: String) -> Unit = {},
+    ways: LaptopWays = HOME_WAYS,
 ) = LaptopsTab(laptopsModel(file), title, top, foot, confirm, onPasswordAccepted, ways)
-
-/** Keeps calls with a positional password callback. */
-@Composable
-fun LaptopsTab(
-    file: File,
-    title: String,
-    top: (@Composable () -> Unit)?,
-    foot: (@Composable () -> Unit)?,
-    confirm: suspend (PressRequest) -> Boolean,
-    onPasswordAccepted: (laptopKey: String) -> Unit,
-) = LaptopsTab(file, title, top, foot, confirm, ways = HOME_WAYS, onPasswordAccepted = onPasswordAccepted)
 
 /** One for each file in the `LocalViewModelStoreOwner`, whatever of this module asks for it. */
 @Composable
